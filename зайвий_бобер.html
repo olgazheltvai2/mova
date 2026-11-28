@@ -1,0 +1,3816 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Капібари у термальному джерелі</title>
+  <style>
+    /* Full-bleed 16:9 widescreen viewport, zero scrollbars, zero white boxes */
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background-color: #166568;
+      touch-action: none;
+    }
+
+    #gameCanvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      cursor: default;
+    }
+
+    /* Two compact, tactile river-stone / carved-wood controls in bottom-right corner ONLY */
+    .controls-dock {
+      position: fixed;
+      right: clamp(14px, 2vw, 26px);
+      bottom: clamp(14px, 2.2vh, 26px);
+      display: flex;
+      align-items: center;
+      gap: clamp(10px, 1.1vw, 15px);
+      z-index: 20;
+      pointer-events: auto;
+    }
+
+    .stone-btn {
+      width: clamp(46px, 4.2vw, 56px);
+      height: clamp(46px, 4.2vw, 56px);
+      border-radius: 50%;
+      border: 2px solid rgba(255, 244, 222, 0.44);
+      background: radial-gradient(circle at 30% 26%, rgba(138, 154, 130, 0.78), rgba(56, 76, 66, 0.84));
+      box-shadow:
+        0 7px 20px rgba(10, 34, 34, 0.40),
+        inset 0 2px 6px rgba(255, 250, 234, 0.42),
+        inset 0 -4px 7px rgba(18, 34, 28, 0.48);
+      backdrop-filter: blur(7px);
+      -webkit-backdrop-filter: blur(7px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      outline: none;
+      transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1),
+                  box-shadow 0.2s ease,
+                  background 0.2s ease;
+    }
+
+    .stone-btn:hover {
+      transform: translateY(-2px) scale(1.08);
+      background: radial-gradient(circle at 30% 26%, rgba(158, 178, 148, 0.88), rgba(66, 92, 78, 0.90));
+      box-shadow:
+        0 10px 24px rgba(10, 34, 34, 0.48),
+        inset 0 2px 7px rgba(255, 250, 234, 0.58),
+        inset 0 -4px 7px rgba(18, 34, 28, 0.48);
+    }
+
+    .stone-btn:active {
+      transform: translateY(1px) scale(0.94);
+    }
+
+    .stone-btn svg {
+      width: 54%;
+      height: 54%;
+      stroke: #fffaf0;
+      fill: none;
+      stroke-width: 2.6;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      filter: drop-shadow(0 1px 2px rgba(14, 30, 26, 0.5));
+      transition: opacity 0.2s ease;
+    }
+
+    .stone-btn.muted {
+      background: radial-gradient(circle at 30% 26%, rgba(114, 118, 114, 0.68), rgba(52, 60, 58, 0.76));
+      border-color: rgba(255, 244, 222, 0.26);
+    }
+
+    .stone-btn.muted svg {
+      opacity: 0.78;
+    }
+  </style>
+</head>
+<body>
+  <!-- Full-bleed living hot-spring lagoon canvas -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- Minimalist text-free river-stone icon buttons -->
+  <div class="controls-dock">
+    <button id="btnSound" class="stone-btn" type="button" aria-label="Sound">
+      <svg id="iconSoundOn" viewBox="0 0 24 24">
+        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="rgba(255, 250, 240, 0.24)" />
+        <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+        <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+      </svg>
+      <svg id="iconSoundOff" viewBox="0 0 24 24" style="display:none;">
+        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="rgba(255, 250, 240, 0.14)" />
+        <line x1="22" y1="9" x2="16" y2="15" />
+        <line x1="16" y1="9" x2="22" y2="15" />
+      </svg>
+    </button>
+
+    <button id="btnNext" class="stone-btn" type="button" aria-label="Next">
+      <svg viewBox="0 0 24 24">
+        <path d="M5 12h13" />
+        <path d="M13 6l6 6-6 6" />
+      </svg>
+    </button>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      /* =========================================================================
+         1. SAFE POLYFILLS & MATH HELPERS
+         ========================================================================= */
+      if (window.CanvasRenderingContext2D && !CanvasRenderingContext2D.prototype.roundRect) {
+        CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+          const rad = Math.min(typeof r === 'number' ? r : 0, Math.abs(w) / 2, Math.abs(h) / 2);
+          this.moveTo(x + rad, y);
+          this.arcTo(x + w, y, x + w, y + h, rad);
+          this.arcTo(x + w, y + h, x, y + h, rad);
+          this.arcTo(x, y + h, x, y, rad);
+          this.arcTo(x, y, x + w, y, rad);
+          this.closePath();
+          return this;
+        };
+      }
+
+      const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+      const lerp = (a, b, t) => a + (b - a) * t;
+      const rand = (min, max) => min + Math.random() * (max - min);
+      const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+      /* =========================================================================
+         2. PROCEDURAL WEB AUDIO ENGINE (NO EXTERNAL AUDIO FILES)
+         ========================================================================= */
+      class SoundEngine {
+        constructor() {
+          this.ctx = null;
+          this.master = null;
+          this.muted = false;
+          this.unlocked = false;
+          this.bloopIdx = 0;
+          this.harpIdx = 0;
+        }
+
+        unlock() {
+          try {
+            if (!this.ctx) {
+              const AudioCtx = window.AudioContext || window.webkitAudioContext;
+              if (!AudioCtx) return;
+              this.ctx = new AudioCtx();
+              this.master = this.ctx.createGain();
+              this.master.gain.value = this.muted ? 0 : 0.44;
+              this.master.connect(this.ctx.destination);
+            }
+            if (this.ctx.state === 'suspended') {
+              this.ctx.resume();
+            }
+            this.unlocked = true;
+          } catch (e) {}
+        }
+
+        toggleMute() {
+          this.unlock();
+          this.muted = !this.muted;
+          if (this.master && this.ctx) {
+            const now = this.ctx.currentTime;
+            this.master.gain.cancelScheduledValues(now);
+            this.master.gain.setTargetAtTime(this.muted ? 0 : 0.44, now, 0.03);
+          }
+          return this.muted;
+        }
+
+        canPlay() {
+          return this.unlocked && !this.muted && this.ctx && this.ctx.state === 'running';
+        }
+
+        createNoiseBuffer(duration = 0.45) {
+          const sampleRate = this.ctx.sampleRate;
+          const length = Math.floor(sampleRate * duration);
+          const buffer = this.ctx.createBuffer(1, length, sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < length; i++) {
+            data[i] = Math.random() * 2 - 1;
+          }
+          return buffer;
+        }
+
+        playTone(freq, startOffset, duration, type = 'sine', peak = 0.25, slideTo = null) {
+          if (!this.canPlay()) return;
+          try {
+            const now = this.ctx.currentTime + startOffset;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, now);
+            if (slideTo !== null) {
+              osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), now + duration);
+            }
+            gain.gain.setValueAtTime(0.0001, now);
+            gain.gain.linearRampToValueAtTime(peak, now + Math.min(0.015, duration * 0.2));
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+            osc.connect(gain);
+            gain.connect(this.master);
+            osc.start(now);
+            osc.stop(now + duration + 0.02);
+          } catch (e) {}
+        }
+
+        playNoise(startOffset, duration, filterFreq, Q, peak, filterEnd = null) {
+          if (!this.canPlay()) return;
+          try {
+            const now = this.ctx.currentTime + startOffset;
+            const src = this.ctx.createBufferSource();
+            src.buffer = this.createNoiseBuffer(duration + 0.05);
+
+            const filter = this.ctx.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.setValueAtTime(filterFreq, now);
+            filter.Q.setValueAtTime(Q, now);
+            if (filterEnd !== null) {
+              filter.frequency.exponentialRampToValueAtTime(Math.max(80, filterEnd), now + duration);
+            }
+
+            const gain = this.ctx.createGain();
+            gain.gain.setValueAtTime(0.0001, now);
+            gain.gain.linearRampToValueAtTime(peak, now + duration * 0.14);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+            src.connect(filter);
+            filter.connect(gain);
+            gain.connect(this.master);
+            src.start(now);
+            src.stop(now + duration + 0.03);
+          } catch (e) {}
+        }
+
+        // Comical bubbly "bloop-squish" on tapping a regular capybara
+        playBloopSquish() {
+          if (!this.canPlay()) return;
+          const v = this.bloopIdx % 3;
+          this.bloopIdx++;
+          if (v === 0) {
+            this.playTone(210, 0, 0.15, 'sine', 0.30, 520);
+            this.playTone(540, 0.11, 0.10, 'sine', 0.20, 820);
+            this.playNoise(0.02, 0.15, 920, 1.7, 0.13, 380);
+          } else if (v === 1) {
+            this.playTone(300, 0, 0.12, 'triangle', 0.26, 175);
+            this.playTone(185, 0.09, 0.17, 'sine', 0.26, 440);
+            this.playNoise(0.04, 0.12, 1100, 2.0, 0.10, 520);
+          } else {
+            this.playTone(260, 0, 0.10, 'sine', 0.24, 490);
+            this.playTone(430, 0.08, 0.11, 'sine', 0.22, 680);
+            this.playTone(680, 0.16, 0.08, 'sine', 0.16, 980);
+          }
+        }
+
+        // Hollow wooden bamboo "clack + splash" for shishi-odoshi
+        playShishiOdoshi() {
+          if (!this.canPlay()) return;
+          this.playNoise(0, 0.24, 1250, 1.3, 0.13, 460);
+          this.playTone(395, 0.15, 0.095, 'triangle', 0.36, 340);
+          this.playTone(810, 0.15, 0.055, 'sine', 0.24, 710);
+          this.playNoise(0.15, 0.045, 1480, 4.2, 0.26);
+        }
+
+        // Soft pentatonic lotus chime
+        playLotusChime() {
+          if (!this.canPlay()) return;
+          const scale = [392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0];
+          const note = scale[this.harpIdx % scale.length];
+          this.harpIdx++;
+          this.playTone(note, 0, 0.60, 'triangle', 0.23);
+          this.playTone(note * 2, 0.015, 0.38, 'sine', 0.10);
+        }
+
+        // Light musical trill for dragonfly / butterfly loop-de-loop
+        playInsectTrill() {
+          if (!this.canPlay()) return;
+          const notes = [880, 1046.5, 1318.5, 1568, 1760];
+          notes.forEach((n, i) => {
+            this.playTone(n, i * 0.05, 0.26, 'sine', 0.14);
+          });
+        }
+
+        // Warm steam cloud transition whoosh
+        playSteamWhoosh() {
+          if (!this.canPlay()) return;
+          this.playNoise(0, 0.62, 360, 0.85, 0.14, 1080);
+          this.playNoise(0.22, 0.52, 760, 0.8, 0.10, 310);
+        }
+
+        // 5 distinct cheerful marimba/kalimba/chime celebration fanfares
+        playCelebration(type) {
+          if (!this.canPlay()) return;
+          if (type === 0) {
+            // 1. Mandarin Fountain: lively marimba arpeggio + joyful splash
+            this.playNoise(0, 0.34, 1320, 1.1, 0.22, 460);
+            const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1046.5, 1567.98];
+            notes.forEach((f, i) => {
+              this.playTone(f, i * 0.072, 0.30, 'sine', 0.25);
+              this.playTone(f * 2, i * 0.072, 0.11, 'triangle', 0.09);
+            });
+          } else if (type === 1) {
+            // 2. Rainbow Bubble Party: bubbly xylophone + ascending pops
+            const melody = [
+              [587.33, 0.0], [659.25, 0.09], [783.99, 0.18],
+              [987.77, 0.28], [880.0, 0.39], [1174.66, 0.50]
+            ];
+            melody.forEach(([f, t]) => {
+              this.playTone(f, t, 0.25, 'triangle', 0.23);
+              this.playTone(f * 1.5, t + 0.02, 0.16, 'sine', 0.09);
+            });
+            for (let i = 0; i < 6; i++) {
+              this.playTone(400 + i * 135, 0.14 + i * 0.11, 0.08, 'sine', 0.14, 960 + i * 165);
+            }
+          } else if (type === 2) {
+            // 3. Synchronized Spa Bounce: upbeat kalimba groove + bouncy chords
+            const chords = [
+              { t: 0.00, notes: [261.63, 329.63, 392.0, 523.25] },
+              { t: 0.18, notes: [329.63, 392.0, 493.88, 659.25] },
+              { t: 0.36, notes: [349.23, 440.0, 523.25, 698.46] },
+              { t: 0.54, notes: [392.0, 493.88, 587.33, 783.99] },
+              { t: 0.72, notes: [523.25, 659.25, 783.99, 1046.5] }
+            ];
+            chords.forEach((ch) => {
+              ch.notes.forEach((f, idx) => {
+                this.playTone(f, ch.t + idx * 0.022, 0.34, 'triangle', 0.15);
+              });
+            });
+          } else if (type === 3) {
+            // 4. Blossom Whirlwind: sparkling harp glissando + sweet bird chirps
+            const harp = [392, 440, 493.88, 587.33, 659.25, 783.99, 880, 987.77, 1174.66, 1318.5, 1567.98];
+            harp.forEach((f, i) => {
+              this.playTone(f, i * 0.046, 0.55, 'sine', 0.17);
+              this.playTone(f * 2, i * 0.046, 0.25, 'sine', 0.06);
+            });
+            this.playTone(1680, 0.54, 0.09, 'sine', 0.13, 2380);
+            this.playTone(1960, 0.66, 0.11, 'sine', 0.13, 2640);
+          } else {
+            // 5. Golden Splash Fireworks: festive bells + water burst
+            this.playNoise(0.05, 0.38, 1500, 1.0, 0.20, 520);
+            const bells = [
+              [659.25, 0.02], [783.99, 0.14], [1046.5, 0.26],
+              [987.77, 0.38], [1318.5, 0.50], [1567.98, 0.64]
+            ];
+            bells.forEach(([f, t]) => {
+              this.playTone(f, t, 0.52, 'sine', 0.23);
+              this.playTone(f * 2.0, t, 0.24, 'sine', 0.09);
+            });
+          }
+        }
+      }
+
+      /* =========================================================================
+         3. INFINITE ANTI-REPEAT ROUND GENERATOR (VISUAL <-> ACTION ALTERNATION)
+         ========================================================================= */
+      class RoundGenerator {
+        constructor() {
+          this.subBags = {};
+          this.lastMode = null; // alternates 'visual' vs 'action' smoothly
+          this.lastGimmick = null;
+          this.lastCelebration = -1;
+          this.furPalettes = [
+            { main: '#a16f46', light: '#ca9868', dark: '#6c4223', muzzle: '#7d5030', earInner: '#d49a76' },
+            { main: '#ac784c', light: '#d6a472', dark: '#754929', muzzle: '#8a5b37', earInner: '#dc9f7a' },
+            { main: '#94653f', light: '#be8c5e', dark: '#613b1f', muzzle: '#72492b', earInner: '#c98f6c' }
+          ];
+        }
+
+        nextFromBag(key, items) {
+          if (!this.subBags[key] || this.subBags[key].length === 0) {
+            const copy = [...items];
+            for (let i = copy.length - 1; i > 0; i--) {
+              const j = Math.floor(Math.random() * (i + 1));
+              [copy[i], copy[j]] = [copy[j], copy[i]];
+            }
+            this.subBags[key] = copy;
+          }
+          return this.subBags[key].pop();
+        }
+
+        nextCelebrationType() {
+          const choices = [0, 1, 2, 3, 4].filter((c) => c !== this.lastCelebration);
+          const picked = pick(choices);
+          this.lastCelebration = picked;
+          return picked;
+        }
+
+        generate() {
+          // Randomly alternate between Visual Differences and Animated Action Differences
+          const mode = this.lastMode === 'action'
+            ? 'visual'
+            : (this.lastMode === 'visual' ? 'action' : pick(['visual', 'action']));
+          this.lastMode = mode;
+
+          const fur = pick(this.furPalettes);
+          const count = Math.random() < 0.5 ? 5 : 6; // Spacious 5 or 6 large capybaras
+
+          const base = {
+            fur,
+            eyeStyle: 'open', // 'open' or 'serene'
+            headpiece: null,
+            towelStyle: 'blue_stripes',
+            eyewear: null,
+            behavior: 'calm'
+          };
+
+          let tricksterOverride = {};
+
+          if (mode === 'visual') {
+            const visualCat = this.nextFromBag('visualCats', [
+              'head_swap',
+              'eyewear',
+              'towel_pattern',
+              'upside_down_duck'
+            ]);
+
+            if (visualCat === 'head_swap') {
+              const pair = this.nextFromBag('headSwaps', [
+                { reg: 'mandarin', trick: 'frog' },
+                { reg: 'mandarin', trick: 'ducky' },
+                { reg: 'mandarin', trick: 'lotus' },
+                { reg: 'mandarin', trick: 'spa_bucket' },
+                { reg: 'mandarin', trick: 'teacup' },
+                { reg: 'mandarin', trick: 'red_bow' },
+                { reg: 'towel', trick: 'spa_bucket', towelStyle: 'blue_stripes' },
+                { reg: 'towel', trick: 'frog', towelStyle: 'yellow_stripes' },
+                { reg: 'lotus', trick: 'ducky' },
+                { reg: 'teacup', trick: 'red_bow' }
+              ]);
+              base.headpiece = pair.reg;
+              if (pair.towelStyle) base.towelStyle = pair.towelStyle;
+              tricksterOverride = { headpiece: pair.trick };
+            } else if (visualCat === 'eyewear') {
+              const pair = this.nextFromBag('eyewearSwaps', [
+                { reg: null, trick: 'star_shades', hp: 'mandarin' },
+                { reg: null, trick: 'heart_shades', hp: 'lotus' },
+                { reg: null, trick: 'monocle', hp: 'towel' },
+                { reg: null, trick: 'snorkel_mask', hp: null },
+                { reg: 'round_shades', trick: 'star_shades', hp: 'mandarin' },
+                { reg: 'round_shades', trick: 'heart_shades', hp: null },
+                { reg: 'round_shades', trick: 'snorkel_mask', hp: null },
+                { reg: 'round_shades', trick: 'monocle', hp: 'teacup' }
+              ]);
+              base.eyewear = pair.reg;
+              base.headpiece = pair.hp;
+              base.towelStyle = 'green_leaves';
+              tricksterOverride = { eyewear: pair.trick };
+              // Snorkel mask looks cleanest without a conflicting headpiece on the odd capybara
+              if (pair.trick === 'snorkel_mask') {
+                base.headpiece = null;
+              }
+            } else if (visualCat === 'towel_pattern') {
+              const pair = this.nextFromBag('towelSwaps', [
+                { reg: 'blue_stripes', trick: 'pink_stars' },
+                { reg: 'green_leaves', trick: 'rainbow_stripes' },
+                { reg: 'yellow_stripes', trick: 'red_dots' },
+                { reg: 'blue_stripes', trick: 'rainbow_stripes' },
+                { reg: 'green_leaves', trick: 'pink_stars' },
+                { reg: 'yellow_stripes', trick: 'pink_stars' }
+              ]);
+              base.headpiece = 'towel';
+              base.towelStyle = pair.reg;
+              base.eyeStyle = Math.random() < 0.45 ? 'serene' : 'open';
+              tricksterOverride = { towelStyle: pair.trick };
+            } else {
+              // Upside-down yellow duckling waving its bright orange webbed feet!
+              base.headpiece = 'ducky';
+              base.eyeStyle = 'open';
+              tricksterOverride = { headpiece: 'ducky_upside_down' };
+            }
+          } else {
+            // Animated Action Differences (big, looping, joyful)
+            const action = this.nextFromBag('actions', [
+              'carrot_munch',
+              'bubble_blower',
+              'tongue_wink',
+              'frog_trampoline',
+              'juggler',
+              'belly_up'
+            ]);
+
+            if (action === 'carrot_munch') {
+              base.headpiece = pick(['towel', 'mandarin', null]);
+              base.towelStyle = 'blue_stripes';
+              tricksterOverride = { behavior: 'carrot_munch' };
+            } else if (action === 'bubble_blower') {
+              base.eyeStyle = 'serene';
+              base.headpiece = pick(['towel', 'mandarin']);
+              base.towelStyle = 'yellow_stripes';
+              tricksterOverride = { behavior: 'bubble_blower' };
+            } else if (action === 'tongue_wink') {
+              base.eyeStyle = 'serene';
+              base.headpiece = pick(['mandarin', 'lotus', 'towel']);
+              base.towelStyle = 'green_leaves';
+              tricksterOverride = { behavior: 'tongue_wink' };
+            } else if (action === 'frog_trampoline') {
+              base.headpiece = 'frog';
+              base.eyeStyle = 'open';
+              tricksterOverride = { behavior: 'frog_trampoline' };
+            } else if (action === 'juggler') {
+              base.headpiece = null;
+              base.eyeStyle = 'open';
+              tricksterOverride = { behavior: 'juggler' };
+            } else {
+              // belly_up floater
+              base.eyeStyle = 'serene';
+              base.headpiece = pick([null, 'towel']);
+              base.towelStyle = 'blue_stripes';
+              tricksterOverride = { behavior: 'belly_up', headpiece: null };
+            }
+          }
+
+          return { count, base, tricksterOverride };
+        }
+      }
+
+      /* =========================================================================
+         4. MAIN GAME ENGINE & LARGE-SCALE LIVING LAGOON SCENE
+         ========================================================================= */
+      class CapybaraLagoonGame {
+        constructor(canvas) {
+          this.canvas = canvas;
+          this.ctx = canvas.getContext('2d');
+          this.dpr = 1;
+          this.vw = window.innerWidth;
+          this.vh = window.innerHeight;
+          this.unit = 1;
+
+          // Offscreen static backdrop cache (sky + misty sunlit hills + water gradient + shoreline boulders)
+          this.bgCache = document.createElement('canvas');
+          this.bgCtx = this.bgCache.getContext('2d');
+
+          this.sound = new SoundEngine();
+          this.generator = new RoundGenerator();
+
+          this.time = 0;
+          this.lastFrame = 0;
+
+          this.pointer = { x: -1000, y: -1000, active: false };
+          this.hoveredCapy = null;
+
+          this.capybaras = [];
+          this.lotusFlowers = [];
+          this.particles = [];
+          this.ripples = [];
+          this.steamWisps = [];
+          this.clouds = [];
+          this.ambientPetals = [];
+          this.insects = [];
+          this.waterfallDrops = [];
+
+          // Shishi-odoshi bamboo tipping fountain on the left mossy bank
+          this.shishi = {
+            fill: 0.35,
+            phase: 'filling',
+            angle: -0.24,
+            clackRing: 0
+          };
+
+          // Celebration state (~2.4s)
+          this.celebration = {
+            active: false,
+            type: 0,
+            timer: 0,
+            duration: 2.4,
+            trickster: null
+          };
+
+          // Billowing warm steam cloud transition
+          this.transition = {
+            active: false,
+            timer: 0,
+            duration: 1.05,
+            swapped: false,
+            puffs: []
+          };
+
+          this.initAmbientWorld();
+          this.resize();
+          this.spawnNewRound();
+          this.bindEvents();
+        }
+
+        /* -----------------------------------------------------------------------
+           AMBIENT SCENERY INITIALIZATION
+           ----------------------------------------------------------------------- */
+        initAmbientWorld() {
+          this.clouds = [];
+          for (let i = 0; i < 5; i++) {
+            this.clouds.push({
+              nx: i / 5 + rand(-0.04, 0.04),
+              ny: rand(0.05, 0.14),
+              scale: rand(0.75, 1.25),
+              speed: rand(0.004, 0.008)
+            });
+          }
+
+          this.steamWisps = [];
+          for (let i = 0; i < 14; i++) {
+            this.steamWisps.push({
+              nx: rand(0.10, 0.90),
+              ny: rand(0.34, 0.92),
+              life: rand(0, 1),
+              speed: rand(0.07, 0.13),
+              width: rand(34, 72),
+              amp: rand(14, 30),
+              phase: rand(0, Math.PI * 2)
+            });
+          }
+
+          this.ambientPetals = [];
+          for (let i = 0; i < 20; i++) {
+            this.ambientPetals.push(this.createPetal(true));
+          }
+
+          // Interactive dragonflies & colorful butterflies above the lagoon
+          this.insects = [
+            {
+              kind: 'dragonfly',
+              color: '#25d4df',
+              accent: '#c2faff',
+              baseNx: 0.24,
+              baseNy: 0.25,
+              rx: 0.09,
+              ry: 0.055,
+              speed: 0.65,
+              phase: 0.3,
+              loopTimer: 0,
+              x: 0,
+              y: 0,
+              vx: 1,
+              vy: 0
+            },
+            {
+              kind: 'butterfly',
+              color: '#ffae38',
+              accent: '#fff3a3',
+              baseNx: 0.77,
+              baseNy: 0.23,
+              rx: 0.085,
+              ry: 0.05,
+              speed: 0.56,
+              phase: 2.5,
+              loopTimer: 0,
+              x: 0,
+              y: 0,
+              vx: -1,
+              vy: 0
+            },
+            {
+              kind: 'butterfly',
+              color: '#ff70a8',
+              accent: '#ffe3ef',
+              baseNx: 0.52,
+              baseNy: 0.20,
+              rx: 0.11,
+              ry: 0.04,
+              speed: 0.48,
+              phase: 4.4,
+              loopTimer: 0,
+              x: 0,
+              y: 0,
+              vx: 1,
+              vy: 0
+            }
+          ];
+
+          this.waterfallDrops = [];
+          for (let i = 0; i < 24; i++) {
+            this.waterfallDrops.push({
+              t: rand(0, 1),
+              lane: rand(-1, 1),
+              speed: rand(0.7, 1.2),
+              size: rand(2.6, 6.2)
+            });
+          }
+        }
+
+        createPetal(randomY = false) {
+          const fromLeft = Math.random() < 0.5;
+          return {
+            nx: randomY ? rand(0.0, 1.0) : (fromLeft ? rand(-0.04, 0.26) : rand(0.74, 1.04)),
+            ny: randomY ? rand(0.02, 0.94) : rand(-0.04, 0.12),
+            vx: rand(0.010, 0.022) * (fromLeft ? 1 : -0.6),
+            vy: rand(0.020, 0.042),
+            rot: rand(0, Math.PI * 2),
+            vrot: rand(-1.8, 1.8),
+            swayPhase: rand(0, Math.PI * 2),
+            size: rand(6, 11.5),
+            hue: Math.random() < 0.5 ? '#ffb5cc' : '#ffd8e6'
+          };
+        }
+
+        /* -----------------------------------------------------------------------
+           HIGH-DPI RESIZE & STATIC BACKDROP (~72% VERTICAL LAGOON WATER)
+           ----------------------------------------------------------------------- */
+        resize() {
+          this.vw = window.innerWidth;
+          this.vh = window.innerHeight;
+          this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+          // Unified responsive scale tuned for 16:9 widescreen so huge characters stay balanced everywhere
+          this.unit = Math.min(this.vw / 1600, this.vh / 900);
+
+          this.canvas.width = Math.round(this.vw * this.dpr);
+          this.canvas.height = Math.round(this.vh * this.dpr);
+
+          this.bgCache.width = this.canvas.width;
+          this.bgCache.height = this.canvas.height;
+          this.renderStaticBackdrop();
+          this.updateEntityScreenPositions();
+        }
+
+        renderStaticBackdrop() {
+          const ctx = this.bgCtx;
+          const w = this.vw;
+          const h = this.vh;
+          const u = this.unit;
+          // Water begins at 28% down the viewport -> ~72% generous vertical lagoon space!
+          const waterY = h * 0.28;
+
+          ctx.save();
+          ctx.scale(this.dpr, this.dpr);
+
+          // 1. Warm sunlit sky gradient (top 28%)
+          const skyGrad = ctx.createLinearGradient(0, 0, 0, waterY + 20 * u);
+          skyGrad.addColorStop(0, '#72c5d8');
+          skyGrad.addColorStop(0.50, '#bce7df');
+          skyGrad.addColorStop(0.88, '#fae9c5');
+          skyGrad.addColorStop(1, '#fde0b0');
+          ctx.fillStyle = skyGrad;
+          ctx.fillRect(0, 0, w, waterY + 24 * u);
+
+          // Golden morning sun glow
+          const sunX = w * 0.22;
+          const sunY = h * 0.08;
+          const sunGlow = ctx.createRadialGradient(sunX, sunY, 8 * u, sunX, sunY, 320 * u);
+          sunGlow.addColorStop(0, 'rgba(255, 252, 224, 0.92)');
+          sunGlow.addColorStop(0.32, 'rgba(255, 236, 178, 0.46)');
+          sunGlow.addColorStop(1, 'rgba(255, 236, 178, 0)');
+          ctx.fillStyle = sunGlow;
+          ctx.fillRect(0, 0, w, waterY + 60 * u);
+
+          // 2. Distant misty sunlit hills (compact scenic band above waterY)
+          const drawHills = (pts, topColor, botColor) => {
+            ctx.beginPath();
+            ctx.moveTo(0, waterY + 12 * u);
+            for (let i = 0; i < pts.length; i++) {
+              const [px, py] = pts[i];
+              if (i === 0) {
+                ctx.lineTo(px * w, py * h);
+              } else {
+                const [prevX, prevY] = pts[i - 1];
+                const midX = ((prevX + px) / 2) * w;
+                const midY = ((prevY + py) / 2) * h;
+                ctx.quadraticCurveTo(prevX * w, prevY * h, midX, midY);
+              }
+            }
+            const last = pts[pts.length - 1];
+            ctx.lineTo(last[0] * w, last[1] * h);
+            ctx.lineTo(w, waterY + 12 * u);
+            ctx.closePath();
+            const g = ctx.createLinearGradient(0, h * 0.08, 0, waterY + 10 * u);
+            g.addColorStop(0, topColor);
+            g.addColorStop(1, botColor);
+            ctx.fillStyle = g;
+            ctx.fill();
+          };
+
+          // Far misty peaks
+          drawHills(
+            [[-0.02, 0.21], [0.13, 0.11], [0.29, 0.19], [0.46, 0.10], [0.64, 0.18], [0.82, 0.10], [0.97, 0.17], [1.04, 0.22]],
+            '#7aaec0', '#b8ddd6'
+          );
+          // Mid emerald-sage ridge
+          drawHills(
+            [[-0.02, 0.24], [0.17, 0.16], [0.35, 0.22], [0.54, 0.14], [0.72, 0.22], [0.89, 0.15], [1.04, 0.23]],
+            '#549593', '#92c8b6'
+          );
+          // Near hillside framing waterfall
+          drawHills(
+            [[-0.02, 0.27], [0.12, 0.19], [0.28, 0.25], [0.42, 0.20], [0.50, 0.21], [0.58, 0.20], [0.72, 0.26], [0.88, 0.19], [1.04, 0.26]],
+            '#3a7f6c', '#589b7b'
+          );
+
+          // Soft valley mist along waterline
+          const mistGrad = ctx.createLinearGradient(0, h * 0.18, 0, waterY + 18 * u);
+          mistGrad.addColorStop(0, 'rgba(244, 252, 246, 0)');
+          mistGrad.addColorStop(0.55, 'rgba(246, 254, 248, 0.34)');
+          mistGrad.addColorStop(1, 'rgba(244, 252, 246, 0)');
+          ctx.fillStyle = mistGrad;
+          ctx.fillRect(0, h * 0.18, w, h * 0.12);
+
+          // 3. Expansive shimmering turquoise-teal thermal lagoon (~72% vertical height)
+          const waterGrad = ctx.createLinearGradient(0, waterY, 0, h);
+          waterGrad.addColorStop(0, '#58ccc0');
+          waterGrad.addColorStop(0.22, '#39b6ad');
+          waterGrad.addColorStop(0.62, '#218f90');
+          waterGrad.addColorStop(1, '#146268');
+          ctx.fillStyle = waterGrad;
+          ctx.fillRect(0, waterY, w, h - waterY);
+
+          // Sunlit glowing central thermal pool depth gradient
+          const poolGlow = ctx.createRadialGradient(w * 0.5, h * 0.56, 50 * u, w * 0.5, h * 0.58, w * 0.50);
+          poolGlow.addColorStop(0, 'rgba(146, 246, 228, 0.34)');
+          poolGlow.addColorStop(0.6, 'rgba(84, 214, 200, 0.14)');
+          poolGlow.addColorStop(1, 'rgba(18, 92, 96, 0)');
+          ctx.fillStyle = poolGlow;
+          ctx.fillRect(0, waterY, w, h - waterY);
+
+          // 4. Volcanic mossy boulders along the distant shoreline
+          const shoreRocks = [
+            { x: 0.04, y: 0.285, rx: 105, ry: 36, c1: '#7c877a', c2: '#48574e' },
+            { x: 0.16, y: 0.288, rx: 92, ry: 28, c1: '#899284', c2: '#526156' },
+            { x: 0.28, y: 0.285, rx: 82, ry: 24, c1: '#7e897c', c2: '#4d5c52' },
+            { x: 0.39, y: 0.282, rx: 88, ry: 30, c1: '#758275', c2: '#46554c' },
+            // Waterfall cliff boulders
+            { x: 0.445, y: 0.235, rx: 72, ry: 48, c1: '#6c796e', c2: '#414f48' },
+            { x: 0.555, y: 0.238, rx: 76, ry: 50, c1: '#738175', c2: '#45534b' },
+            { x: 0.64, y: 0.282, rx: 90, ry: 29, c1: '#838d80', c2: '#505e54' },
+            { x: 0.77, y: 0.288, rx: 98, ry: 28, c1: '#7a8679', c2: '#4b5950' },
+            { x: 0.90, y: 0.285, rx: 115, ry: 36, c1: '#727f72', c2: '#435148' },
+            { x: 0.99, y: 0.295, rx: 98, ry: 40, c1: '#6a776c', c2: '#3d4a42' }
+          ];
+
+          shoreRocks.forEach((r) => {
+            this.drawMossyRock(ctx, r.x * w, r.y * h, r.rx * u, r.ry * u, r.c1, r.c2, true);
+          });
+
+          // Lush shrubs tucked behind the shoreline rocks
+          const bushes = [
+            [0.06, 0.245, 58], [0.19, 0.255, 48], [0.33, 0.252, 44],
+            [0.415, 0.19, 40], [0.585, 0.195, 44], [0.69, 0.252, 50],
+            [0.83, 0.25, 56], [0.95, 0.24, 64]
+          ];
+          bushes.forEach(([bx, by, br]) => {
+            const cx = bx * w;
+            const cy = by * h;
+            const rad = br * u;
+            const bg = ctx.createRadialGradient(cx - rad * 0.25, cy - rad * 0.3, rad * 0.1, cx, cy, rad);
+            bg.addColorStop(0, '#6db56e');
+            bg.addColorStop(0.65, '#3e845c');
+            bg.addColorStop(1, '#265c47');
+            ctx.fillStyle = bg;
+            ctx.beginPath();
+            ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+            ctx.arc(cx - rad * 0.55, cy + rad * 0.16, rad * 0.72, 0, Math.PI * 2);
+            ctx.arc(cx + rad * 0.58, cy + rad * 0.15, rad * 0.68, 0, Math.PI * 2);
+            ctx.fill();
+          });
+
+          ctx.restore();
+        }
+
+        drawMossyRock(ctx, cx, cy, rx, ry, lightCol, darkCol, withMoss = true) {
+          ctx.save();
+          ctx.fillStyle = 'rgba(12, 48, 52, 0.28)';
+          ctx.beginPath();
+          ctx.ellipse(cx, cy + ry * 0.76, rx * 1.04, ry * 0.35, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.moveTo(cx - rx, cy + ry * 0.25);
+          ctx.bezierCurveTo(cx - rx * 1.02, cy - ry * 0.72, cx - rx * 0.38, cy - ry * 1.04, cx + rx * 0.05, cy - ry * 0.96);
+          ctx.bezierCurveTo(cx + rx * 0.58, cy - ry * 0.92, cx + rx * 1.04, cy - ry * 0.45, cx + rx, cy + ry * 0.28);
+          ctx.bezierCurveTo(cx + rx * 0.85, cy + ry * 0.82, cx - rx * 0.82, cy + ry * 0.84, cx - rx, cy + ry * 0.25);
+          ctx.closePath();
+
+          const g = ctx.createRadialGradient(cx - rx * 0.3, cy - ry * 0.45, rx * 0.08, cx, cy, rx * 1.15);
+          g.addColorStop(0, lightCol);
+          g.addColorStop(0.62, darkCol);
+          g.addColorStop(1, '#2d3933');
+          ctx.fillStyle = g;
+          ctx.fill();
+
+          ctx.strokeStyle = 'rgba(246, 250, 230, 0.20)';
+          ctx.lineWidth = Math.max(1.5, rx * 0.028);
+          ctx.stroke();
+
+          if (withMoss) {
+            ctx.save();
+            ctx.clip();
+            const mossGrad = ctx.createLinearGradient(cx, cy - ry, cx, cy);
+            mossGrad.addColorStop(0, '#8bc868');
+            mossGrad.addColorStop(1, '#498b4e');
+            ctx.fillStyle = mossGrad;
+            ctx.beginPath();
+            ctx.ellipse(cx - rx * 0.16, cy - ry * 0.76, rx * 0.64, ry * 0.42, -0.08, 0, Math.PI * 2);
+            ctx.ellipse(cx + rx * 0.28, cy - ry * 0.65, rx * 0.34, ry * 0.28, 0.15, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+          ctx.restore();
+        }
+
+        /* -----------------------------------------------------------------------
+           SPAWN NEW SPACIOUS, LARGE-SCALE ROUND (5 OR 6 CAPYBARAS IN 2 ROWS)
+           ----------------------------------------------------------------------- */
+        spawnNewRound() {
+          const spec = this.generator.generate();
+          this.celebration.active = false;
+          this.celebration.trickster = null;
+          this.hoveredCapy = null;
+
+          // Generous staggered 2-row arrangements with HUGE 1.5x–1.7x character scale!
+          // Carefully positioned to avoid overlap, clear of left shishi-odoshi and bottom-right buttons
+          let slots;
+          if (spec.count === 5) {
+            // 2 large capybaras in upper-middle row + 3 extra-large in foreground row
+            slots = [
+              { nx: 0.35, ny: 0.495, scale: 1.48 },
+              { nx: 0.66, ny: 0.495, scale: 1.48 },
+              { nx: 0.21, ny: 0.795, scale: 1.68 },
+              { nx: 0.50, ny: 0.805, scale: 1.70 },
+              { nx: 0.78, ny: 0.785, scale: 1.66 }
+            ];
+          } else {
+            // 3 large capybaras in upper-middle row + 3 staggered extra-large in foreground row
+            slots = [
+              { nx: 0.255, ny: 0.495, scale: 1.44 },
+              { nx: 0.515, ny: 0.485, scale: 1.44 },
+              { nx: 0.775, ny: 0.495, scale: 1.44 },
+              { nx: 0.205, ny: 0.795, scale: 1.64 },
+              { nx: 0.485, ny: 0.805, scale: 1.66 },
+              { nx: 0.760, ny: 0.785, scale: 1.62 }
+            ];
+          }
+
+          // Subtle organic offset so every round feels fresh without ever crowding
+          const selected = slots.map((slot) => ({
+            nx: slot.nx + rand(-0.015, 0.015),
+            ny: slot.ny + rand(-0.014, 0.014),
+            scale: slot.scale
+          }));
+
+          const trickIdx = Math.floor(Math.random() * selected.length);
+
+          this.capybaras = selected.map((slot, i) => {
+            const isTrickster = i === trickIdx;
+            const look = isTrickster
+              ? Object.assign({}, spec.base, spec.tricksterOverride)
+              : Object.assign({}, spec.base);
+
+            return {
+              id: i,
+              nx: slot.nx,
+              ny: slot.ny,
+              x: 0,
+              y: 0,
+              baseScale: slot.scale,
+              isTrickster,
+              look,
+              // Organic animation timers
+              breathPhase: rand(0, Math.PI * 2),
+              blinkTimer: rand(1.4, 4.4),
+              blinkState: 0,
+              earPhase: rand(0, Math.PI * 2),
+              behaviorTimer: rand(0.15, 0.45),
+              // Interactive reaction states
+              hoverAmount: 0,
+              dipTimer: 0,
+              earShakeTimer: 0,
+              happyPopTimer: 0,
+              jumpOffset: 0,
+              spinAngle: 0,
+              danceWave: 0
+            };
+          });
+
+          // Depth sort back-to-front by Y
+          this.capybaras.sort((a, b) => a.ny - b.ny);
+
+          this.placeLotusFlowers();
+          this.updateEntityScreenPositions();
+        }
+
+        placeLotusFlowers() {
+          // Scenic water-edge spots around the lagoon perimeter away from the huge capybaras
+          const candidates = [
+            { nx: 0.125, ny: 0.365, cream: false },
+            { nx: 0.395, ny: 0.350, cream: true },
+            { nx: 0.640, ny: 0.352, cream: false },
+            { nx: 0.895, ny: 0.385, cream: true },
+            { nx: 0.905, ny: 0.615, cream: false },
+            { nx: 0.115, ny: 0.905, cream: true },
+            { nx: 0.355, ny: 0.920, cream: false },
+            { nx: 0.640, ny: 0.925, cream: true }
+          ];
+
+          this.lotusFlowers = [];
+          for (const c of candidates) {
+            if (this.lotusFlowers.length >= 5) break;
+            const tooClose = this.capybaras.some((cap) => {
+              const dx = (cap.nx - c.nx) * 1.45;
+              const dy = cap.ny - c.ny;
+              return Math.hypot(dx, dy) < 0.18;
+            });
+            if (!tooClose) {
+              this.lotusFlowers.push({
+                nx: c.nx,
+                ny: c.ny,
+                x: 0,
+                y: 0,
+                scale: lerp(0.88, 1.24, clamp((c.ny - 0.32) / 0.62, 0, 1)),
+                cream: c.cream,
+                bloomPulse: 0,
+                phase: rand(0, Math.PI * 2),
+                notchAngle: rand(0, Math.PI * 2)
+              });
+            }
+          }
+        }
+
+        updateEntityScreenPositions() {
+          for (const c of this.capybaras) {
+            c.x = c.nx * this.vw;
+            c.y = c.ny * this.vh;
+          }
+          for (const l of this.lotusFlowers) {
+            l.x = l.nx * this.vw;
+            l.y = l.ny * this.vh;
+          }
+        }
+
+        /* -----------------------------------------------------------------------
+           SMOOTH STEAM-CLOUD TRANSITION
+           ----------------------------------------------------------------------- */
+        triggerTransition() {
+          if (this.transition.active && !this.transition.swapped) return;
+          this.sound.playSteamWhoosh();
+          this.transition.active = true;
+          this.transition.timer = 0;
+          this.transition.swapped = false;
+          this.transition.puffs = [];
+
+          const cols = 8;
+          const rows = 4;
+          for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+              this.transition.puffs.push({
+                nx: (c + 0.5) / cols + rand(-0.07, 0.07),
+                ny: (r + 0.5) / rows + rand(-0.09, 0.09),
+                rad: rand(190, 310),
+                driftX: rand(-65, 65),
+                driftY: rand(-95, -35),
+                delay: rand(0, 0.12)
+              });
+            }
+          }
+        }
+
+        /* -----------------------------------------------------------------------
+           PARTICLES & RIPPLES
+           ----------------------------------------------------------------------- */
+        addRipple(x, y, maxR, color = 'rgba(222, 255, 250, 0.78)', lineWidth = 3.0) {
+          this.ripples.push({
+            x,
+            y,
+            r: maxR * 0.18,
+            maxR,
+            life: 0,
+            duration: rand(0.75, 1.15),
+            color,
+            lineWidth
+          });
+        }
+
+        spawnParticle(opts) {
+          this.particles.push(Object.assign({
+            x: 0,
+            y: 0,
+            vx: 0,
+            vy: 0,
+            gravity: 0,
+            size: 12,
+            life: 0,
+            duration: 1.2,
+            rot: rand(0, Math.PI * 2),
+            vrot: rand(-3.2, 3.2),
+            kind: 'sparkle',
+            color: '#ffe47a',
+            accent: '#ffffff'
+          }, opts));
+        }
+
+        /* -----------------------------------------------------------------------
+           POINTER & BUTTON INTERACTIONS
+           ----------------------------------------------------------------------- */
+        bindEvents() {
+          window.addEventListener('resize', () => this.resize());
+
+          const getCoords = (e) => {
+            const rect = this.canvas.getBoundingClientRect();
+            return {
+              x: e.clientX - rect.left,
+              y: e.clientY - rect.top
+            };
+          };
+
+          this.canvas.addEventListener('pointermove', (e) => {
+            const pt = getCoords(e);
+            this.pointer.x = pt.x;
+            this.pointer.y = pt.y;
+            this.pointer.active = true;
+            this.updateHover(pt.x, pt.y);
+          });
+
+          this.canvas.addEventListener('pointerleave', () => {
+            this.pointer.active = false;
+            this.hoveredCapy = null;
+            this.canvas.style.cursor = 'default';
+          });
+
+          this.canvas.addEventListener('pointerdown', (e) => {
+            this.sound.unlock();
+            const pt = getCoords(e);
+            this.pointer.x = pt.x;
+            this.pointer.y = pt.y;
+            this.pointer.active = true;
+            this.handleTap(pt.x, pt.y);
+          });
+
+          // Sound mute/unmute river-stone button
+          const btnSound = document.getElementById('btnSound');
+          const iconOn = document.getElementById('iconSoundOn');
+          const iconOff = document.getElementById('iconSoundOff');
+          btnSound.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const muted = this.sound.toggleMute();
+            btnSound.classList.toggle('muted', muted);
+            iconOn.style.display = muted ? 'none' : 'block';
+            iconOff.style.display = muted ? 'block' : 'none';
+          });
+
+          // Instant Next Round river-stone button
+          const btnNext = document.getElementById('btnNext');
+          btnNext.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.sound.unlock();
+            this.triggerTransition();
+          });
+        }
+
+        // Generous hitbox matching the huge 1.5x–1.7x capybaras & their oversized headpieces
+        hitTestCapybara(px, py) {
+          for (let i = this.capybaras.length - 1; i >= 0; i--) {
+            const c = this.capybaras[i];
+            const s = c.baseScale * this.unit;
+            const cy = c.y - c.jumpOffset * s;
+            const dx = (px - c.x) / (76 * s);
+            const dy = (py - (cy - 34 * s)) / (84 * s);
+            if (dx * dx + dy * dy <= 1.0) return c;
+          }
+          return null;
+        }
+
+        hitTestShishi(px, py) {
+          const sx = this.vw * 0.078;
+          const sy = this.vh * 0.49;
+          return Math.hypot(px - sx, py - sy) < 84 * this.unit;
+        }
+
+        hitTestInsect(px, py) {
+          for (const ins of this.insects) {
+            if (Math.hypot(px - ins.x, py - ins.y) < 46 * this.unit) return ins;
+          }
+          return null;
+        }
+
+        hitTestLotus(px, py) {
+          for (const l of this.lotusFlowers) {
+            if (Math.hypot(px - l.x, py - l.y) < 48 * l.scale * this.unit) return l;
+          }
+          return null;
+        }
+
+        updateHover(px, py) {
+          if (this.celebration.active || this.transition.active) {
+            this.hoveredCapy = null;
+            this.canvas.style.cursor = 'default';
+            return;
+          }
+
+          const capy = this.hitTestCapybara(px, py);
+          this.hoveredCapy = capy;
+          if (capy || this.hitTestShishi(px, py) || this.hitTestInsect(px, py) || this.hitTestLotus(px, py)) {
+            this.canvas.style.cursor = 'pointer';
+          } else {
+            this.canvas.style.cursor = 'default';
+          }
+        }
+
+        handleTap(px, py) {
+          if (this.transition.active) return;
+
+          // 1. Check Capybaras
+          if (!this.celebration.active) {
+            const hitCapy = this.hitTestCapybara(px, py);
+            if (hitCapy) {
+              if (hitCapy.isTrickster) {
+                this.startCelebration(hitCapy);
+              } else {
+                this.triggerPlayfulDip(hitCapy);
+              }
+              return;
+            }
+          }
+
+          // 2. Interactive Easter Egg: Shishi-odoshi bamboo fountain
+          if (this.hitTestShishi(px, py)) {
+            this.tipShishiNow();
+            return;
+          }
+
+          // 3. Interactive Easter Egg: Dragonflies & Butterflies
+          const ins = this.hitTestInsect(px, py);
+          if (ins) {
+            ins.loopTimer = 1.05;
+            this.sound.playInsectTrill();
+            for (let i = 0; i < 10; i++) {
+              const a = (Math.PI * 2 * i) / 10;
+              this.spawnParticle({
+                x: ins.x,
+                y: ins.y,
+                vx: Math.cos(a) * rand(45, 125) * this.unit,
+                vy: Math.sin(a) * rand(45, 125) * this.unit,
+                size: rand(8, 15) * this.unit,
+                duration: rand(0.55, 0.95),
+                kind: 'sparkle',
+                color: '#fff288'
+              });
+            }
+            return;
+          }
+
+          // 4. Interactive Easter Egg: Floating Lotus flowers
+          const lotus = this.hitTestLotus(px, py);
+          if (lotus) {
+            lotus.bloomPulse = 1.0;
+            this.sound.playLotusChime();
+            this.addRipple(lotus.x, lotus.y + 4 * this.unit, 96 * lotus.scale * this.unit, 'rgba(255, 232, 244, 0.84)', 2.8);
+            for (let i = 0; i < 9; i++) {
+              this.spawnParticle({
+                x: lotus.x + rand(-18, 18) * this.unit,
+                y: lotus.y - 8 * this.unit,
+                vx: rand(-45, 45) * this.unit,
+                vy: rand(-95, -35) * this.unit,
+                size: rand(6, 11) * this.unit,
+                duration: rand(0.7, 1.15),
+                kind: 'sparkle',
+                color: '#ffe46b'
+              });
+            }
+            return;
+          }
+
+          // 5. Gentle water tap ripple
+          if (py > this.vh * 0.29) {
+            this.addRipple(px, py, 64 * this.unit, 'rgba(222, 255, 252, 0.56)', 2.4);
+          }
+        }
+
+        // Playful, zero-penalty dip + white foam bubbles + ear shake + smiling pop-up!
+        triggerPlayfulDip(capy) {
+          this.sound.playBloopSquish();
+          capy.dipTimer = 0.92;
+          capy.earShakeTimer = 0.85;
+          capy.happyPopTimer = 1.25;
+
+          const s = capy.baseScale * this.unit;
+          this.addRipple(capy.x, capy.y + 18 * s, 128 * s, 'rgba(230, 255, 253, 0.90)', 3.6);
+
+          // Burst of cheerful white foam bubbles around the dipped capybara
+          for (let i = 0; i < 12; i++) {
+            this.spawnParticle({
+              x: capy.x + rand(-44, 44) * s,
+              y: capy.y + rand(4, 18) * s,
+              vx: rand(-70, 70) * s,
+              vy: rand(-115, -45) * s,
+              gravity: 210 * s,
+              size: rand(5.5, 11) * s,
+              duration: rand(0.55, 0.85),
+              kind: 'foam',
+              color: '#f2ffff'
+            });
+          }
+          // Plus two floating soap bubbles
+          for (let i = 0; i < 2; i++) {
+            this.spawnParticle({
+              x: capy.x + rand(-18, 18) * s,
+              y: capy.y - 16 * s,
+              vx: rand(-24, 24) * s,
+              vy: rand(-90, -55) * s,
+              gravity: -14 * s,
+              size: rand(10, 15) * s,
+              duration: 1.05,
+              kind: 'bubble'
+            });
+          }
+        }
+
+        // 5 distinct, lively full-screen celebrations (~2.4s)
+        startCelebration(trickster) {
+          const type = this.generator.nextCelebrationType();
+          this.celebration.active = true;
+          this.celebration.type = type;
+          this.celebration.timer = 0;
+          this.celebration.duration = 2.4;
+          this.celebration.trickster = trickster;
+          this.hoveredCapy = null;
+          this.canvas.style.cursor = 'default';
+
+          this.sound.playCelebration(type);
+
+          const s = trickster.baseScale * this.unit;
+          const u = this.unit;
+
+          if (type === 0) {
+            // 1. Mandarin Fountain (juicy glowing mandarins & leaves erupt joyfully across lagoon)
+            this.addRipple(trickster.x, trickster.y + 16 * s, 195 * s, 'rgba(255, 224, 110, 0.94)', 4.5);
+            for (let i = 0; i < 26; i++) {
+              this.spawnParticle({
+                x: trickster.x + rand(-45, 45) * u,
+                y: trickster.y - 25 * s,
+                vx: rand(-340, 340) * u,
+                vy: rand(-440, -180) * u,
+                gravity: 420 * u,
+                size: rand(18, 28) * u,
+                duration: rand(1.5, 2.3),
+                kind: 'mandarin'
+              });
+            }
+            for (let i = 0; i < 22; i++) {
+              this.spawnParticle({
+                x: trickster.x + rand(-60, 60) * u,
+                y: trickster.y - 30 * s,
+                vx: rand(-260, 260) * u,
+                vy: rand(-340, -110) * u,
+                gravity: 190 * u,
+                size: rand(12, 20) * u,
+                duration: rand(1.5, 2.2),
+                kind: 'leaf',
+                color: pick(['#52bf59', '#7ae06c', '#3ea14a'])
+              });
+            }
+          } else if (type === 1) {
+            // 2. Rainbow Bubble Party (giant iridescent bubbles float up and pop into sparkles)
+            this.addRipple(trickster.x, trickster.y + 16 * s, 185 * s, 'rgba(200, 248, 255, 0.94)', 4.2);
+            for (let i = 0; i < 30; i++) {
+              this.spawnParticle({
+                x: rand(0.08, 0.92) * this.vw,
+                y: rand(0.55, 0.96) * this.vh,
+                vx: rand(-55, 55) * u,
+                vy: rand(-240, -115) * u,
+                gravity: -22 * u,
+                size: rand(18, 36) * u,
+                duration: rand(1.1, 2.0),
+                kind: 'pop_bubble'
+              });
+            }
+          } else if (type === 2) {
+            // 3. Synchronized Spa Bounce (all capybaras hop in rhythm with splashes & glowing hearts/stars)
+            this.capybaras.forEach((c) => {
+              const cs = c.baseScale * u;
+              this.addRipple(c.x, c.y + 18 * cs, 145 * cs, 'rgba(255, 224, 175, 0.90)', 3.8);
+            });
+            for (let i = 0; i < 28; i++) {
+              this.spawnParticle({
+                x: rand(0.10, 0.90) * this.vw,
+                y: rand(0.45, 0.88) * this.vh,
+                vx: rand(-60, 60) * u,
+                vy: rand(-185, -80) * u,
+                size: rand(14, 24) * u,
+                duration: rand(1.5, 2.3),
+                kind: i % 2 === 0 ? 'heart' : 'sparkle',
+                color: i % 2 === 0 ? pick(['#ff5f93', '#ff85b3', '#ff477e']) : '#ffe45e'
+              });
+            }
+          } else if (type === 3) {
+            // 4. Blossom Whirlwind (swirling pink sakura petals and golden fireflies dance across the water)
+            for (let i = 0; i < 42; i++) {
+              this.spawnParticle({
+                x: rand(0.05, 0.95) * this.vw,
+                y: rand(0.05, 0.75) * this.vh,
+                vx: rand(-120, 120) * u,
+                vy: rand(45, 140) * u,
+                size: rand(11, 19) * u,
+                duration: rand(1.7, 2.4),
+                kind: 'petal',
+                color: pick(['#ff9ec0', '#ffc4d9', '#ffe2ec'])
+              });
+            }
+            for (let i = 0; i < 28; i++) {
+              this.spawnParticle({
+                x: rand(0.08, 0.92) * this.vw,
+                y: rand(0.32, 0.90) * this.vh,
+                vx: rand(-55, 55) * u,
+                vy: rand(-115, -35) * u,
+                size: rand(9, 15) * u,
+                duration: rand(1.6, 2.4),
+                kind: 'firefly',
+                color: '#ffe873'
+              });
+            }
+          } else {
+            // 5. Golden Splash Fireworks (sparkling water bursts & golden stars light up the lagoon)
+            const centers = [
+              { x: trickster.x, y: trickster.y - 30 * s },
+              { x: this.vw * 0.28, y: this.vh * 0.36 },
+              { x: this.vw * 0.72, y: this.vh * 0.38 }
+            ];
+            this.addRipple(trickster.x, trickster.y + 18 * s, 220 * s, 'rgba(255, 240, 145, 0.95)', 4.5);
+            centers.forEach((ctr) => {
+              for (let i = 0; i < 18; i++) {
+                const a = (Math.PI * 2 * i) / 18 + rand(-0.1, 0.1);
+                const spd = rand(110, 260) * u;
+                this.spawnParticle({
+                  x: ctr.x,
+                  y: ctr.y,
+                  vx: Math.cos(a) * spd,
+                  vy: Math.sin(a) * spd - 40 * u,
+                  gravity: 190 * u,
+                  size: rand(12, 22) * u,
+                  duration: rand(1.2, 2.1),
+                  kind: i % 2 === 0 ? 'sparkle' : 'droplet',
+                  color: i % 2 === 0 ? pick(['#ffe659', '#fff6a6', '#ffb738']) : '#bdfaf3'
+                });
+              }
+            });
+          }
+        }
+
+        tipShishiNow() {
+          if (this.shishi.phase === 'filling') {
+            this.shishi.fill = 1.0;
+            this.shishi.phase = 'tipping';
+            this.sound.playShishiOdoshi();
+            const sx = this.vw * 0.078 + 46 * this.unit;
+            const sy = this.vh * 0.49 + 26 * this.unit;
+            this.addRipple(sx, sy, 94 * this.unit, 'rgba(228, 255, 252, 0.84)', 2.8);
+            for (let i = 0; i < 10; i++) {
+              this.spawnParticle({
+                x: sx + rand(-10, 10) * this.unit,
+                y: sy - 8 * this.unit,
+                vx: rand(22, 105) * this.unit,
+                vy: rand(-95, -28) * this.unit,
+                gravity: 340 * this.unit,
+                size: rand(4, 7.5) * this.unit,
+                duration: 0.58,
+                kind: 'droplet',
+                color: '#d8fcf8'
+              });
+            }
+          }
+        }
+
+        /* -----------------------------------------------------------------------
+           MAIN UPDATE LOOP (60FPS)
+           ----------------------------------------------------------------------- */
+        update(dt) {
+          this.time += dt;
+
+          for (const cl of this.clouds) {
+            cl.nx += cl.speed * dt;
+            if (cl.nx > 1.18) cl.nx = -0.18;
+          }
+
+          for (const d of this.waterfallDrops) {
+            d.t += d.speed * dt;
+            if (d.t > 1) {
+              d.t -= 1;
+              d.lane = rand(-1, 1);
+            }
+          }
+
+          for (const sw of this.steamWisps) {
+            sw.life += sw.speed * dt;
+            if (sw.life > 1) {
+              sw.life = 0;
+              sw.nx = rand(0.10, 0.90);
+              sw.ny = rand(0.36, 0.92);
+            }
+          }
+
+          for (let i = 0; i < this.ambientPetals.length; i++) {
+            const p = this.ambientPetals[i];
+            p.nx += (p.vx + Math.sin(this.time * 1.4 + p.swayPhase) * 0.008) * dt;
+            p.ny += p.vy * dt;
+            p.rot += p.vrot * dt;
+            if (p.ny > 1.06 || p.nx < -0.1 || p.nx > 1.1) {
+              this.ambientPetals[i] = this.createPetal(false);
+            }
+          }
+
+          for (const ins of this.insects) {
+            const prevX = ins.x;
+            const t = this.time * ins.speed + ins.phase;
+            let nx = ins.baseNx + Math.sin(t) * ins.rx;
+            let ny = ins.baseNy + Math.sin(t * 2.0) * ins.ry;
+
+            if (ins.loopTimer > 0) {
+              ins.loopTimer = Math.max(0, ins.loopTimer - dt);
+              const prog = 1 - ins.loopTimer / 1.05;
+              const a = prog * Math.PI * 2;
+              nx += Math.sin(a) * 0.048;
+              ny -= (1 - Math.cos(a)) * 0.058;
+            }
+
+            ins.x = nx * this.vw;
+            ins.y = ny * this.vh;
+            if (prevX !== 0) ins.vx = ins.x - prevX;
+          }
+
+          // Shishi-odoshi periodic cycle
+          if (this.shishi.phase === 'filling') {
+            this.shishi.fill += dt * 0.095;
+            this.shishi.angle = lerp(-0.26, -0.05, Math.pow(this.shishi.fill, 2.2));
+            if (this.shishi.fill >= 1) this.tipShishiNow();
+          } else if (this.shishi.phase === 'tipping') {
+            this.shishi.angle += dt * 3.8;
+            if (this.shishi.angle >= 0.56) {
+              this.shishi.angle = 0.56;
+              this.shishi.phase = 'returning';
+              this.shishi.fill = 0;
+            }
+          } else if (this.shishi.phase === 'returning') {
+            this.shishi.angle -= dt * 4.4;
+            if (this.shishi.angle <= -0.26) {
+              this.shishi.angle = -0.26;
+              this.shishi.phase = 'filling';
+              this.shishi.clackRing = 1.0;
+            }
+          }
+          if (this.shishi.clackRing > 0) {
+            this.shishi.clackRing = Math.max(0, this.shishi.clackRing - dt * 2.2);
+          }
+
+          for (const l of this.lotusFlowers) {
+            if (l.bloomPulse > 0) l.bloomPulse = Math.max(0, l.bloomPulse - dt * 1.35);
+          }
+
+          // Update capybaras
+          for (const c of this.capybaras) {
+            const targetHover = (this.hoveredCapy === c && !this.celebration.active) ? 1 : 0;
+            c.hoverAmount += (targetHover - c.hoverAmount) * Math.min(1, dt * 11);
+
+            c.blinkTimer -= dt;
+            if (c.blinkTimer <= 0) {
+              c.blinkTimer = rand(2.2, 5.2);
+              c.blinkState = 1;
+            }
+            if (c.blinkState > 0) c.blinkState = Math.max(0, c.blinkState - dt * 5.5);
+
+            if (c.dipTimer > 0) c.dipTimer = Math.max(0, c.dipTimer - dt);
+            if (c.earShakeTimer > 0) c.earShakeTimer = Math.max(0, c.earShakeTimer - dt);
+            if (c.happyPopTimer > 0) c.happyPopTimer = Math.max(0, c.happyPopTimer - dt);
+
+            // Big, looping behavioral antics for the mischievous capybara
+            if (c.isTrickster && !this.celebration.active) {
+              c.behaviorTimer += dt;
+              const b = c.look.behavior;
+              const s = c.baseScale * this.unit;
+
+              // Huge soap bubble pops into shimmering rainbow droplets!
+              if (b === 'bubble_blower') {
+                const cycle = c.behaviorTimer % 2.15;
+                if (cycle > 1.55 && cycle - dt <= 1.55) {
+                  const bx = c.x + 8 * s;
+                  const by = c.y - 24 * s;
+                  const rainbow = ['#ff6b9e', '#ffb84d', '#ffe859', '#6ae89e', '#61e4ff', '#c98aff'];
+                  for (let k = 0; k < 10; k++) {
+                    const a = (Math.PI * 2 * k) / 10;
+                    this.spawnParticle({
+                      x: bx,
+                      y: by,
+                      vx: Math.cos(a) * rand(55, 115) * s,
+                      vy: Math.sin(a) * rand(55, 115) * s - 20 * s,
+                      gravity: 130 * s,
+                      size: rand(5, 8.5) * s,
+                      duration: 0.65,
+                      kind: 'droplet',
+                      color: rainbow[k % rainbow.length]
+                    });
+                  }
+                }
+              }
+
+              // Flying orange carrot crumbs while munching
+              if (b === 'carrot_munch') {
+                const cycle = c.behaviorTimer % 1.9;
+                if (cycle > 0.2 && cycle < 1.55 && Math.random() < dt * 11) {
+                  this.spawnParticle({
+                    x: c.x + rand(-8, 16) * s,
+                    y: c.y - 16 * s,
+                    vx: rand(-55, 55) * s,
+                    vy: rand(-75, -20) * s,
+                    gravity: 240 * s,
+                    size: rand(4, 6.5) * s,
+                    duration: 0.5,
+                    kind: 'crumb',
+                    color: pick(['#ff7d1a', '#ffa834', '#ff6414'])
+                  });
+                }
+              }
+            }
+
+            if (!this.celebration.active) {
+              c.jumpOffset *= Math.max(0, 1 - dt * 8);
+              c.spinAngle *= Math.max(0, 1 - dt * 8);
+              c.danceWave = 0;
+            }
+          }
+
+          // Active celebration choreography
+          if (this.celebration.active) {
+            this.celebration.timer += dt;
+            const ct = this.celebration.timer;
+            const tr = this.celebration.trickster;
+            const type = this.celebration.type;
+
+            if (tr) {
+              if (type === 0) {
+                // Mandarin Fountain: joyful flip on trickster + cheerful bounce on friends
+                const hopT = Math.min(1, ct / 1.05);
+                tr.jumpOffset = Math.sin(hopT * Math.PI) * 68;
+                tr.spinAngle = hopT * Math.PI * 2;
+                if (ct > 1.05) {
+                  tr.jumpOffset = Math.abs(Math.sin((ct - 1.05) * 6.5)) * 22;
+                  tr.spinAngle = 0;
+                }
+                for (const c of this.capybaras) {
+                  if (c !== tr) c.jumpOffset = Math.abs(Math.sin(ct * 5.6 + c.id)) * 14;
+                }
+              } else if (type === 1) {
+                // Rainbow Bubble Party: bouncy sway + continuous giant bubbles
+                for (const c of this.capybaras) {
+                  c.jumpOffset = Math.abs(Math.sin(ct * 6.0 + c.id * 0.4)) * (c === tr ? 28 : 16);
+                  c.danceWave = Math.sin(ct * 8.0 + c.id) * 0.12;
+                }
+                if (Math.random() < dt * 8) {
+                  this.spawnParticle({
+                    x: rand(0.12, 0.88) * this.vw,
+                    y: this.vh * 0.94,
+                    vx: rand(-45, 45) * this.unit,
+                    vy: rand(-210, -120) * this.unit,
+                    size: rand(18, 34) * this.unit,
+                    duration: rand(1.0, 1.5),
+                    kind: 'pop_bubble'
+                  });
+                }
+              } else if (type === 2) {
+                // Synchronized Spa Bounce: everyone hops cheerfully together in rhythm!
+                for (const c of this.capybaras) {
+                  c.jumpOffset = Math.abs(Math.sin(ct * 6.8)) * (c === tr ? 38 : 26);
+                  c.danceWave = Math.sin(ct * 6.8) * 0.14;
+                }
+              } else if (type === 3) {
+                // Blossom Whirlwind: stadium wave dance left to right!
+                for (const c of this.capybaras) {
+                  const wavePhase = (ct * 3.5) - c.nx * 2.8;
+                  const lift = Math.max(0, Math.sin(wavePhase * Math.PI));
+                  c.jumpOffset = lift * (c === tr ? 42 : 28);
+                  c.danceWave = Math.sin(ct * 7.5 + c.id) * 0.11;
+                }
+              } else {
+                // Golden Splash Fireworks: proud celebratory jump & wiggle
+                tr.jumpOffset = Math.abs(Math.sin(ct * 7.2)) * 36;
+                tr.danceWave = Math.sin(ct * 11) * 0.16;
+                for (const c of this.capybaras) {
+                  if (c !== tr) c.jumpOffset = Math.abs(Math.sin(ct * 5.8 + c.id)) * 16;
+                }
+              }
+            }
+
+            if (ct >= this.celebration.duration && !this.transition.active) {
+              this.triggerTransition();
+            }
+          }
+
+          // Steam transition
+          if (this.transition.active) {
+            this.transition.timer += dt;
+            const prog = this.transition.timer / this.transition.duration;
+            if (prog >= 0.46 && !this.transition.swapped) {
+              this.transition.swapped = true;
+              this.spawnNewRound();
+            }
+            if (prog >= 1.0) this.transition.active = false;
+          }
+
+          // Ripples
+          for (let i = this.ripples.length - 1; i >= 0; i--) {
+            const rp = this.ripples[i];
+            rp.life += dt;
+            if (rp.life >= rp.duration) {
+              this.ripples.splice(i, 1);
+            } else {
+              const t = rp.life / rp.duration;
+              rp.r = lerp(rp.maxR * 0.18, rp.maxR, 1 - Math.pow(1 - t, 2));
+            }
+          }
+
+          // Particles (including auto-popping rainbow bubbles!)
+          for (let i = this.particles.length - 1; i >= 0; i--) {
+            const p = this.particles[i];
+            p.life += dt;
+            if (p.life >= p.duration) {
+              if (p.kind === 'pop_bubble') {
+                // Pop into colorful sparkles!
+                const cols = ['#ffe86b', '#ff82c4', '#75f2ff', '#a8ff8a'];
+                for (let k = 0; k < 5; k++) {
+                  const a = (Math.PI * 2 * k) / 5 + rand(-0.2, 0.2);
+                  this.spawnParticle({
+                    x: p.x,
+                    y: p.y,
+                    vx: Math.cos(a) * rand(50, 120) * this.unit,
+                    vy: Math.sin(a) * rand(50, 120) * this.unit,
+                    size: rand(7, 13) * this.unit,
+                    duration: 0.48,
+                    kind: 'sparkle',
+                    color: cols[k % cols.length]
+                  });
+                }
+              }
+              this.particles.splice(i, 1);
+              continue;
+            }
+            p.vy += p.gravity * dt;
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.rot += p.vrot * dt;
+            if (p.kind === 'bubble' || p.kind === 'pop_bubble' || p.kind === 'firefly') {
+              p.x += Math.sin(this.time * 4.2 + p.rot) * 26 * this.unit * dt;
+            } else if (p.kind === 'petal' || p.kind === 'leaf') {
+              p.x += Math.sin(this.time * 3.4 + p.rot) * 44 * this.unit * dt;
+            }
+          }
+        }
+
+        /* -----------------------------------------------------------------------
+           MAIN RENDER PIPELINE
+           ----------------------------------------------------------------------- */
+        render() {
+          const ctx = this.ctx;
+          ctx.save();
+          ctx.scale(this.dpr, this.dpr);
+
+          // 1. Static cached sky + hills + generous 72% thermal lagoon + back boulders
+          ctx.drawImage(this.bgCache, 0, 0, this.vw, this.vh);
+
+          // 2. Clouds & diagonal golden sunbeams
+          this.drawClouds(ctx);
+          this.drawSunbeams(ctx);
+
+          // 3. Sparkling waterfall & plunge mist
+          this.drawWaterfall(ctx);
+
+          // 4. Shimmering water caustics
+          this.drawWaterCaustics(ctx);
+
+          // 5. Water surface ripples
+          this.drawRipples(ctx);
+
+          // 6. Interactive floating pink/cream lotus flowers
+          this.drawLotusFlowers(ctx);
+
+          // 7. HUGE, crystal-clear expressive capybaras (sorted back-to-front)
+          for (const c of this.capybaras) {
+            this.drawCapybaraEntity(ctx, c);
+          }
+
+          // 8. Rising geothermal steam wisps
+          this.drawSteamWisps(ctx);
+
+          // 9. Foreground mossy volcanic rocks, interactive shishi-odoshi, swaying bamboo, sakura boughs
+          this.drawForegroundRocksAndShishi(ctx);
+          this.drawBambooFraming(ctx);
+          this.drawSakuraBranches(ctx);
+
+          // 10. Falling petals, interactive insects, celebration particles
+          this.drawAmbientPetals(ctx);
+          this.drawInsects(ctx);
+          this.drawParticles(ctx);
+
+          // 11. Billowing warm steam-cloud round transition
+          if (this.transition.active) {
+            this.drawTransitionSteam(ctx);
+          }
+
+          ctx.restore();
+        }
+
+        /* -----------------------------------------------------------------------
+           LIVING SCENERY DRAWING FUNCTIONS
+           ----------------------------------------------------------------------- */
+        drawClouds(ctx) {
+          const u = this.unit;
+          ctx.save();
+          for (const cl of this.clouds) {
+            const x = cl.nx * this.vw;
+            const y = cl.ny * this.vh;
+            const s = cl.scale * u;
+            const g = ctx.createLinearGradient(x, y - 30 * s, x, y + 22 * s);
+            g.addColorStop(0, 'rgba(255, 252, 242, 0.84)');
+            g.addColorStop(1, 'rgba(246, 234, 212, 0.34)');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(x, y, 32 * s, 0, Math.PI * 2);
+            ctx.arc(x - 32 * s, y + 7 * s, 23 * s, 0, Math.PI * 2);
+            ctx.arc(x + 34 * s, y + 6 * s, 25 * s, 0, Math.PI * 2);
+            ctx.arc(x + 12 * s, y - 10 * s, 25 * s, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        drawSunbeams(ctx) {
+          ctx.save();
+          const pulse = 0.86 + Math.sin(this.time * 0.7) * 0.14;
+          const beams = [
+            { x: 0.14, w: 0.12, a: 0.08 },
+            { x: 0.29, w: 0.14, a: 0.07 },
+            { x: 0.46, w: 0.10, a: 0.055 }
+          ];
+          for (const b of beams) {
+            const bx = b.x * this.vw;
+            const bw = b.w * this.vw;
+            const grad = ctx.createLinearGradient(bx, 0, bx + this.vw * 0.24, this.vh * 0.72);
+            grad.addColorStop(0, `rgba(255, 248, 206, ${b.a * pulse})`);
+            grad.addColorStop(0.65, `rgba(255, 244, 192, ${b.a * 0.42 * pulse})`);
+            grad.addColorStop(1, 'rgba(255, 244, 192, 0)');
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.moveTo(bx, 0);
+            ctx.lineTo(bx + bw, 0);
+            ctx.lineTo(bx + bw + this.vw * 0.26, this.vh * 0.74);
+            ctx.lineTo(bx + this.vw * 0.16, this.vh * 0.74);
+            ctx.closePath();
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        drawWaterfall(ctx) {
+          const u = this.unit;
+          const wx = this.vw * 0.50;
+          const topY = this.vh * 0.195;
+          const botY = this.vh * 0.298;
+          const wfW = 66 * u;
+
+          ctx.save();
+          const wfGrad = ctx.createLinearGradient(wx, topY, wx, botY);
+          wfGrad.addColorStop(0, 'rgba(232, 253, 251, 0.92)');
+          wfGrad.addColorStop(0.5, 'rgba(150, 236, 230, 0.84)');
+          wfGrad.addColorStop(1, 'rgba(238, 255, 253, 0.94)');
+          ctx.fillStyle = wfGrad;
+          ctx.beginPath();
+          ctx.moveTo(wx - wfW * 0.44, topY);
+          ctx.quadraticCurveTo(wx, topY - 4 * u, wx + wfW * 0.44, topY);
+          ctx.lineTo(wx + wfW * 0.58, botY);
+          ctx.lineTo(wx - wfW * 0.58, botY);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.68)';
+          ctx.lineCap = 'round';
+          for (let i = 0; i < 6; i++) {
+            const laneX = wx + ((i - 2.5) / 3) * wfW * 0.42;
+            const offset = ((this.time * 1.85 + i * 0.37) % 1);
+            const y1 = lerp(topY, botY - 12 * u, offset);
+            const y2 = Math.min(botY, y1 + 24 * u);
+            ctx.lineWidth = (2.2 + (i % 2)) * u;
+            ctx.beginPath();
+            ctx.moveTo(laneX, y1);
+            ctx.lineTo(laneX + Math.sin(this.time * 4 + i) * 2 * u, y2);
+            ctx.stroke();
+          }
+
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
+          for (const d of this.waterfallDrops) {
+            const dx = wx + d.lane * wfW * 0.48;
+            const dy = lerp(topY, botY + 4 * u, d.t);
+            ctx.beginPath();
+            ctx.arc(dx, dy, d.size * u * 0.52, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          for (let i = -3; i <= 3; i++) {
+            const fx = wx + i * 16 * u + Math.sin(this.time * 3 + i) * 3 * u;
+            const fy = botY + Math.cos(this.time * 3.5 + i * 1.4) * 2.5 * u;
+            const fr = (13 - Math.abs(i) * 1.5 + Math.sin(this.time * 4 + i) * 2) * u;
+            ctx.fillStyle = 'rgba(244, 255, 254, 0.74)';
+            ctx.beginPath();
+            ctx.arc(fx, fy, fr, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          const rProg = (this.time * 0.65) % 1;
+          ctx.strokeStyle = `rgba(232, 255, 252, ${(1 - rProg) * 0.56})`;
+          ctx.lineWidth = 2.2 * u;
+          ctx.beginPath();
+          ctx.ellipse(wx, botY + 6 * u, (44 + rProg * 82) * u, (10 + rProg * 16) * u, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        drawWaterCaustics(ctx) {
+          const u = this.unit;
+          const waterTop = this.vh * 0.305;
+          ctx.save();
+
+          for (let i = 0; i < 18; i++) {
+            const row = i / 18;
+            const y = lerp(waterTop + 8 * u, this.vh * 0.96, row);
+            const drift = Math.sin(this.time * (0.7 + (i % 4) * 0.18) + i * 1.7);
+            const x = ((i * 0.193 + 0.08) % 0.86 + 0.07) * this.vw + drift * 36 * u;
+            const len = (58 + (i % 5) * 26) * lerp(0.55, 1.3, row) * u;
+            const alpha = 0.12 + 0.09 * Math.sin(this.time * 2.1 + i * 1.3);
+
+            ctx.strokeStyle = `rgba(190, 255, 246, ${alpha})`;
+            ctx.lineWidth = (2.6 + row * 2.6) * u;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(x - len * 0.5, y);
+            ctx.quadraticCurveTo(x, y + Math.sin(this.time * 2 + i) * 4 * u, x + len * 0.5, y);
+            ctx.stroke();
+          }
+
+          ctx.strokeStyle = 'rgba(178, 255, 242, 0.095)';
+          ctx.lineWidth = 2.4 * u;
+          for (let i = 0; i < 10; i++) {
+            const cx = ((i * 0.137 + 0.11) % 0.84 + 0.08) * this.vw + Math.sin(this.time * 0.55 + i) * 26 * u;
+            const cy = lerp(this.vh * 0.36, this.vh * 0.90, (i % 5) / 4.2);
+            const rx = (56 + Math.sin(this.time + i) * 14) * u;
+            const ry = (16 + Math.cos(this.time * 1.1 + i) * 4) * u;
+            ctx.beginPath();
+            ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        drawRipples(ctx) {
+          ctx.save();
+          for (const rp of this.ripples) {
+            const t = rp.life / rp.duration;
+            ctx.globalAlpha = Math.max(0, 1 - t);
+            ctx.strokeStyle = rp.color;
+            ctx.lineWidth = rp.lineWidth * this.unit * (1 - t * 0.42);
+            ctx.beginPath();
+            ctx.ellipse(rp.x, rp.y, rp.r, rp.r * 0.32, 0, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        drawLotusFlowers(ctx) {
+          for (const l of this.lotusFlowers) {
+            const s = l.scale * this.unit;
+            const bob = Math.sin(this.time * 1.9 + l.phase) * 2.8 * s;
+            const x = l.x;
+            const y = l.y + bob;
+
+            ctx.save();
+            ctx.translate(x, y);
+
+            ctx.fillStyle = 'rgba(10, 56, 56, 0.25)';
+            ctx.beginPath();
+            ctx.ellipse(0, 6 * s, 38 * s, 14 * s, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            const padGrad = ctx.createRadialGradient(-8 * s, -4 * s, 4 * s, 0, 0, 38 * s);
+            padGrad.addColorStop(0, '#72c673');
+            padGrad.addColorStop(0.65, '#3b9459');
+            padGrad.addColorStop(1, '#266d45');
+            ctx.fillStyle = padGrad;
+            ctx.save();
+            ctx.scale(1, 0.42);
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.arc(0, 0, 38 * s, l.notchAngle + 0.24, l.notchAngle + Math.PI * 2 - 0.24);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(168, 236, 152, 0.36)';
+            ctx.lineWidth = 1.5 * s;
+            for (let v = 0; v < 6; v++) {
+              const a = l.notchAngle + 0.65 + v * 0.95;
+              ctx.beginPath();
+              ctx.moveTo(0, 0);
+              ctx.lineTo(Math.cos(a) * 32 * s, Math.sin(a) * 32 * s);
+              ctx.stroke();
+            }
+            ctx.restore();
+
+            const pulse = 1 + Math.sin(l.bloomPulse * Math.PI) * 0.34;
+            ctx.save();
+            ctx.translate(0, -4 * s);
+            ctx.scale(pulse, pulse);
+
+            if (l.bloomPulse > 0.01) {
+              const glow = ctx.createRadialGradient(0, -4 * s, 2 * s, 0, -4 * s, 34 * s);
+              glow.addColorStop(0, `rgba(255, 242, 150, ${l.bloomPulse * 0.72})`);
+              glow.addColorStop(1, 'rgba(255, 242, 150, 0)');
+              ctx.fillStyle = glow;
+              ctx.beginPath();
+              ctx.arc(0, -4 * s, 34 * s, 0, Math.PI * 2);
+              ctx.fill();
+            }
+
+            this.drawLotusBlossomArt(ctx, 0, 0, 1.15 * s, l.cream);
+            ctx.restore();
+            ctx.restore();
+          }
+        }
+
+        drawLotusBlossomArt(ctx, x, y, s, isCream = false) {
+          ctx.save();
+          ctx.translate(x, y);
+          const outerAngles = [-1.18, -0.70, -0.22, 0.22, 0.70, 1.18];
+          const cBase = isCream ? '#e6b89c' : '#df4e84';
+          const cMid = isCream ? '#fff0d9' : '#ff99be';
+          const cTip = isCream ? '#ffffff' : '#fff2f8';
+
+          for (const a of outerAngles) {
+            ctx.save();
+            ctx.rotate(a);
+            const g = ctx.createLinearGradient(0, 0, 0, -24 * s);
+            g.addColorStop(0, cBase);
+            g.addColorStop(0.55, cMid);
+            g.addColorStop(1, cTip);
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.moveTo(0, 2 * s);
+            ctx.quadraticCurveTo(-8.5 * s, -11 * s, 0, -24 * s);
+            ctx.quadraticCurveTo(8.5 * s, -11 * s, 0, 2 * s);
+            ctx.fill();
+            ctx.strokeStyle = isCream ? 'rgba(155, 110, 82, 0.35)' : 'rgba(158, 36, 84, 0.32)';
+            ctx.lineWidth = 1.2 * s;
+            ctx.stroke();
+            ctx.restore();
+          }
+          for (const a of [-0.46, 0, 0.46]) {
+            ctx.save();
+            ctx.rotate(a);
+            const g = ctx.createLinearGradient(0, 0, 0, -20 * s);
+            g.addColorStop(0, isCream ? '#f5d2b5' : '#f26a9c');
+            g.addColorStop(1, cTip);
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.moveTo(0, 1 * s);
+            ctx.quadraticCurveTo(-7 * s, -9 * s, 0, -20 * s);
+            ctx.quadraticCurveTo(7 * s, -9 * s, 0, 1 * s);
+            ctx.fill();
+            ctx.restore();
+          }
+          ctx.fillStyle = '#ffd542';
+          ctx.beginPath();
+          ctx.ellipse(0, -3.5 * s, 6 * s, 3.6 * s, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        /* -----------------------------------------------------------------------
+           LARGE-SCALE, CRISP, EXPRESSIVE CAPYBARA CHARACTER
+           ----------------------------------------------------------------------- */
+        drawCapybaraEntity(ctx, c) {
+          const s = c.baseScale * this.unit;
+          const breath = Math.sin(this.time * 2.1 + c.breathPhase);
+          const bob = Math.sin(this.time * 1.85 + c.breathPhase) * 3.2 * s;
+
+          // Playful comical water dip on wrong tap
+          let dipY = 0;
+          if (c.dipTimer > 0) {
+            const p = 1 - c.dipTimer / 0.92;
+            dipY = Math.sin(p * Math.PI) * 34 * s;
+          }
+
+          const cx = c.x;
+          const baseY = c.y + bob;
+          const drawY = baseY + dipY - c.jumpOffset * s;
+
+          // 1. Subtle glowing golden-turquoise water ripple on hover
+          if (c.hoverAmount > 0.01) {
+            ctx.save();
+            const haloR = (84 + Math.sin(this.time * 5.2) * 3.5) * s;
+            const hg = ctx.createRadialGradient(cx, baseY + 12 * s, 18 * s, cx, baseY + 12 * s, haloR);
+            hg.addColorStop(0, `rgba(255, 244, 165, ${0.44 * c.hoverAmount})`);
+            hg.addColorStop(0.65, `rgba(210, 255, 240, ${0.22 * c.hoverAmount})`);
+            hg.addColorStop(1, 'rgba(210, 255, 240, 0)');
+            ctx.fillStyle = hg;
+            ctx.beginPath();
+            ctx.ellipse(cx, baseY + 12 * s, haloR, haloR * 0.38, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.strokeStyle = `rgba(255, 248, 194, ${0.85 * c.hoverAmount})`;
+            ctx.lineWidth = 2.8 * s;
+            ctx.beginPath();
+            ctx.ellipse(cx, baseY + 17 * s, 72 * s, 23 * s, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // 2. Soft water reflection & animated concentric ripples
+          ctx.save();
+          ctx.globalAlpha = 0.22;
+          ctx.fillStyle = c.look.fur.dark;
+          ctx.beginPath();
+          ctx.ellipse(cx, baseY + 25 * s, 58 * s, 17 * s, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          const rPhase = (this.time * 0.52 + c.breathPhase) % 1;
+          ctx.save();
+          ctx.strokeStyle = `rgba(224, 255, 252, ${(1 - rPhase) * (0.48 + c.hoverAmount * 0.3)})`;
+          ctx.lineWidth = 2.2 * s;
+          ctx.beginPath();
+          ctx.ellipse(cx, baseY + 17 * s, (58 + rPhase * 32) * s, (16 + rPhase * 10) * s, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+
+          // 3. Main Capybara Character
+          ctx.save();
+          ctx.translate(cx, drawY);
+
+          if (c.spinAngle !== 0) {
+            ctx.translate(0, -26 * s);
+            ctx.rotate(c.spinAngle);
+            ctx.translate(0, 26 * s);
+          } else if (c.danceWave !== 0) {
+            ctx.rotate(c.danceWave);
+          }
+
+          if (c.look.behavior === 'belly_up' && !this.celebration.active) {
+            this.drawBellyUpCapybara(ctx, c, s, breath);
+          } else {
+            this.drawStandardCapybara(ctx, c, s, breath);
+          }
+
+          ctx.restore();
+
+          // 4. Crisp shimmering water crest lapping over submerged chest
+          if (c.jumpOffset < 10) {
+            ctx.save();
+            ctx.strokeStyle = `rgba(225, 255, 252, ${0.72 + c.hoverAmount * 0.22})`;
+            ctx.lineWidth = 3.2 * s;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(cx - 58 * s, baseY + 16 * s);
+            ctx.quadraticCurveTo(cx - 22 * s, baseY + 23 * s, cx, baseY + 20 * s);
+            ctx.quadraticCurveTo(cx + 22 * s, baseY + 23 * s, cx + 58 * s, baseY + 16 * s);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
+        // Belly-Up Floater: floating on its back kicking its adorable paws happily!
+        drawBellyUpCapybara(ctx, c, s, breath) {
+          const fur = c.look.fur;
+          const paddle = this.time * 8.2;
+
+          ctx.save();
+          ctx.scale(1 + breath * 0.02, 1 - breath * 0.02);
+
+          // Rounded submerged body floating horizontally
+          const bodyGrad = ctx.createRadialGradient(0, -8 * s, 10 * s, 0, 4 * s, 68 * s);
+          bodyGrad.addColorStop(0, fur.light);
+          bodyGrad.addColorStop(0.62, fur.main);
+          bodyGrad.addColorStop(1, fur.dark);
+          ctx.fillStyle = bodyGrad;
+          ctx.beginPath();
+          ctx.ellipse(0, 6 * s, 64 * s, 30 * s, 0, Math.PI, Math.PI * 2);
+          ctx.ellipse(0, 10 * s, 62 * s, 16 * s, 0, 0, Math.PI);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(66, 36, 18, 0.45)';
+          ctx.lineWidth = 1.6 * s;
+          ctx.stroke();
+
+          // Warm creamy-tan round belly peeking above water
+          ctx.fillStyle = '#e0b78a';
+          ctx.beginPath();
+          ctx.ellipse(2 * s, -2 * s, 34 * s, 17 * s, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Head resting blissfully back on the left
+          ctx.save();
+          ctx.translate(-42 * s, -5 * s);
+          ctx.rotate(-0.46);
+          const headGrad = ctx.createRadialGradient(-4 * s, -8 * s, 4 * s, 0, 0, 30 * s);
+          headGrad.addColorStop(0, fur.light);
+          headGrad.addColorStop(1, fur.main);
+          ctx.fillStyle = headGrad;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 28 * s, 22 * s, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(66, 36, 18, 0.42)';
+          ctx.lineWidth = 1.5 * s;
+          ctx.stroke();
+
+          // Snout pointing up
+          ctx.fillStyle = fur.muzzle;
+          ctx.beginPath();
+          ctx.ellipse(-6 * s, -15 * s, 15 * s, 11.5 * s, -0.2, 0, Math.PI * 2);
+          ctx.fill();
+          // Glossy nose tip & nostrils
+          ctx.fillStyle = '#2c180c';
+          ctx.beginPath();
+          ctx.ellipse(-10 * s, -18 * s, 2.8 * s, 2.0 * s, 0, 0, Math.PI * 2);
+          ctx.ellipse(-2 * s, -18 * s, 2.8 * s, 2.0 * s, 0, 0, Math.PI * 2);
+          ctx.fill();
+          // Happy closed eyes
+          ctx.strokeStyle = '#331c0f';
+          ctx.lineWidth = 2.8 * s;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.arc(-8 * s, -2 * s, 5.4 * s, 0.2, Math.PI - 0.2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(7 * s, 0 * s, 5.4 * s, 0.2, Math.PI - 0.2);
+          ctx.stroke();
+          // Cozy pink blush
+          ctx.fillStyle = 'rgba(245, 130, 128, 0.45)';
+          ctx.beginPath();
+          ctx.ellipse(12 * s, 6 * s, 6 * s, 4 * s, 0, 0, Math.PI * 2);
+          ctx.fill();
+          // Rounded ear
+          ctx.fillStyle = fur.dark;
+          ctx.beginPath();
+          ctx.ellipse(13 * s, 12 * s, 7.5 * s, 6 * s, 0.4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          // 4 big, cute kicking paws paddling in the air!
+          const paws = [
+            { x: -16 * s, y: -17 * s, ph: 0 },
+            { x: -1 * s, y: -19 * s, ph: Math.PI },
+            { x: 25 * s, y: -15 * s, ph: Math.PI * 0.5 },
+            { x: 40 * s, y: -12 * s, ph: Math.PI * 1.5 }
+          ];
+          paws.forEach((p) => {
+            const kick = Math.sin(paddle + p.ph);
+            ctx.save();
+            ctx.translate(p.x, p.y + kick * 6.5 * s);
+            ctx.rotate(kick * 0.38);
+            ctx.fillStyle = fur.dark;
+            ctx.beginPath();
+            ctx.ellipse(0, -7 * s, 7.5 * s, 12 * s, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#d49d7e';
+            ctx.beginPath();
+            ctx.ellipse(0, -11.5 * s, 4.2 * s, 3.2 * s, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          });
+
+          ctx.restore();
+        }
+
+        // Standard volumetric, semi-realistic cartoon capybara
+        drawStandardCapybara(ctx, c, s, breath) {
+          const fur = c.look.fur;
+          const b = c.look.behavior;
+          const bt = c.behaviorTimer;
+
+          let headTilt = 0;
+          let headSquishY = 0;
+          let frogJumpY = 0;
+          let showTongueWink = false;
+          let showCarrot = false;
+          let chewAmt = 0;
+          let puffCheeks = 0;
+          let showJuggle = false;
+
+          if (c.isTrickster && !this.celebration.active) {
+            if (b === 'tongue_wink') {
+              const cyc = bt % 2.15;
+              showTongueWink = cyc > 0.25 && cyc < 1.65;
+              if (showTongueWink) headTilt = 0.09;
+            } else if (b === 'carrot_munch') {
+              const cyc = bt % 1.9;
+              showCarrot = cyc > 0.15 && cyc < 1.55;
+              if (showCarrot) chewAmt = Math.abs(Math.sin(this.time * 16));
+            } else if (b === 'bubble_blower') {
+              const cyc = bt % 2.15;
+              if (cyc > 0.2 && cyc < 1.55) {
+                puffCheeks = Math.min(1, (cyc - 0.2) / 0.95);
+              }
+            } else if (b === 'frog_trampoline') {
+              const cyc = bt % 1.2;
+              if (cyc < 0.72) {
+                frogJumpY = Math.sin((cyc / 0.72) * Math.PI) * 46;
+              } else {
+                const landP = (cyc - 0.72) / 0.24;
+                if (landP < 1) headSquishY = Math.sin(landP * Math.PI) * 0.11;
+              }
+            } else if (b === 'juggler') {
+              showJuggle = true;
+            }
+          }
+
+          const scaleX = 1 + breath * 0.018 + headSquishY;
+          const scaleY = 1 - breath * 0.018 - headSquishY;
+
+          ctx.save();
+          ctx.scale(scaleX, scaleY);
+
+          // --- A. VOLUMETRIC SUBMERGED TORSO ---
+          const torsoGrad = ctx.createRadialGradient(-14 * s, -12 * s, 10 * s, 0, 2 * s, 70 * s);
+          torsoGrad.addColorStop(0, fur.light);
+          torsoGrad.addColorStop(0.56, fur.main);
+          torsoGrad.addColorStop(1, fur.dark);
+          ctx.fillStyle = torsoGrad;
+
+          ctx.beginPath();
+          ctx.moveTo(-55 * s, 18 * s);
+          ctx.bezierCurveTo(-57 * s, -18 * s, -35 * s, -35 * s, 0, -35 * s);
+          ctx.bezierCurveTo(37 * s, -35 * s, 57 * s, -16 * s, 55 * s, 18 * s);
+          ctx.closePath();
+          ctx.fill();
+
+          // Clean warm outline for zoom/screen-share readability
+          ctx.strokeStyle = 'rgba(64, 34, 16, 0.42)';
+          ctx.lineWidth = 1.6 * s;
+          ctx.stroke();
+
+          // Subtle fur texture strokes on shoulders
+          ctx.strokeStyle = 'rgba(255, 224, 186, 0.24)';
+          ctx.lineWidth = 1.5 * s;
+          ctx.lineCap = 'round';
+          for (const side of [-1, 1]) {
+            ctx.beginPath();
+            ctx.moveTo(side * 34 * s, -8 * s);
+            ctx.lineTo(side * 42 * s, -2 * s);
+            ctx.moveTo(side * 38 * s, 1 * s);
+            ctx.lineTo(side * 46 * s, 6 * s);
+            ctx.stroke();
+          }
+
+          // Wet darker waterline shading
+          ctx.fillStyle = 'rgba(42, 22, 11, 0.25)';
+          ctx.beginPath();
+          ctx.ellipse(0, 15 * s, 54 * s, 7 * s, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // --- B. EXPRESSIVE HEAD GROUP ---
+          ctx.save();
+          ctx.translate(0, -35 * s);
+          ctx.rotate(headTilt);
+
+          // Rounded velvety ears — perk up slightly on hover & shake playfully after dip!
+          const twitch = Math.sin(this.time * 3.1 + c.earPhase) > 0.94 ? Math.sin(this.time * 28) * 0.22 : 0;
+          const shake = c.earShakeTimer > 0 ? Math.sin(this.time * 38) * 0.35 * (c.earShakeTimer / 0.85) : 0;
+          const perkLift = c.hoverAmount * 3.5 * s;
+          const perkRot = -c.hoverAmount * 0.24;
+
+          const drawEar = (side) => {
+            ctx.save();
+            ctx.translate(side * 28.5 * s, -22 * s - perkLift);
+            ctx.rotate(side * (0.28 + perkRot + twitch + shake));
+            ctx.fillStyle = fur.dark;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 11 * s, 13 * s, side * 0.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(54, 28, 13, 0.45)';
+            ctx.lineWidth = 1.4 * s;
+            ctx.stroke();
+            ctx.fillStyle = fur.earInner;
+            ctx.beginPath();
+            ctx.ellipse(side * 1 * s, 1.5 * s, 5.8 * s, 7.2 * s, side * 0.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          };
+          drawEar(-1);
+          drawEar(1);
+
+          // Iconic charming boxy-rounded capybara head
+          const headGrad = ctx.createRadialGradient(-10 * s, -16 * s, 6 * s, 0, -2 * s, 45 * s);
+          headGrad.addColorStop(0, fur.light);
+          headGrad.addColorStop(0.55, fur.main);
+          headGrad.addColorStop(1, fur.dark);
+          ctx.fillStyle = headGrad;
+
+          ctx.beginPath();
+          ctx.moveTo(-34.5 * s, 6 * s);
+          ctx.bezierCurveTo(-38.5 * s, -16 * s, -26.5 * s, -32.5 * s, 0, -32.5 * s);
+          ctx.bezierCurveTo(26.5 * s, -32.5 * s, 38.5 * s, -16 * s, 34.5 * s, 6 * s);
+          ctx.bezierCurveTo(32.5 * s, 22.5 * s, 18 * s, 26.5 * s, 0, 26.5 * s);
+          ctx.bezierCurveTo(-18 * s, 26.5 * s, -32.5 * s, 22.5 * s, -34.5 * s, 6 * s);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(64, 34, 16, 0.44)';
+          ctx.lineWidth = 1.6 * s;
+          ctx.stroke();
+
+          // Hand-drawn fur tufts on cheeks
+          ctx.strokeStyle = 'rgba(255, 228, 190, 0.30)';
+          ctx.lineWidth = 1.5 * s;
+          ctx.lineCap = 'round';
+          for (const side of [-1, 1]) {
+            ctx.beginPath();
+            ctx.moveTo(side * 28 * s, -4 * s);
+            ctx.lineTo(side * 33 * s, -1 * s);
+            ctx.moveTo(side * 27 * s, 3 * s);
+            ctx.lineTo(side * 32 * s, 6 * s);
+            ctx.stroke();
+          }
+
+          // Cozy pink blush cheeks (puffing out when blowing bubble or chewing!)
+          const cheekScale = 1 + puffCheeks * 0.38 + chewAmt * 0.18;
+          ctx.fillStyle = 'rgba(245, 128, 128, 0.38)';
+          ctx.beginPath();
+          ctx.ellipse(-22 * s, 8.5 * s, 8.8 * s * cheekScale, 5.8 * s * cheekScale, 0, 0, Math.PI * 2);
+          ctx.ellipse(22 * s, 8.5 * s, 8.8 * s * cheekScale, 5.8 * s * cheekScale, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Rounded dark snout with glossy wet nose highlight
+          const muzzleGrad = ctx.createLinearGradient(0, -4 * s, 0, 23 * s);
+          muzzleGrad.addColorStop(0, fur.muzzle);
+          muzzleGrad.addColorStop(1, fur.dark);
+          ctx.fillStyle = muzzleGrad;
+          ctx.beginPath();
+          ctx.roundRect(-19.5 * s, -2 * s, 39 * s, 23 * s, 11.5 * s);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(54, 28, 13, 0.32)';
+          ctx.lineWidth = 1.2 * s;
+          ctx.stroke();
+
+          // Glossy nose sheen
+          ctx.fillStyle = 'rgba(255, 238, 212, 0.28)';
+          ctx.beginPath();
+          ctx.ellipse(0, 0.5 * s, 12.5 * s, 4.8 * s, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Dark nostrils
+          ctx.fillStyle = '#251409';
+          ctx.beginPath();
+          ctx.ellipse(-7.8 * s, 4.8 * s, 3.4 * s, 2.3 * s, -0.35, 0, Math.PI * 2);
+          ctx.ellipse(7.8 * s, 4.8 * s, 3.4 * s, 2.3 * s, 0.35, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Expressive mouth (Y-smile, cheeky pink tongue, bubble O-mouth, or smiling pop-up!)
+          ctx.strokeStyle = '#2a170c';
+          ctx.lineWidth = 2.2 * s;
+          ctx.lineCap = 'round';
+
+          if (showTongueWink) {
+            // Big playful smiling mouth + bright pink tongue sticking out!
+            ctx.beginPath();
+            ctx.arc(0, 12 * s, 8.5 * s, 0.1, Math.PI - 0.1);
+            ctx.stroke();
+            ctx.fillStyle = '#ff5e8a';
+            ctx.beginPath();
+            ctx.ellipse(2.5 * s, 21 * s, 6.8 * s, 9.2 * s, 0.14, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#c42e58';
+            ctx.lineWidth = 1.6 * s;
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(2.5 * s, 14.5 * s);
+            ctx.lineTo(3.2 * s, 24.5 * s);
+            ctx.stroke();
+          } else if (puffCheeks > 0.12) {
+            // Little O-mouth blowing a huge iridescent bubble
+            ctx.fillStyle = '#381e10';
+            ctx.beginPath();
+            ctx.arc(0, 14.5 * s, 3.6 * s, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (c.happyPopTimer > 0 && c.dipTimer < 0.35) {
+            // Big joyful grin after popping back up from a playful dip!
+            ctx.beginPath();
+            ctx.arc(0, 11 * s, 8.5 * s, 0.15, Math.PI - 0.15);
+            ctx.stroke();
+          } else {
+            // Classic serene capybara Y-mouth (chews when munching carrot!)
+            ctx.beginPath();
+            ctx.moveTo(0, 8.5 * s);
+            ctx.lineTo(0, 14 * s);
+            ctx.moveTo(0, 14 * s);
+            ctx.quadraticCurveTo(-5.5 * s, 17.5 * s, -10 * s, 14 * s - chewAmt * 2.5 * s);
+            ctx.moveTo(0, 14 * s);
+            ctx.quadraticCurveTo(5.5 * s, 17.5 * s, 10 * s, 14 * s - chewAmt * 2.5 * s);
+            ctx.stroke();
+          }
+
+          // --- C. EXPRESSIVE EYES ---
+          this.drawCapybaraEyes(ctx, c, s, showTongueWink);
+
+          // --- D. OVERSIZED BOLD EYEWEAR ---
+          if (c.look.eyewear === 'round_shades') {
+            this.drawRoundShades(ctx, 0, -9.5 * s, s);
+          } else if (c.look.eyewear === 'star_shades') {
+            this.drawStarShades(ctx, 0, -9.5 * s, s);
+          } else if (c.look.eyewear === 'heart_shades') {
+            this.drawHeartShades(ctx, 0, -9.5 * s, s);
+          } else if (c.look.eyewear === 'monocle') {
+            this.drawMonocle(ctx, 16.5 * s, -10.5 * s, s);
+          } else if (c.look.eyewear === 'snorkel_mask') {
+            this.drawSnorkelMask(ctx, 0, -9.5 * s, s);
+          }
+
+          // --- E. HUGE SHIMMERING IRIDESCENT SOAP BUBBLE (Bubble Blower) ---
+          if (puffCheeks > 0.10) {
+            const br = (9 + puffCheeks * 27) * s;
+            this.drawSoapBubbleArt(ctx, 6 * s, 14 * s + br * 0.15, br);
+          }
+
+          // --- F. OVERSIZED, VIVID HEADPIECE ---
+          if (c.look.headpiece) {
+            this.drawHeadpiece(ctx, c, 0, -32.5 * s, s, frogJumpY);
+          }
+
+          // --- G. BIG BRIGHT ORANGE CARROT MUNCHER ---
+          if (showCarrot) {
+            this.drawCarrotMunch(ctx, s, chewAmt);
+          }
+
+          // --- H. JUGGLING TWO BRIGHT MANDARINS ---
+          if (showJuggle) {
+            this.drawJugglingMandarins(ctx, s);
+          }
+
+          ctx.restore(); // end head group
+          ctx.restore(); // end squash-stretch
+        }
+
+        drawCapybaraEyes(ctx, c, s, showTongueWink) {
+          const isHappy = this.celebration.active || (c.happyPopTimer > 0 && c.dipTimer < 0.35);
+          const isBlinking = c.blinkState > 0.35;
+          const isSerene = c.look.eyeStyle === 'serene';
+
+          let gazeX = 0;
+          let gazeY = 0;
+          if (this.pointer.active) {
+            const ang = Math.atan2(this.pointer.y - (c.y - 44 * s), this.pointer.x - c.x);
+            gazeX = Math.cos(ang) * 1.7 * s;
+            gazeY = Math.sin(ang) * 1.3 * s;
+          }
+
+          for (const side of [-1, 1]) {
+            const ex = side * 16.5 * s;
+            const ey = -10.5 * s;
+
+            if (showTongueWink) {
+              if (side === -1) {
+                // Big sparkling mischievous open eye
+                ctx.fillStyle = '#201108';
+                ctx.beginPath();
+                ctx.arc(ex, ey, 6.4 * s, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.arc(ex - 2.1 * s, ey - 2.2 * s, 2.4 * s, 0, Math.PI * 2);
+                ctx.arc(ex + 2.1 * s, ey + 1.6 * s, 1.15 * s, 0, Math.PI * 2);
+                ctx.fill();
+              } else {
+                // Bold tight playful wink (> shape)
+                ctx.strokeStyle = '#261409';
+                ctx.lineWidth = 3.1 * s;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.moveTo(ex - 5.5 * s, ey - 4 * s);
+                ctx.lineTo(ex + 4.5 * s, ey);
+                ctx.lineTo(ex - 5.5 * s, ey + 4 * s);
+                ctx.stroke();
+              }
+            } else if (isHappy) {
+              // Cheerful laughing arches (^ ^)
+              ctx.strokeStyle = '#261409';
+              ctx.lineWidth = 3.0 * s;
+              ctx.lineCap = 'round';
+              ctx.beginPath();
+              ctx.arc(ex, ey + 2.2 * s, 5.8 * s, Math.PI * 1.12, Math.PI * 1.88);
+              ctx.stroke();
+            } else if (isSerene || isBlinking) {
+              // Peaceful spa smile-squint
+              ctx.strokeStyle = '#2a170c';
+              ctx.lineWidth = 2.8 * s;
+              ctx.lineCap = 'round';
+              ctx.beginPath();
+              ctx.arc(ex, ey - 1 * s, 5.5 * s, 0.22, Math.PI - 0.22);
+              ctx.stroke();
+            } else {
+              // Glossy expressive open eyes with bright catchlights
+              ctx.fillStyle = '#201108';
+              ctx.beginPath();
+              ctx.ellipse(ex + gazeX * 0.4, ey + gazeY * 0.4, 5.0 * s, 5.4 * s, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = '#4e2d17';
+              ctx.beginPath();
+              ctx.arc(ex + gazeX * 0.6, ey + 1.3 * s + gazeY * 0.6, 2.4 * s, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = '#ffffff';
+              ctx.beginPath();
+              ctx.arc(ex - 1.6 * s + gazeX * 0.4, ey - 1.8 * s + gazeY * 0.4, 1.9 * s, 0, Math.PI * 2);
+              ctx.arc(ex + 1.7 * s, ey + 1.5 * s, 0.9 * s, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+
+        /* -----------------------------------------------------------------------
+           OVERSIZED, HIGH-CONTRAST HEADPIECES & ACCESSORIES
+           ----------------------------------------------------------------------- */
+        drawHeadpiece(ctx, c, x, y, s, frogJumpY) {
+          const hp = c.look.headpiece;
+          ctx.save();
+          ctx.translate(x, y);
+
+          if (hp === 'mandarin') {
+            this.drawMandarinArt(ctx, 0, -11.5 * s, 15.5 * s, true);
+          } else if (hp === 'towel') {
+            this.drawSpaTowel(ctx, 0, -5.5 * s, s, c.look.towelStyle);
+          } else if (hp === 'lotus') {
+            this.drawLotusBlossomArt(ctx, 0, 1 * s, 1.25 * s, false);
+          } else if (hp === 'ducky') {
+            this.drawRubberDuckyArt(ctx, 0, -11 * s, 1.15 * s, false);
+          } else if (hp === 'ducky_upside_down') {
+            // Hilarious upside-down yellow duckling waving its bright orange webbed feet!
+            this.drawRubberDuckyArt(ctx, 0, -13 * s, 1.15 * s, true);
+          } else if (hp === 'frog') {
+            this.drawTreeFrogArt(ctx, 0, -10 * s - frogJumpY * s, 1.12 * s, c.blinkState > 0.35);
+          } else if (hp === 'spa_bucket') {
+            this.drawWoodenSpaBucket(ctx, 0, -11 * s, s);
+          } else if (hp === 'teacup') {
+            this.drawPorcelainTeacup(ctx, 0, -2 * s, s);
+          } else if (hp === 'red_bow') {
+            this.drawRedPolkaBow(ctx, 0, -8 * s, s);
+          }
+
+          ctx.restore();
+        }
+
+        drawMandarinArt(ctx, x, y, r, withLeaf = true) {
+          ctx.save();
+          ctx.translate(x, y);
+          const g = ctx.createRadialGradient(-r * 0.32, -r * 0.35, r * 0.1, 0, 0, r * 1.12);
+          g.addColorStop(0, '#ffd447');
+          g.addColorStop(0.50, '#ff8814');
+          g.addColorStop(1, '#d14b06');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, r * 1.1, r * 0.92, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(130, 44, 4, 0.55)';
+          ctx.lineWidth = Math.max(1.4, r * 0.09);
+          ctx.stroke();
+
+          ctx.fillStyle = 'rgba(255, 253, 226, 0.62)';
+          ctx.beginPath();
+          ctx.ellipse(-r * 0.36, -r * 0.32, r * 0.32, r * 0.19, -0.45, 0, Math.PI * 2);
+          ctx.fill();
+
+          if (withLeaf) {
+            ctx.strokeStyle = '#4a2e14';
+            ctx.lineWidth = Math.max(1.6, r * 0.15);
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(0, -r * 0.85);
+            ctx.lineTo(r * 0.08, -r * 1.28);
+            ctx.stroke();
+
+            ctx.fillStyle = '#3fb549';
+            ctx.beginPath();
+            ctx.ellipse(r * 0.50, -r * 1.15, r * 0.52, r * 0.26, -0.35, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#226b2a';
+            ctx.lineWidth = Math.max(1.2, r * 0.08);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // Bold, high-contrast folded spa towels with vivid patterns
+        drawSpaTowel(ctx, x, y, s, style) {
+          ctx.save();
+          ctx.translate(x, y);
+
+          const w = 54 * s;
+          const h = 19 * s;
+          ctx.beginPath();
+          ctx.roundRect(-w / 2, -h * 0.68, w, h, 8 * s);
+
+          // Base towel color
+          let baseCol = '#e6f7ff';
+          if (style === 'green_leaves') baseCol = '#e6f7dc';
+          else if (style === 'yellow_stripes') baseCol = '#fff2a8';
+          else if (style === 'pink_stars') baseCol = '#ff2f88';
+          else if (style === 'rainbow_stripes') baseCol = '#ffffff';
+          else if (style === 'red_dots') baseCol = '#eb263c';
+
+          ctx.fillStyle = baseCol;
+          ctx.fill();
+
+          ctx.save();
+          ctx.clip();
+
+          if (style === 'blue_stripes') {
+            ctx.fillStyle = '#2382d4';
+            for (let sx = -22; sx <= 22; sx += 11) {
+              ctx.fillRect(sx * s, -16 * s, 5.5 * s, 24 * s);
+            }
+          } else if (style === 'yellow_stripes') {
+            ctx.fillStyle = '#f29f05';
+            for (let sx = -22; sx <= 22; sx += 11) {
+              ctx.fillRect(sx * s, -16 * s, 5.2 * s, 24 * s);
+            }
+          } else if (style === 'green_leaves') {
+            // Bold fresh green leaf icons across the towel
+            ctx.fillStyle = '#2ea34a';
+            [-17, 0, 17].forEach((lx) => {
+              ctx.beginPath();
+              ctx.ellipse((lx - 3) * s, -4 * s, 5.5 * s, 3 * s, -0.5, 0, Math.PI * 2);
+              ctx.ellipse((lx + 3) * s, -2 * s, 5.5 * s, 3 * s, 0.5, 0, Math.PI * 2);
+              ctx.fill();
+            });
+          } else if (style === 'pink_stars') {
+            // Hot pink with bright yellow stars!
+            ctx.fillStyle = '#ffea4d';
+            [[-17, -5], [0, -3], [17, -5], [-8.5, 2], [9, 2]].forEach(([sx, sy]) => {
+              this.drawMiniStar(ctx, sx * s, sy * s, 5.2 * s, 2.4 * s);
+            });
+          } else if (style === 'rainbow_stripes') {
+            const cols = ['#ff385c', '#ff9924', '#ffe135', '#36c95b', '#29a3ff', '#9c52ff'];
+            const sw = w / cols.length;
+            cols.forEach((col, idx) => {
+              ctx.fillStyle = col;
+              ctx.fillRect(-w / 2 + idx * sw, -16 * s, sw + 0.8, 24 * s);
+            });
+          } else if (style === 'red_dots') {
+            // Bright red with crisp white polka dots!
+            ctx.fillStyle = '#ffffff';
+            [[-18, -6], [-6, -2], [6, -7], [18, -2], [-12, 3], [0, 4], [12, 3]].forEach(([dx, dy]) => {
+              ctx.beginPath();
+              ctx.arc(dx * s, dy * s, 3.9 * s, 0, Math.PI * 2);
+              ctx.fill();
+            });
+          }
+
+          // Folded bottom crease shadow
+          ctx.fillStyle = 'rgba(20, 30, 38, 0.16)';
+          ctx.fillRect(-w / 2, 0.5 * s, w, 7 * s);
+          ctx.restore();
+
+          // Crisp dark outline so towel pops unmistakably
+          ctx.strokeStyle = 'rgba(38, 34, 30, 0.45)';
+          ctx.lineWidth = 1.8 * s;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        drawMiniStar(ctx, cx, cy, rOuter, rInner) {
+          ctx.beginPath();
+          for (let i = 0; i < 10; i++) {
+            const r = i % 2 === 0 ? rOuter : rInner;
+            const a = -Math.PI / 2 + (i * Math.PI) / 5;
+            const px = cx + Math.cos(a) * r;
+            const py = cy + Math.sin(a) * r;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // Cute yellow duckling (normal upright OR hilariously upside-down waving orange webbed feet!)
+        drawRubberDuckyArt(ctx, x, y, s, upsideDown = false) {
+          ctx.save();
+          ctx.translate(x, y);
+
+          if (upsideDown) {
+            const kick = Math.sin(this.time * 10.5);
+            // Bright orange webbed feet waving wildly up in the air!
+            for (const side of [-1, 1]) {
+              const wave = side === -1 ? kick : -kick;
+              ctx.save();
+              ctx.translate(side * 7 * s, -11 * s);
+              ctx.rotate(wave * 0.42 + side * 0.18);
+              ctx.fillStyle = '#ff6a14';
+              ctx.strokeStyle = '#a83a00';
+              ctx.lineWidth = 1.3 * s;
+              // Leg + big webbed foot paddle
+              ctx.beginPath();
+              ctx.moveTo(-2 * s, 2 * s);
+              ctx.lineTo(-2 * s, -9 * s);
+              ctx.lineTo(-8 * s, -14 * s);
+              ctx.quadraticCurveTo(0, -16 * s, 8 * s, -14 * s);
+              ctx.lineTo(2 * s, -9 * s);
+              ctx.lineTo(2 * s, 2 * s);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              ctx.restore();
+            }
+
+            // Flip the duckling body upside down!
+            ctx.scale(1, -1);
+            ctx.translate(0, -1 * s);
+          }
+
+          // Plump sunny-yellow body
+          const dg = ctx.createRadialGradient(-3 * s, -4 * s, 2 * s, 0, 0, 19 * s);
+          dg.addColorStop(0, '#fff57d');
+          dg.addColorStop(0.58, '#ffd01f');
+          dg.addColorStop(1, '#e0920b');
+          ctx.fillStyle = dg;
+          ctx.beginPath();
+          ctx.ellipse(-2 * s, 2 * s, 16 * s, 10.5 * s, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(138, 78, 4, 0.55)';
+          ctx.lineWidth = 1.5 * s;
+          ctx.stroke();
+
+          // Tail
+          ctx.fillStyle = dg;
+          ctx.beginPath();
+          ctx.moveTo(-14 * s, 0);
+          ctx.lineTo(-21 * s, -6.5 * s);
+          ctx.lineTo(-10 * s, -4 * s);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Wing curve
+          ctx.strokeStyle = '#c47806';
+          ctx.lineWidth = 1.8 * s;
+          ctx.beginPath();
+          ctx.arc(-2 * s, 2 * s, 7.5 * s, 0.2, Math.PI - 0.3);
+          ctx.stroke();
+
+          // Round head
+          ctx.fillStyle = dg;
+          ctx.beginPath();
+          ctx.arc(8.5 * s, -8.5 * s, 10 * s, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(138, 78, 4, 0.55)';
+          ctx.lineWidth = 1.5 * s;
+          ctx.stroke();
+
+          // Bright orange beak
+          ctx.fillStyle = '#ff6d1a';
+          ctx.beginPath();
+          ctx.ellipse(18.5 * s, -7 * s, 5.8 * s, 3.2 * s, 0.1, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#a83a00';
+          ctx.lineWidth = 1.1 * s;
+          ctx.stroke();
+
+          // Glossy eye
+          ctx.fillStyle = '#1f140b';
+          ctx.beginPath();
+          ctx.arc(11.5 * s, -10.5 * s, 2.4 * s, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(10.8 * s, -11.3 * s, 1.0 * s, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.restore();
+        }
+
+        // Bright green smiling frog
+        drawTreeFrogArt(ctx, x, y, s, blinking) {
+          ctx.save();
+          ctx.translate(x, y);
+          const fg = ctx.createRadialGradient(-4 * s, -4 * s, 2 * s, 0, 0, 19 * s);
+          fg.addColorStop(0, '#a6f05b');
+          fg.addColorStop(0.62, '#45bf41');
+          fg.addColorStop(1, '#267d2e');
+          ctx.fillStyle = fg;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 17 * s, 11.5 * s, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#1d5921';
+          ctx.lineWidth = 1.6 * s;
+          ctx.stroke();
+
+          // Tucked frog legs
+          ctx.fillStyle = '#38a13a';
+          ctx.beginPath();
+          ctx.ellipse(-15 * s, 4 * s, 6.5 * s, 4.8 * s, -0.3, 0, Math.PI * 2);
+          ctx.ellipse(15 * s, 4 * s, 6.5 * s, 4.8 * s, 0.3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Big bright frog eyes
+          for (const side of [-1, 1]) {
+            ctx.fillStyle = '#53cc49';
+            ctx.beginPath();
+            ctx.arc(side * 8.5 * s, -9.5 * s, 6.8 * s, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            if (blinking) {
+              ctx.strokeStyle = '#18421a';
+              ctx.lineWidth = 2.2 * s;
+              ctx.beginPath();
+              ctx.moveTo(side * 5 * s, -9.5 * s);
+              ctx.lineTo(side * 12 * s, -9.5 * s);
+              ctx.stroke();
+            } else {
+              ctx.fillStyle = '#fff06b';
+              ctx.beginPath();
+              ctx.arc(side * 8.5 * s, -9.5 * s, 4.6 * s, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = '#1a1a1a';
+              ctx.beginPath();
+              ctx.arc(side * 8.5 * s, -9.5 * s, 2.6 * s, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = '#ffffff';
+              ctx.beginPath();
+              ctx.arc(side * 7.5 * s, -10.6 * s, 1.1 * s, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+
+          ctx.fillStyle = 'rgba(255, 118, 140, 0.55)';
+          ctx.beginPath();
+          ctx.arc(-9.5 * s, 1 * s, 2.8 * s, 0, Math.PI * 2);
+          ctx.arc(9.5 * s, 1 * s, 2.8 * s, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#17471a';
+          ctx.lineWidth = 1.9 * s;
+          ctx.beginPath();
+          ctx.arc(0, -1 * s, 6.8 * s, 0.18, Math.PI - 0.18);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Japanese Hinoki wooden spa bucket (oke) with copper bands!
+        drawWoodenSpaBucket(ctx, x, y, s) {
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.rotate(-0.07);
+
+          const wg = ctx.createLinearGradient(-19 * s, 0, 19 * s, 0);
+          wg.addColorStop(0, '#c88c48');
+          wg.addColorStop(0.32, '#f5cc87');
+          wg.addColorStop(0.70, '#dfaa5e');
+          wg.addColorStop(1, '#a86e30');
+          ctx.fillStyle = wg;
+
+          // Tapered wooden tub silhouette
+          ctx.beginPath();
+          ctx.moveTo(-21 * s, -16 * s);
+          ctx.lineTo(21 * s, -16 * s);
+          ctx.lineTo(17 * s, 10 * s);
+          ctx.quadraticCurveTo(0, 14 * s, -17 * s, 10 * s);
+          ctx.closePath();
+          ctx.fill();
+
+          // Wood stave plank lines
+          ctx.strokeStyle = 'rgba(115, 68, 22, 0.45)';
+          ctx.lineWidth = 1.3 * s;
+          [-10, 0, 10].forEach((px) => {
+            ctx.beginPath();
+            ctx.moveTo(px * s, -15 * s);
+            ctx.lineTo(px * 0.85 * s, 11 * s);
+            ctx.stroke();
+          });
+
+          // Two shiny copper bands
+          ctx.fillStyle = '#cf6d34';
+          ctx.fillRect(-19.6 * s, -9 * s, 39.2 * s, 3.6 * s);
+          ctx.fillRect(-18.2 * s, 2.5 * s, 36.4 * s, 3.6 * s);
+
+          // Outer outline
+          ctx.strokeStyle = '#6e4219';
+          ctx.lineWidth = 1.7 * s;
+          ctx.beginPath();
+          ctx.moveTo(-21 * s, -16 * s);
+          ctx.lineTo(21 * s, -16 * s);
+          ctx.lineTo(17 * s, 10 * s);
+          ctx.quadraticCurveTo(0, 14 * s, -17 * s, 10 * s);
+          ctx.closePath();
+          ctx.stroke();
+
+          // Top oval rim showing bright blue-turquoise thermal water inside
+          ctx.fillStyle = '#6ae3d8';
+          ctx.beginPath();
+          ctx.ellipse(0, -16 * s, 21 * s, 5.5 * s, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#e5b771';
+          ctx.lineWidth = 2.6 * s;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Porcelain teacup with steaming matcha
+        drawPorcelainTeacup(ctx, x, y, s) {
+          ctx.save();
+          ctx.translate(x, y);
+          const cg = ctx.createLinearGradient(-15 * s, 0, 15 * s, 0);
+          cg.addColorStop(0, '#d8d4c8');
+          cg.addColorStop(0.4, '#ffffff');
+          cg.addColorStop(1, '#c9c3b4');
+          ctx.fillStyle = cg;
+          ctx.beginPath();
+          ctx.moveTo(-16 * s, -22 * s);
+          ctx.lineTo(16 * s, -22 * s);
+          ctx.quadraticCurveTo(14.5 * s, 1 * s, 0, 2 * s);
+          ctx.quadraticCurveTo(-14.5 * s, 1 * s, -16 * s, -22 * s);
+          ctx.fill();
+          ctx.strokeStyle = '#6f6b60';
+          ctx.lineWidth = 1.5 * s;
+          ctx.stroke();
+
+          // Decorative cobalt-blue ceramic band
+          ctx.fillStyle = '#2d7dc4';
+          ctx.fillRect(-14.8 * s, -13 * s, 29.6 * s, 5.5 * s);
+
+          // Matcha green tea inside rim
+          ctx.fillStyle = '#7ec452';
+          ctx.beginPath();
+          ctx.ellipse(0, -22 * s, 16 * s, 4.8 * s, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#9c9688';
+          ctx.lineWidth = 1.8 * s;
+          ctx.stroke();
+
+          // Curly warm rising steam
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+          ctx.lineWidth = 2.4 * s;
+          ctx.lineCap = 'round';
+          for (const ox of [-5 * s, 5 * s]) {
+            const sw = Math.sin(this.time * 3.6 + ox) * 3.6 * s;
+            ctx.beginPath();
+            ctx.moveTo(ox, -26 * s);
+            ctx.quadraticCurveTo(ox + sw, -36 * s, ox - sw, -46 * s);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // Oversized bright red polka-dot bow!
+        drawRedPolkaBow(ctx, x, y, s) {
+          ctx.save();
+          ctx.translate(x, y);
+
+          const drawWing = (side) => {
+            ctx.save();
+            ctx.scale(side, 1);
+            const g = ctx.createRadialGradient(10 * s, -4 * s, 2 * s, 12 * s, 0, 22 * s);
+            g.addColorStop(0, '#ff596c');
+            g.addColorStop(0.6, '#e6223c');
+            g.addColorStop(1, '#a60d24');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.moveTo(2 * s, 0);
+            ctx.bezierCurveTo(10 * s, -18 * s, 30 * s, -16 * s, 28 * s, -2 * s);
+            ctx.bezierCurveTo(28 * s, 12 * s, 10 * s, 12 * s, 2 * s, 2 * s);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.save();
+            ctx.clip();
+            ctx.fillStyle = '#ffffff';
+            [[12, -6], [21, -4], [15, 3], [24, 4]].forEach(([dx, dy]) => {
+              ctx.beginPath();
+              ctx.arc(dx * s, dy * s, 2.8 * s, 0, Math.PI * 2);
+              ctx.fill();
+            });
+            ctx.restore();
+
+            ctx.strokeStyle = '#780819';
+            ctx.lineWidth = 1.6 * s;
+            ctx.stroke();
+            ctx.restore();
+          };
+
+          drawWing(-1);
+          drawWing(1);
+
+          // Center puffy knot
+          ctx.fillStyle = '#e6223c';
+          ctx.strokeStyle = '#780819';
+          ctx.lineWidth = 1.6 * s;
+          ctx.beginPath();
+          ctx.roundRect(-7 * s, -7.5 * s, 14 * s, 15 * s, 5 * s);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(0, -1 * s, 2.4 * s, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Round dark spa shades
+        drawRoundShades(ctx, x, y, s) {
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.strokeStyle = '#f5c242';
+          ctx.lineWidth = 3.0 * s;
+          ctx.beginPath();
+          ctx.moveTo(-6 * s, -1 * s);
+          ctx.quadraticCurveTo(0, -5 * s, 6 * s, -1 * s);
+          ctx.stroke();
+
+          for (const side of [-1, 1]) {
+            const lx = side * 16.5 * s;
+            const lg = ctx.createLinearGradient(lx - 9 * s, -9 * s, lx + 9 * s, 9 * s);
+            lg.addColorStop(0, '#224f5e');
+            lg.addColorStop(1, '#0d222c');
+            ctx.fillStyle = lg;
+            ctx.beginPath();
+            ctx.arc(lx, 0, 11 * s, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.52)';
+            ctx.lineWidth = 2.4 * s;
+            ctx.beginPath();
+            ctx.moveTo(lx - 5.5 * s, -4.5 * s);
+            ctx.lineTo(lx - 1.2 * s, -7.5 * s);
+            ctx.stroke();
+            ctx.strokeStyle = '#f5c242';
+            ctx.lineWidth = 2.6 * s;
+            ctx.beginPath();
+            ctx.arc(lx, 0, 11 * s, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // Oversized neon star-shaped glasses!
+        drawStarShades(ctx, x, y, s) {
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.strokeStyle = '#ffec47';
+          ctx.lineWidth = 3.4 * s;
+          ctx.beginPath();
+          ctx.moveTo(-7 * s, 0);
+          ctx.lineTo(7 * s, 0);
+          ctx.stroke();
+
+          const drawStarLens = (cx, cy, rOuter, rInner) => {
+            ctx.beginPath();
+            for (let i = 0; i < 10; i++) {
+              const r = i % 2 === 0 ? rOuter : rInner;
+              const a = -Math.PI / 2 + (i * Math.PI) / 5;
+              const px = cx + Math.cos(a) * r;
+              const py = cy + Math.sin(a) * r;
+              if (i === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            const g = ctx.createLinearGradient(cx, cy - rOuter, cx, cy + rOuter);
+            g.addColorStop(0, '#30f2ff');
+            g.addColorStop(0.55, '#00b8e6');
+            g.addColorStop(1, '#7c38ff');
+            ctx.fillStyle = g;
+            ctx.fill();
+            ctx.strokeStyle = '#ffef5c';
+            ctx.lineWidth = 2.6 * s;
+            ctx.stroke();
+          };
+          drawStarLens(-17.5 * s, 0, 16 * s, 7.6 * s);
+          drawStarLens(17.5 * s, 0, 16 * s, 7.6 * s);
+          ctx.restore();
+        }
+
+        // Oversized bright pink heart-shaped glasses!
+        drawHeartShades(ctx, x, y, s) {
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 3.2 * s;
+          ctx.beginPath();
+          ctx.moveTo(-6 * s, -2 * s);
+          ctx.lineTo(6 * s, -2 * s);
+          ctx.stroke();
+
+          const drawHeartLens = (cx, cy, r) => {
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.beginPath();
+            ctx.moveTo(0, r * 0.95);
+            ctx.bezierCurveTo(-r * 1.4, r * 0.1, -r * 1.25, -r * 1.05, 0, -r * 0.35);
+            ctx.bezierCurveTo(r * 1.25, -r * 1.05, r * 1.4, r * 0.1, 0, r * 0.95);
+            ctx.closePath();
+            const g = ctx.createLinearGradient(0, -r, 0, r);
+            g.addColorStop(0, '#ff80c0');
+            g.addColorStop(1, '#e6196b');
+            ctx.fillStyle = g;
+            ctx.fill();
+            ctx.strokeStyle = '#fff5fa';
+            ctx.lineWidth = 2.5 * s;
+            ctx.stroke();
+            // Shine
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+            ctx.beginPath();
+            ctx.ellipse(-r * 0.38, -r * 0.36, r * 0.22, r * 0.12, -0.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          };
+          drawHeartLens(-17 * s, 0, 13.5 * s);
+          drawHeartLens(17 * s, 0, 13.5 * s);
+          ctx.restore();
+        }
+
+        // Golden monocle with gleaming chain!
+        drawMonocle(ctx, x, y, s) {
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.fillStyle = 'rgba(205, 248, 255, 0.48)';
+          ctx.beginPath();
+          ctx.arc(0, 0, 12.2 * s, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#ffc82e';
+          ctx.lineWidth = 3.2 * s;
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+          ctx.lineWidth = 2.2 * s;
+          ctx.beginPath();
+          ctx.arc(0, 0, 7.8 * s, -2.5, -1.5);
+          ctx.stroke();
+          // Dangling golden chain
+          ctx.strokeStyle = '#ffc82e';
+          ctx.lineWidth = 2.2 * s;
+          ctx.setLineDash([3 * s, 2.2 * s]);
+          ctx.beginPath();
+          ctx.moveTo(11.5 * s, 3 * s);
+          ctx.quadraticCurveTo(18 * s, 18 * s, 13 * s, 34 * s);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+
+        // Bright blue diving mask + sunny yellow-orange snorkel sticking up!
+        drawSnorkelMask(ctx, x, y, s) {
+          ctx.save();
+          ctx.translate(x, y);
+
+          // Snorkel tube rising up on the right side
+          ctx.strokeStyle = '#ffaa1d';
+          ctx.lineWidth = 6.5 * s;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          ctx.moveTo(16 * s, 20 * s);
+          ctx.quadraticCurveTo(36 * s, 22 * s, 37 * s, 0);
+          ctx.lineTo(37 * s, -36 * s);
+          ctx.stroke();
+          ctx.strokeStyle = '#b35900';
+          ctx.lineWidth = 1.5 * s;
+          ctx.stroke();
+          // Bright red-orange snorkel tip
+          ctx.fillStyle = '#ff4b33';
+          ctx.beginPath();
+          ctx.roundRect(33 * s, -44 * s, 8 * s, 10 * s, 3 * s);
+          ctx.fill();
+
+          // Black mask strap around temples
+          ctx.strokeStyle = '#1b5f9e';
+          ctx.lineWidth = 4.5 * s;
+          ctx.beginPath();
+          ctx.moveTo(-34 * s, 0);
+          ctx.lineTo(34 * s, 0);
+          ctx.stroke();
+
+          // Wide bright-blue goggle frame
+          ctx.fillStyle = '#1fa3ff';
+          ctx.strokeStyle = '#0d5ea3';
+          ctx.lineWidth = 2.2 * s;
+          ctx.beginPath();
+          ctx.roundRect(-29 * s, -12.5 * s, 58 * s, 24 * s, 11 * s);
+          ctx.fill();
+          ctx.stroke();
+
+          // Translucent turquoise glass visor showing eyes behind it!
+          ctx.fillStyle = 'rgba(182, 246, 255, 0.58)';
+          ctx.beginPath();
+          ctx.roundRect(-24 * s, -8.5 * s, 48 * s, 16 * s, 7 * s);
+          ctx.fill();
+
+          // Glossy diagonal glass reflections
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+          ctx.lineWidth = 3 * s;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(-16 * s, -5 * s);
+          ctx.lineTo(-9 * s, 3 * s);
+          ctx.moveTo(8 * s, -5 * s);
+          ctx.lineTo(15 * s, 3 * s);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Big bright orange carrot with lush green leafy top (munching animation)
+        drawCarrotMunch(ctx, s, chewAmt) {
+          ctx.save();
+          ctx.translate(14 * s, 23 * s - chewAmt * 3.5 * s);
+          ctx.rotate(-0.52 + chewAmt * 0.16);
+
+          // Lush leafy green carrot top
+          ctx.fillStyle = '#3eb849';
+          ctx.strokeStyle = '#1f6e27';
+          ctx.lineWidth = 1.4 * s;
+          [[-6, -0.4], [0, 0.0], [6, 0.38]].forEach(([oy, rot]) => {
+            ctx.beginPath();
+            ctx.ellipse(27 * s, oy * s, 11 * s, 4.4 * s, rot, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          });
+
+          // Oversized juicy orange carrot body
+          const cg = ctx.createLinearGradient(-14 * s, 0, 22 * s, 0);
+          cg.addColorStop(0, '#ff620d');
+          cg.addColorStop(1, '#ffa526');
+          ctx.fillStyle = cg;
+          ctx.beginPath();
+          ctx.moveTo(-16 * s, -4.5 * s);
+          ctx.lineTo(20 * s, -10.5 * s);
+          ctx.quadraticCurveTo(25 * s, 0, 20 * s, 10.5 * s);
+          ctx.lineTo(-16 * s, 4.5 * s);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#a63800';
+          ctx.lineWidth = 1.6 * s;
+          ctx.stroke();
+
+          // Carrot groove stripes
+          ctx.strokeStyle = 'rgba(170, 56, 4, 0.55)';
+          ctx.lineWidth = 1.6 * s;
+          ctx.beginPath();
+          ctx.moveTo(0, -6 * s);
+          ctx.lineTo(0, 1.5 * s);
+          ctx.moveTo(10 * s, -7.5 * s);
+          ctx.lineTo(10 * s, 3.5 * s);
+          ctx.stroke();
+
+          // Cute stubby paw holding carrot
+          ctx.fillStyle = '#6b4123';
+          ctx.beginPath();
+          ctx.ellipse(4 * s, 8.5 * s, 7.5 * s, 5.5 * s, 0.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Juggling two bright orange mandarins in a lively high arc!
+        drawJugglingMandarins(ctx, s) {
+          const t = this.time * 4.5;
+          for (let i = 0; i < 2; i++) {
+            const ph = t + i * Math.PI;
+            const jx = Math.sin(ph) * 38 * s;
+            const jy = -44 * s - Math.abs(Math.cos(ph)) * 36 * s;
+            this.drawMandarinArt(ctx, jx, jy, 12 * s, true);
+          }
+        }
+
+        drawSoapBubbleArt(ctx, x, y, r) {
+          ctx.save();
+          ctx.translate(x, y);
+          const bg = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.08, 0, 0, r);
+          bg.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
+          bg.addColorStop(0.52, 'rgba(165, 242, 255, 0.28)');
+          bg.addColorStop(0.82, 'rgba(255, 160, 232, 0.50)');
+          bg.addColorStop(1, 'rgba(128, 255, 234, 0.72)');
+          ctx.fillStyle = bg;
+          ctx.beginPath();
+          ctx.arc(0, 0, r, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+          ctx.lineWidth = Math.max(1.5, r * 0.075);
+          ctx.stroke();
+
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+          ctx.beginPath();
+          ctx.ellipse(-r * 0.35, -r * 0.34, r * 0.25, r * 0.14, -0.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        /* -----------------------------------------------------------------------
+           STEAM, FOREGROUND VOLCANIC ROCKS, SHISHI-ODOSHI, BAMBOO & SAKURA
+           ----------------------------------------------------------------------- */
+        drawSteamWisps(ctx) {
+          const u = this.unit;
+          ctx.save();
+          for (const sw of this.steamWisps) {
+            const x = sw.nx * this.vw + Math.sin(this.time * 0.9 + sw.phase) * sw.amp * u;
+            const y = sw.ny * this.vh - sw.life * 92 * u;
+            const alpha = Math.sin(sw.life * Math.PI) * 0.16;
+            const rad = sw.width * u * (0.7 + sw.life * 0.5);
+            const g = ctx.createRadialGradient(x, y, 2, x, y, rad);
+            g.addColorStop(0, `rgba(255, 254, 246, ${alpha})`);
+            g.addColorStop(1, 'rgba(255, 254, 246, 0)');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.ellipse(x, y, rad * 1.35, rad * 0.70, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        drawForegroundRocksAndShishi(ctx) {
+          const u = this.unit;
+          const w = this.vw;
+          const h = this.vh;
+
+          // Left mossy bank supporting interactive shishi-odoshi (positioned safely clear of capybaras)
+          this.drawMossyRock(ctx, w * 0.022, h * 0.54, 122 * u, 64 * u, '#7e8a7d', '#49574d', true);
+          this.drawMossyRock(ctx, w * 0.012, h * 0.95, 138 * u, 72 * u, '#6f7c71', '#3f4c44', true);
+
+          // Right framing boulders
+          this.drawMossyRock(ctx, w * 0.985, h * 0.68, 110 * u, 56 * u, '#788477', '#46544b', true);
+          this.drawMossyRock(ctx, w * 0.982, h * 0.96, 140 * u, 68 * u, '#6d7a70', '#3d4a42', true);
+
+          // Shishi-odoshi bamboo tipping fountain on left bank
+          const sx = w * 0.078;
+          const sy = h * 0.49;
+          ctx.save();
+          ctx.translate(sx, sy);
+
+          ctx.fillStyle = '#5f9448';
+          ctx.beginPath();
+          ctx.roundRect(-48 * u, -62 * u, 16 * u, 86 * u, 4 * u);
+          ctx.fill();
+          ctx.fillStyle = '#7bb55b';
+          ctx.beginPath();
+          ctx.roundRect(-42 * u, -48 * u, 52 * u, 11 * u, 4 * u);
+          ctx.fill();
+
+          const trickleWobble = Math.sin(this.time * 14) * 1.5 * u;
+          ctx.strokeStyle = 'rgba(208, 253, 251, 0.88)';
+          ctx.lineWidth = 4.4 * u;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(8 * u, -41 * u);
+          ctx.quadraticCurveTo(16 * u + trickleWobble, -24 * u, 19 * u, 2 * u);
+          ctx.stroke();
+
+          this.drawMossyRock(ctx, -28 * u, 24 * u, 22 * u, 12 * u, '#8d9688', '#545f55', false);
+
+          ctx.fillStyle = '#5c4129';
+          ctx.fillRect(-4 * u, -4 * u, 8 * u, 32 * u);
+
+          ctx.save();
+          ctx.rotate(this.shishi.angle);
+          const bg = ctx.createLinearGradient(0, -10 * u, 0, 10 * u);
+          bg.addColorStop(0, '#9bd06c');
+          bg.addColorStop(0.55, '#6aa349');
+          bg.addColorStop(1, '#467332');
+          ctx.fillStyle = bg;
+          ctx.beginPath();
+          ctx.roundRect(-36 * u, -8.5 * u, 76 * u, 17 * u, 5 * u);
+          ctx.fill();
+          ctx.strokeStyle = '#3d632c';
+          ctx.lineWidth = 2.4 * u;
+          ctx.beginPath();
+          ctx.moveTo(-14 * u, -8.5 * u);
+          ctx.lineTo(-14 * u, 8.5 * u);
+          ctx.moveTo(14 * u, -8.5 * u);
+          ctx.lineTo(14 * u, 8.5 * u);
+          ctx.stroke();
+          ctx.fillStyle = '#325225';
+          ctx.beginPath();
+          ctx.ellipse(38 * u, 0, 4 * u, 7.5 * u, 0.25, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          if (this.shishi.clackRing > 0) {
+            const p = 1 - this.shishi.clackRing;
+            ctx.strokeStyle = `rgba(255, 248, 200, ${this.shishi.clackRing * 0.88})`;
+            ctx.lineWidth = 2.8 * u;
+            ctx.beginPath();
+            ctx.arc(-28 * u, 14 * u, (10 + p * 36) * u, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          ctx.restore();
+        }
+
+        drawBambooFraming(ctx) {
+          const u = this.unit;
+          const stalks = [
+            { x: 0.015, w: 18, sway: 0.022, ph: 0.2, col: '#5a944a' },
+            { x: 0.038, w: 13, sway: 0.030, ph: 1.5, col: '#72ad57' },
+            { x: 0.962, w: 14, sway: 0.028, ph: 2.3, col: '#6ba854' },
+            { x: 0.986, w: 19, sway: 0.020, ph: 0.9, col: '#508a42' }
+          ];
+
+          for (const st of stalks) {
+            const baseX = st.x * this.vw;
+            const sway = Math.sin(this.time * 1.15 + st.ph) * st.sway;
+
+            ctx.save();
+            ctx.translate(baseX, this.vh * 1.02);
+            ctx.rotate(sway);
+
+            const segH = 115 * u;
+            const segCount = Math.ceil((this.vh * 1.1) / segH);
+            const bw = st.w * u;
+
+            for (let i = 0; i < segCount; i++) {
+              const y0 = -i * segH;
+              const y1 = y0 - segH + 3 * u;
+              const g = ctx.createLinearGradient(-bw * 0.5, 0, bw * 0.5, 0);
+              g.addColorStop(0, '#3a6933');
+              g.addColorStop(0.4, st.col);
+              g.addColorStop(0.75, '#9ed477');
+              g.addColorStop(1, '#3e6e35');
+              ctx.fillStyle = g;
+              ctx.beginPath();
+              ctx.roundRect(-bw * 0.5, y1, bw, segH - 3 * u, 4 * u);
+              ctx.fill();
+
+              ctx.fillStyle = '#cfe8a0';
+              ctx.fillRect(-bw * 0.56, y1 - 2 * u, bw * 1.12, 3.5 * u);
+
+              if (i >= 3 && i % 2 === 0) {
+                const dir = st.x < 0.5 ? 1 : -1;
+                this.drawBambooLeaves(ctx, dir * bw * 0.4, y1, dir, u, this.time + i);
+              }
+            }
+            ctx.restore();
+          }
+        }
+
+        drawBambooLeaves(ctx, x, y, dir, u, ph) {
+          ctx.save();
+          ctx.translate(x, y);
+          const flutter = Math.sin(ph * 1.9) * 0.06;
+          [-0.55, -0.15, 0.28].forEach((a, idx) => {
+            ctx.save();
+            ctx.rotate(dir * (a + flutter));
+            ctx.fillStyle = idx === 1 ? '#7bc25d' : '#4e9146';
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.quadraticCurveTo(dir * 24 * u, -10 * u, dir * 52 * u, 2 * u);
+            ctx.quadraticCurveTo(dir * 24 * u, 8 * u, 0, 0);
+            ctx.fill();
+            ctx.restore();
+          });
+          ctx.restore();
+        }
+
+        drawSakuraBranches(ctx) {
+          const u = this.unit;
+          const drawCornerBranch = (isRight) => {
+            ctx.save();
+            const sway = Math.sin(this.time * 1.05 + (isRight ? 2 : 0)) * 0.024;
+            if (isRight) {
+              ctx.translate(this.vw, 0);
+              ctx.scale(-1, 1);
+            }
+            ctx.rotate(sway);
+
+            ctx.strokeStyle = '#5c4036';
+            ctx.lineWidth = 10 * u;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(-20 * u, 24 * u);
+            ctx.bezierCurveTo(85 * u, 36 * u, 165 * u, 16 * u, 265 * u, 62 * u);
+            ctx.stroke();
+
+            ctx.lineWidth = 5.5 * u;
+            ctx.beginPath();
+            ctx.moveTo(105 * u, 30 * u);
+            ctx.quadraticCurveTo(155 * u, 74 * u, 198 * u, 98 * u);
+            ctx.moveTo(175 * u, 34 * u);
+            ctx.quadraticCurveTo(230 * u, 12 * u, 295 * u, 22 * u);
+            ctx.stroke();
+
+            const blossoms = [
+              [58, 30, 0.95], [110, 36, 1.1], [150, 64, 0.9], [195, 94, 0.85],
+              [172, 32, 1.05], [225, 48, 1.0], [262, 60, 0.88], [244, 20, 0.9], [290, 24, 0.78]
+            ];
+            blossoms.forEach(([bx, by, bs]) => {
+              this.drawSakuraBlossom(ctx, bx * u, by * u, 15 * bs * u);
+            });
+            ctx.restore();
+          };
+          drawCornerBranch(false);
+          drawCornerBranch(true);
+        }
+
+        drawSakuraBlossom(ctx, x, y, r) {
+          ctx.save();
+          ctx.translate(x, y);
+          for (let i = 0; i < 5; i++) {
+            ctx.save();
+            ctx.rotate((i * Math.PI * 2) / 5);
+            const g = ctx.createRadialGradient(0, -r * 0.4, r * 0.1, 0, -r * 0.5, r * 0.7);
+            g.addColorStop(0, '#ff8cb3');
+            g.addColorStop(0.55, '#ffc4d9');
+            g.addColorStop(1, '#fff2f7');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.ellipse(0, -r * 0.55, r * 0.38, r * 0.56, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+          ctx.fillStyle = '#ffe169';
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.22, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        /* -----------------------------------------------------------------------
+           AMBIENT PETALS, INTERACTIVE INSECTS & CELEBRATION PARTICLES
+           ----------------------------------------------------------------------- */
+        drawAmbientPetals(ctx) {
+          const u = this.unit;
+          ctx.save();
+          for (const p of this.ambientPetals) {
+            ctx.save();
+            ctx.translate(p.nx * this.vw, p.ny * this.vh);
+            ctx.rotate(p.rot);
+            ctx.fillStyle = p.hue;
+            ctx.globalAlpha = 0.86;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, p.size * u, p.size * 0.58 * u, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+          ctx.restore();
+        }
+
+        drawInsects(ctx) {
+          const u = this.unit;
+          for (const ins of this.insects) {
+            ctx.save();
+            ctx.translate(ins.x, ins.y);
+            const dir = ins.vx >= 0 ? 1 : -1;
+            ctx.scale(dir, 1);
+
+            const flap = Math.sin(this.time * (ins.kind === 'dragonfly' ? 38 : 22) + ins.phase);
+            if (ins.kind === 'dragonfly') {
+              ctx.fillStyle = 'rgba(220, 253, 255, 0.76)';
+              ctx.save();
+              ctx.rotate(flap * 0.26);
+              ctx.beginPath();
+              ctx.ellipse(-2 * u, -11 * u, 14 * u, 4.4 * u, -0.35, 0, Math.PI * 2);
+              ctx.ellipse(-8 * u, -7.5 * u, 12 * u, 3.8 * u, -0.65, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.restore();
+              ctx.strokeStyle = ins.color;
+              ctx.lineWidth = 3.6 * u;
+              ctx.lineCap = 'round';
+              ctx.beginPath();
+              ctx.moveTo(-18 * u, 2 * u);
+              ctx.lineTo(11 * u, -2 * u);
+              ctx.stroke();
+              ctx.fillStyle = ins.accent;
+              ctx.beginPath();
+              ctx.arc(11 * u, -2 * u, 3.8 * u, 0, Math.PI * 2);
+              ctx.fill();
+            } else {
+              const wy = 0.35 + Math.abs(flap) * 0.65;
+              ctx.save();
+              ctx.scale(1, wy);
+              ctx.fillStyle = ins.color;
+              ctx.beginPath();
+              ctx.ellipse(-3 * u, -11 * u, 12 * u, 9.2 * u, -0.3, 0, Math.PI * 2);
+              ctx.ellipse(-6.5 * u, 6.5 * u, 9.2 * u, 7 * u, 0.3, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = ins.accent;
+              ctx.beginPath();
+              ctx.arc(-3 * u, -11 * u, 4.5 * u, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.restore();
+              ctx.fillStyle = '#47332b';
+              ctx.beginPath();
+              ctx.ellipse(0, 0, 7.5 * u, 2.6 * u, 0, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.restore();
+          }
+        }
+
+        drawParticles(ctx) {
+          for (const p of this.particles) {
+            const t = p.life / p.duration;
+            const alpha = t < 0.14 ? t / 0.14 : Math.max(0, 1 - (t - 0.14) / 0.86);
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            ctx.translate(p.x, p.y);
+
+            if (p.kind === 'bubble' || p.kind === 'pop_bubble') {
+              this.drawSoapBubbleArt(ctx, 0, 0, p.size);
+            } else if (p.kind === 'foam') {
+              ctx.fillStyle = p.color;
+              ctx.beginPath();
+              ctx.arc(0, 0, p.size * 0.65, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.strokeStyle = 'rgba(180, 240, 245, 0.7)';
+              ctx.lineWidth = 1.2;
+              ctx.stroke();
+            } else if (p.kind === 'sparkle') {
+              ctx.rotate(p.rot);
+              ctx.fillStyle = p.color;
+              const r = p.size;
+              ctx.beginPath();
+              ctx.moveTo(0, -r);
+              ctx.quadraticCurveTo(r * 0.22, -r * 0.22, r, 0);
+              ctx.quadraticCurveTo(r * 0.22, r * 0.22, 0, r);
+              ctx.quadraticCurveTo(-r * 0.22, r * 0.22, -r, 0);
+              ctx.quadraticCurveTo(-r * 0.22, -r * 0.22, 0, -r);
+              ctx.fill();
+            } else if (p.kind === 'heart') {
+              const r = p.size * 0.72;
+              ctx.fillStyle = p.color;
+              ctx.beginPath();
+              ctx.moveTo(0, r * 0.9);
+              ctx.bezierCurveTo(-r * 1.35, r * 0.1, -r * 1.2, -r * 1.0, 0, -r * 0.3);
+              ctx.bezierCurveTo(r * 1.2, -r * 1.0, r * 1.35, r * 0.1, 0, r * 0.9);
+              ctx.closePath();
+              ctx.fill();
+            } else if (p.kind === 'petal' || p.kind === 'leaf') {
+              ctx.rotate(p.rot);
+              ctx.fillStyle = p.color;
+              ctx.beginPath();
+              ctx.ellipse(0, 0, p.size, p.size * 0.54, 0, 0, Math.PI * 2);
+              ctx.fill();
+            } else if (p.kind === 'firefly') {
+              const pulse = 0.75 + Math.sin(this.time * 12 + p.rot) * 0.25;
+              const g = ctx.createRadialGradient(0, 0, 1, 0, 0, p.size * 1.9);
+              g.addColorStop(0, '#fffce0');
+              g.addColorStop(0.45, 'rgba(255, 224, 96, 0.78)');
+              g.addColorStop(1, 'rgba(255, 224, 96, 0)');
+              ctx.fillStyle = g;
+              ctx.beginPath();
+              ctx.arc(0, 0, p.size * 1.9 * pulse, 0, Math.PI * 2);
+              ctx.fill();
+            } else if (p.kind === 'mandarin') {
+              ctx.rotate(p.rot * 0.35);
+              this.drawMandarinArt(ctx, 0, 0, p.size * 0.68, true);
+            } else {
+              ctx.fillStyle = p.color;
+              ctx.beginPath();
+              ctx.arc(0, 0, p.size * 0.65, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.restore();
+          }
+        }
+
+        drawTransitionSteam(ctx) {
+          const prog = this.transition.timer / this.transition.duration;
+          const bell = Math.sin(Math.min(1, prog) * Math.PI);
+          const u = this.unit;
+
+          ctx.save();
+          ctx.fillStyle = `rgba(246, 251, 246, ${bell * 0.74})`;
+          ctx.fillRect(0, 0, this.vw, this.vh);
+
+          for (const pf of this.transition.puffs) {
+            const lp = clamp((prog - pf.delay) / (1 - pf.delay), 0, 1);
+            const a = Math.sin(lp * Math.PI) * 0.88;
+            if (a <= 0.01) continue;
+            const x = pf.nx * this.vw + pf.driftX * lp * u;
+            const y = pf.ny * this.vh + pf.driftY * lp * u;
+            const r = pf.rad * u * (0.85 + lp * 0.35);
+            const g = ctx.createRadialGradient(x, y, r * 0.1, x, y, r);
+            g.addColorStop(0, `rgba(255, 253, 246, ${a})`);
+            g.addColorStop(0.65, `rgba(232, 249, 245, ${a * 0.66})`);
+            g.addColorStop(1, 'rgba(232, 249, 245, 0)');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(x, y, r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        /* -----------------------------------------------------------------------
+           START ANIMATION LOOP
+           ----------------------------------------------------------------------- */
+        start() {
+          this.lastFrame = performance.now();
+          const loop = (now) => {
+            const dt = Math.min(0.05, (now - this.lastFrame) / 1000);
+            this.lastFrame = now;
+            try {
+              this.update(dt);
+              this.render();
+            } catch (err) {}
+            requestAnimationFrame(loop);
+          };
+          requestAnimationFrame(loop);
+        }
+      }
+
+      window.onload = () => {
+        const canvas = document.getElementById('gameCanvas');
+        if (canvas) {
+          const game = new CapybaraLagoonGame(canvas);
+          game.start();
+        }
+      };
+    })();
+  </script>
+</body>
+</html>
