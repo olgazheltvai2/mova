@@ -1,0 +1,1784 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Airport Customs X-Ray</title>
+<style>
+  *, *::before, *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: #141d26;
+    font-family: 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif;
+    color: #f8ecd4;
+  }
+
+  /* =====================================================================
+     1. LIVING AIRPORT BACKGROUND CANVAS
+     ===================================================================== */
+  #bgCanvas {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 0;
+    pointer-events: none;
+  }
+
+  /* =====================================================================
+     2. TOP-RIGHT MINIMALIST CONTROLS ("Далі" + "укр/рус")
+     ===================================================================== */
+  .top-right-bar {
+    position: fixed;
+    top: 1.8vh;
+    right: 1.8vw;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .pill-btn {
+    background: linear-gradient(150deg, #5c3a21 0%, #3a2211 58%, #221208 100%);
+    border: 2px solid #d4a654;
+    border-radius: 999px;
+    padding: 7px 17px;
+    color: #ffefc9;
+    font-family: inherit;
+    font-weight: 800;
+    font-size: clamp(13px, 1.05vw, 16px);
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    box-shadow: 0 5px 14px rgba(0, 0, 0, 0.48), inset 0 1px 2px rgba(255, 232, 176, 0.4);
+    transition: transform 0.14s ease, filter 0.14s ease, border-color 0.14s ease;
+  }
+  .pill-btn:hover { transform: translateY(-1px); filter: brightness(1.1); border-color: #f7d68b; }
+  .pill-btn:active { transform: scale(0.95); }
+  .pill-btn svg { width: 16px; height: 16px; }
+
+  /* =====================================================================
+     3. MAIN 16:9 WIDESCREEN WORKSPACE GRID
+     ===================================================================== */
+  .workspace {
+    position: relative;
+    z-index: 5;
+    width: 100vw;
+    height: 100vh;
+    display: grid;
+    grid-template-columns: 23vw 1fr 25vw;
+    align-items: stretch;
+    padding: 1.8vh 1.8vw 1.6vh 1.8vw;
+    gap: 1.4vw;
+    pointer-events: none;
+  }
+
+  .workspace > * {
+    pointer-events: auto;
+  }
+
+  /* =====================================================================
+     4. LEFT COLUMN: LIVING PASSENGER + BOARDING PASS
+     ===================================================================== */
+  .left-col {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    padding-bottom: 1vh;
+    gap: 1.4vh;
+    position: relative;
+  }
+
+  .passenger-stage {
+    width: 100%;
+    height: 58vh;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    position: relative;
+    pointer-events: none;
+  }
+
+  .passenger-wrap {
+    width: clamp(200px, 21vw, 310px);
+    height: auto;
+    transform-origin: bottom center;
+    transition: transform 0.55s cubic-bezier(0.22, 1.15, 0.36, 1), opacity 0.35s ease;
+    filter: drop-shadow(0 14px 20px rgba(0, 0, 0, 0.45));
+  }
+  .passenger-wrap.entering {
+    transform: translateX(-110%);
+    opacity: 0;
+  }
+  .passenger-wrap.idle {
+    animation: passengerBreathe 3.4s ease-in-out infinite;
+  }
+  .passenger-wrap.caught {
+    animation: passengerTremble 0.32s ease-in-out infinite;
+  }
+  .passenger-wrap.approved {
+    animation: passengerCheer 0.48s ease-in-out infinite;
+  }
+  .passenger-wrap.confiscated {
+    transform: translateY(18px) scale(0.97);
+  }
+
+  @keyframes passengerBreathe {
+    0%, 100% { transform: translateY(0) scaleY(1); }
+    50% { transform: translateY(-4px) scaleY(1.012); }
+  }
+  @keyframes passengerTremble {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-3px) rotate(-0.8deg); }
+    75% { transform: translateX(3px) rotate(0.8deg); }
+  }
+  @keyframes passengerCheer {
+    0%, 100% { transform: translateY(0) rotate(0deg); }
+    50% { transform: translateY(-18px) rotate(-2deg); }
+  }
+
+  /* Sweat drop animation */
+  .sweat-drop {
+    opacity: 0;
+    transition: opacity 0.2s ease;
+  }
+  .passenger-wrap.caught .sweat-drop {
+    opacity: 1;
+    animation: sweatFall 1.1s linear infinite;
+  }
+  @keyframes sweatFall {
+    0% { transform: translateY(0); opacity: 0.95; }
+    80% { transform: translateY(28px); opacity: 0.9; }
+    100% { transform: translateY(36px); opacity: 0; }
+  }
+
+  .blush-cheeks {
+    opacity: 0;
+    transition: opacity 0.25s ease;
+  }
+  .passenger-wrap.caught .blush-cheeks,
+  .passenger-wrap.confiscated .blush-cheeks {
+    opacity: 0.72;
+  }
+
+  /* Boarding Pass (Kraft & Teal perforated ticket) */
+  .boarding-pass {
+    width: 100%;
+    max-width: 315px;
+    border-radius: 14px;
+    overflow: hidden;
+    background: linear-gradient(180deg, #f3e4c3 0%, #e1ca9a 100%);
+    border: 2px solid #b58d4c;
+    box-shadow: 0 12px 24px rgba(0, 0, 0, 0.48);
+    transform: rotate(-1.2deg);
+    transition: transform 0.35s cubic-bezier(0.22, 1.3, 0.36, 1);
+  }
+  .boarding-pass.pop {
+    animation: ticketPop 0.38s cubic-bezier(0.22, 1.35, 0.36, 1);
+  }
+  @keyframes ticketPop {
+    0% { transform: translateX(-32px) rotate(-4deg) scale(0.92); opacity: 0.4; }
+    100% { transform: translateX(0) rotate(-1.2deg) scale(1); opacity: 1; }
+  }
+
+  .bp-top {
+    background: linear-gradient(135deg, #136369 0%, #0b4147 100%);
+    padding: 8px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 2px solid #d4a654;
+  }
+  .bp-top-plane { width: 22px; height: 22px; }
+  .bp-gate {
+    font-size: 13px;
+    font-weight: 900;
+    letter-spacing: 0.1em;
+    color: #ffe2a1;
+  }
+
+  .bp-main {
+    padding: 12px 14px 10px 14px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .bp-icon {
+    width: 46px;
+    height: 46px;
+    flex-shrink: 0;
+    filter: drop-shadow(0 2px 3px rgba(0,0,0,0.22));
+  }
+  .bp-dest {
+    font-size: clamp(19px, 1.75vw, 26px);
+    font-weight: 900;
+    color: #1c2c33;
+    line-height: 1.1;
+  }
+
+  .bp-footer {
+    border-top: 2px dashed rgba(102, 72, 34, 0.35);
+    padding: 7px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .bp-barcode {
+    height: 16px;
+    width: 78%;
+    background: repeating-linear-gradient(
+      90deg,
+      #241f1a 0px, #241f1a 2px, transparent 2px, transparent 5px,
+      #241f1a 5px, #241f1a 8px, transparent 8px, transparent 10px,
+      #241f1a 10px, #241f1a 11px, transparent 11px, transparent 15px
+    );
+    opacity: 0.78;
+  }
+
+  /* =====================================================================
+     5. CENTER COLUMN: LARGE SUITCASE + DUAL-MODE X-RAY + VELVET TRAY
+     ===================================================================== */
+  .center-col {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 2vh;
+    padding-bottom: 1vh;
+    position: relative;
+  }
+
+  /* Massive Suitcase Container on Conveyor */
+  .suitcase-zone {
+    position: relative;
+    width: min(47vw, 660px);
+    height: min(49vh, 415px);
+    cursor: none;
+    transition: transform 0.65s cubic-bezier(0.22, 1.1, 0.36, 1);
+  }
+  .suitcase-zone.entering {
+    transform: translateX(-115%);
+  }
+  .suitcase-zone.leaving {
+    transform: translateX(135%);
+  }
+
+  /* Suitcase Handle on top */
+  .suitcase-handle {
+    position: absolute;
+    top: -24px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 28%;
+    height: 30px;
+    border: 9px solid #2b180c;
+    border-bottom: none;
+    border-radius: 14px 14px 0 0;
+    box-shadow: inset 0 2px 3px rgba(255,220,160,0.25);
+    z-index: 1;
+  }
+
+  /* Closed Realistic Suitcase Shell */
+  .suitcase-shell {
+    position: absolute;
+    inset: 0;
+    border-radius: 26px;
+    border: 4px solid #c99a49;
+    box-shadow:
+      0 20px 38px rgba(0, 0, 0, 0.62),
+      inset 0 2px 4px rgba(255, 232, 180, 0.35),
+      inset 0 -10px 22px rgba(0, 0, 0, 0.45);
+    overflow: hidden;
+    z-index: 2;
+  }
+  .suitcase-shell.theme-leather {
+    background:
+      repeating-linear-gradient(90deg, rgba(255,215,160,0.03) 0 3px, transparent 3px 9px),
+      linear-gradient(155deg, #754221 0%, #4e2912 52%, #301708 100%);
+  }
+  .suitcase-shell.theme-teal {
+    background:
+      repeating-linear-gradient(0deg, rgba(255,255,255,0.05) 0 6px, transparent 6px 18px),
+      linear-gradient(155deg, #1d757d 0%, #114b52 55%, #092c30 100%);
+  }
+  .suitcase-shell.theme-burgundy {
+    background:
+      repeating-linear-gradient(45deg, rgba(255,220,220,0.03) 0 4px, transparent 4px 12px),
+      linear-gradient(155deg, #7c1f33 0%, #4f111f 55%, #2e0811 100%);
+  }
+
+  /* Leather straps & brass corners on closed shell */
+  .suitcase-strap {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 24px;
+    background: linear-gradient(90deg, #9c6f2c, #e3b963 45%, #8a5e1e);
+    box-shadow: 0 0 12px rgba(0,0,0,0.45);
+  }
+  .suitcase-strap.left { left: 17%; }
+  .suitcase-strap.right { right: 17%; }
+
+  /* X-Ray Interior Layer (Clipped by circular scanner loupe!) */
+  .xray-layer {
+    position: absolute;
+    inset: 0;
+    border-radius: 26px;
+    z-index: 4;
+    overflow: hidden;
+    background:
+      radial-gradient(circle at 50% 50%, #0d3b4d 0%, #072230 62%, #04131c 100%);
+    clip-path: circle(0px at 50% 50%);
+    transition: clip-path 0.04s linear;
+  }
+
+  /* Subtle X-Ray grid & scanlines */
+  .xray-layer::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+      repeating-linear-gradient(0deg, rgba(80, 240, 255, 0.06) 0 2px, transparent 2px 7px),
+      repeating-linear-gradient(90deg, rgba(80, 240, 255, 0.04) 0 1px, transparent 1px 42px);
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  /* Items inside the X-Ray suitcase */
+  .bag-item {
+    position: absolute;
+    width: clamp(102px, 10.8vw, 152px);
+    height: clamp(102px, 10.8vw, 152px);
+    transform: translate(-50%, -50%);
+    z-index: 3;
+    cursor: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.16s cubic-bezier(0.22, 1.35, 0.36, 1), filter 0.16s ease, opacity 0.25s ease;
+    /* Crisp high-detail X-Ray look: recognizable colors + neon cyan rim */
+    filter: drop-shadow(0 0 7px rgba(64, 244, 255, 0.85)) brightness(1.06) contrast(1.08);
+  }
+  .bag-item svg {
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+  .bag-item:hover {
+    transform: translate(-50%, -50%) scale(1.14);
+    filter: drop-shadow(0 0 14px rgba(255, 215, 74, 0.98)) drop-shadow(0 0 5px rgba(255, 255, 255, 0.9)) brightness(1.16);
+    z-index: 6;
+  }
+  .bag-item.found {
+    opacity: 0;
+    pointer-events: none;
+    transform: translate(-50%, -50%) scale(0.3);
+  }
+  .bag-item.ok-pulse {
+    animation: okPulse 0.45s ease;
+  }
+  @keyframes okPulse {
+    0% { filter: drop-shadow(0 0 18px #35f59c) brightness(1.3); transform: translate(-50%, -50%) scale(1.12); }
+    100% { filter: drop-shadow(0 0 7px rgba(64, 244, 255, 0.85)); transform: translate(-50%, -50%) scale(1); }
+  }
+
+  /* High-Tech Circular X-Ray Scanner Frame following cursor */
+  .scanner-ring {
+    position: absolute;
+    width: 240px;
+    height: 240px;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    z-index: 12;
+    opacity: 0;
+    border: 5px solid #8faab8;
+    box-shadow:
+      0 0 0 2px #1c2930,
+      0 0 24px rgba(64, 240, 255, 0.55),
+      inset 0 0 22px rgba(64, 240, 255, 0.42);
+    overflow: hidden;
+    transition: opacity 0.18s ease;
+  }
+  .scanner-ring.active { opacity: 1; }
+
+  /* Sweeping Laser Line inside Scanner Ring */
+  .scanner-laser {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, transparent, #63f7ff 25%, #ffffff 50%, #63f7ff 75%, transparent);
+    box-shadow: 0 0 12px #38f2ff;
+    animation: laserSweep 1.6s ease-in-out infinite alternate;
+  }
+  @keyframes laserSweep {
+    0% { top: 8%; }
+    100% { top: 90%; }
+  }
+
+  /* =====================================================================
+     6. VELVET-LINED BRASS EVIDENCE TRAY (LARGE FULL-COLOR 3D DISPLAY)
+     ===================================================================== */
+  .evidence-tray {
+    position: relative;
+    width: min(44vw, 600px);
+    height: min(26vh, 215px);
+    border-radius: 20px;
+    padding: 10px;
+    background: linear-gradient(145deg, #e8c26d 0%, #ad7d2c 50%, #6b4811 100%);
+    box-shadow:
+      0 14px 28px rgba(0, 0, 0, 0.58),
+      inset 0 2px 3px rgba(255, 245, 200, 0.65);
+    z-index: 10;
+  }
+
+  .tray-velvet {
+    width: 100%;
+    height: 100%;
+    border-radius: 13px;
+    background:
+      radial-gradient(ellipse at 50% 42%, #175c43 0%, #0d3d2c 62%, #07241a 100%);
+    box-shadow: inset 0 6px 18px rgba(0, 0, 0, 0.68);
+    display: flex;
+    align-items: center;
+    justify-content: space-evenly;
+    padding: 8px 16px;
+    position: relative;
+    overflow: visible;
+  }
+
+  .tray-item {
+    width: clamp(118px, 12.5vw, 172px);
+    height: clamp(118px, 12.5vw, 172px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    filter: drop-shadow(0 12px 14px rgba(0, 0, 0, 0.58));
+    animation: trayFlyIn 0.48s cubic-bezier(0.22, 1.35, 0.36, 1) forwards;
+    position: relative;
+  }
+  .tray-item svg {
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+  @keyframes trayFlyIn {
+    0% { transform: translateY(-130px) scale(0.35) rotate(-14deg); opacity: 0; }
+    100% { transform: translateY(0) scale(1) rotate(0deg); opacity: 1; }
+  }
+
+  /* Live Micro-Animations for Absurd Items on the Velvet Tray */
+  .anim-ring { animation: microRing 0.16s ease-in-out infinite alternate; transform-origin: center; }
+  @keyframes microRing {
+    0% { transform: rotate(-6deg); }
+    100% { transform: rotate(6deg); }
+  }
+
+  .anim-sway { animation: microSway 2.2s ease-in-out infinite; transform-origin: bottom center; }
+  @keyframes microSway {
+    0%, 100% { transform: rotate(-3.5deg); }
+    50% { transform: rotate(3.5deg); }
+  }
+
+  .anim-bounce { animation: microBounce 1.1s ease-in-out infinite; transform-origin: bottom center; }
+  @keyframes microBounce {
+    0%, 100% { transform: scaleY(1) translateY(0); }
+    45% { transform: scaleY(0.92) translateY(4px); }
+    75% { transform: scaleY(1.06) translateY(-6px); }
+  }
+
+  .anim-float { animation: microFloat 2.4s ease-in-out infinite; }
+  @keyframes microFloat {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-6px); }
+  }
+
+  .steam-wisp {
+    animation: steamRise 1.8s ease-out infinite;
+  }
+  @keyframes steamRise {
+    0% { transform: translateY(4px); opacity: 0; }
+    40% { opacity: 0.75; }
+    100% { transform: translateY(-16px); opacity: 0; }
+  }
+
+  /* =====================================================================
+     7. RIGHT COLUMN: WOOD/LEATHER CLIPBOARD + 2 PHYSICAL STAMPS
+     ===================================================================== */
+  .right-col {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 2.4vh;
+    padding-top: 6vh;
+    padding-bottom: 1.4vh;
+  }
+
+  .clipboard-wrap {
+    width: 100%;
+    max-width: 345px;
+    cursor: pointer;
+    transform: rotate(1deg);
+    transition: transform 0.18s ease, filter 0.18s ease;
+  }
+  .clipboard-wrap:hover { transform: rotate(0.2deg) translateY(-2px); filter: brightness(1.05); }
+  .clipboard-wrap:active { transform: rotate(1deg) scale(0.97); }
+
+  .clipboard-clip {
+    position: relative;
+    z-index: 4;
+    width: 44%;
+    height: 24px;
+    margin: 0 auto -12px auto;
+    border-radius: 8px 8px 4px 4px;
+    background: linear-gradient(180deg, #f3d27a 0%, #b88532 52%, #785116 100%);
+    border: 2px solid #59390d;
+    box-shadow: 0 4px 8px rgba(0,0,0,0.5), inset 0 1px 2px rgba(255,250,220,0.7);
+  }
+
+  .clipboard-board {
+    border-radius: 16px;
+    padding: 16px 14px 14px 14px;
+    background: linear-gradient(145deg, #54301a 0%, #361c0e 55%, #210f06 100%);
+    border: 2.5px solid #b58640;
+    box-shadow: 0 14px 28px rgba(0, 0, 0, 0.55), inset 0 1px 2px rgba(255, 224, 160, 0.3);
+  }
+
+  .clipboard-paper {
+    position: relative;
+    border-radius: 8px;
+    padding: 20px 16px 18px 22px;
+    min-height: clamp(145px, 21vh, 215px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background:
+      linear-gradient(90deg, transparent 18px, rgba(196, 74, 74, 0.28) 18px, rgba(196, 74, 74, 0.28) 20px, transparent 20px),
+      repeating-linear-gradient(180deg, transparent 0 24px, rgba(64, 108, 148, 0.18) 24px 25.5px),
+      linear-gradient(180deg, #faf0d7 0%, #ecd9b2 100%);
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35), inset 0 0 14px rgba(138, 96, 42, 0.16);
+    border: 1px solid #cbb181;
+  }
+  .clipboard-paper.flip { animation: paperFlip 0.28s ease; }
+  @keyframes paperFlip {
+    0% { transform: scaleY(0.86) skewX(-3deg); opacity: 0.6; }
+    100% { transform: scaleY(1) skewX(0deg); opacity: 1; }
+  }
+
+  .clipboard-text {
+    font-size: clamp(16px, 1.42vw, 21px);
+    font-weight: 800;
+    line-height: 1.34;
+    color: #261b12;
+    text-align: center;
+  }
+
+  .reroll-icon {
+    position: absolute;
+    bottom: 7px;
+    right: 8px;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: rgba(154, 110, 48, 0.22);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .reroll-icon svg { width: 14px; height: 14px; opacity: 0.68; }
+
+  /* Two Physical 3D Round Stamps */
+  .stamps-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2vw;
+  }
+
+  .stamp-btn {
+    position: relative;
+    width: clamp(82px, 7.2vw, 106px);
+    height: clamp(82px, 7.2vw, 106px);
+    border-radius: 50%;
+    border: 4px solid #d9ab57;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.12s cubic-bezier(0.22, 1.35, 0.36, 1), box-shadow 0.12s ease, filter 0.14s ease;
+  }
+  .stamp-btn::before {
+    content: "";
+    position: absolute;
+    inset: 8px;
+    border-radius: 50%;
+    border: 2px dashed rgba(255, 240, 200, 0.45);
+    pointer-events: none;
+  }
+  .stamp-approve {
+    background: radial-gradient(circle at 32% 28%, #36c980 0%, #15824d 58%, #0a4d2c 100%);
+    box-shadow: 0 9px 0 #07331d, 0 16px 26px rgba(0, 0, 0, 0.58), inset 0 3px 5px rgba(190, 255, 215, 0.45);
+  }
+  .stamp-confiscate {
+    background: radial-gradient(circle at 32% 28%, #eb4d4d 0%, #a81c22 58%, #630c10 100%);
+    box-shadow: 0 9px 0 #42070a, 0 16px 26px rgba(0, 0, 0, 0.58), inset 0 3px 5px rgba(255, 195, 195, 0.45);
+  }
+  .stamp-btn:hover { transform: translateY(-3px); filter: brightness(1.08); }
+  .stamp-btn:active { transform: translateY(6px); }
+  .stamp-approve:active { box-shadow: 0 3px 0 #07331d, 0 6px 12px rgba(0,0,0,0.55); }
+  .stamp-confiscate:active { box-shadow: 0 3px 0 #42070a, 0 6px 12px rgba(0,0,0,0.55); }
+  .stamp-btn svg { width: 52%; height: 52%; filter: drop-shadow(0 3px 4px rgba(0,0,0,0.45)); }
+
+  /* =====================================================================
+     8. GIANT INK VERDICT STAMP & MECHANICAL CLAW OVERLAY
+     ===================================================================== */
+  .verdict-mark {
+    position: fixed;
+    top: 40%;
+    left: 48%;
+    transform: translate(-50%, -50%) scale(2.4) rotate(-14deg);
+    z-index: 45;
+    pointer-events: none;
+    opacity: 0;
+    transition: transform 0.24s cubic-bezier(0.22, 1.35, 0.36, 1), opacity 0.2s ease;
+  }
+  .verdict-mark.show {
+    transform: translate(-50%, -50%) scale(1) rotate(-10deg);
+    opacity: 0.92;
+  }
+
+  /* Mechanical Claw Manipulator */
+  .mech-claw {
+    position: fixed;
+    top: -420px;
+    left: 49%;
+    transform: translateX(-50%);
+    z-index: 40;
+    width: 140px;
+    pointer-events: none;
+    transition: top 0.55s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .mech-claw.grab-down {
+    top: calc(74vh - 280px);
+  }
+  .mech-claw.pull-up {
+    top: -420px;
+  }
+</style>
+</head>
+<body>
+
+<!-- Living Airport Panoramic Background + Conveyor Belt -->
+<canvas id="bgCanvas"></canvas>
+
+<!-- Top-Right Minimalist Controls -->
+<div class="top-right-bar">
+  <button id="nextBtn" class="pill-btn" type="button">
+    <span id="nextBtnText">Далі</span>
+    <svg viewBox="0 0 24 24" fill="none" stroke="#ffefc9" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="5" y1="12" x2="19" y2="12"></line>
+      <polyline points="12 5 19 12 12 19"></polyline>
+    </svg>
+  </button>
+  <button id="langToggle" class="pill-btn" type="button">укр</button>
+</div>
+
+<!-- Main 16:9 Workspace -->
+<main class="workspace">
+
+  <!-- LEFT: Living Passenger + Boarding Pass -->
+  <section class="left-col">
+    <div class="passenger-stage">
+      <div id="passengerWrap" class="passenger-wrap idle"></div>
+    </div>
+
+    <div id="boardingPass" class="boarding-pass">
+      <div class="bp-top">
+        <svg class="bp-top-plane" viewBox="0 0 24 24" fill="#ffe2a1">
+          <path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/>
+        </svg>
+        <div id="gateText" class="bp-gate">A-07</div>
+      </div>
+      <div class="bp-main">
+        <div id="destIcon" class="bp-icon"></div>
+        <div id="destText" class="bp-dest">Пляж</div>
+      </div>
+      <div class="bp-footer">
+        <div class="bp-barcode"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CENTER: Massive Suitcase with Dual-Mode X-Ray + Velvet Evidence Tray -->
+  <section class="center-col">
+    <div id="suitcaseZone" class="suitcase-zone">
+      <div class="suitcase-handle"></div>
+      <div id="suitcaseShell" class="suitcase-shell theme-leather">
+        <div class="suitcase-strap left"></div>
+        <div class="suitcase-strap right"></div>
+      </div>
+      <div id="xrayLayer" class="xray-layer"></div>
+      <div id="scannerRing" class="scanner-ring">
+        <div class="scanner-laser"></div>
+      </div>
+    </div>
+
+    <div class="evidence-tray">
+      <div id="trayVelvet" class="tray-velvet"></div>
+    </div>
+  </section>
+
+  <!-- RIGHT: Inspector's Clipboard + Two Physical Verdict Stamps -->
+  <section class="right-col">
+    <div id="clipboardWrap" class="clipboard-wrap" role="button" tabindex="0">
+      <div class="clipboard-clip"></div>
+      <div class="clipboard-board">
+        <div id="clipboardPaper" class="clipboard-paper">
+          <div id="challengeText" class="clipboard-text"></div>
+          <div class="reroll-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#5e3d18" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+            </svg>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="stamps-row">
+      <button id="approveBtn" class="stamp-btn stamp-approve" type="button" aria-label="Approve">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#f6fffa" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="20 6 9 17 4 12"></polyline>
+        </svg>
+      </button>
+      <button id="confiscateBtn" class="stamp-btn stamp-confiscate" type="button" aria-label="Confiscate">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff5f5" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+  </section>
+
+</main>
+
+<!-- Giant Ink Verdict Stamp Overlay -->
+<div id="verdictMark" class="verdict-mark"></div>
+
+<!-- Mechanical Brass Claw for Confiscation -->
+<div id="mechClaw" class="mech-claw">
+  <svg viewBox="0 0 140 320" width="140" height="320">
+    <defs>
+      <linearGradient id="rodGrad" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stop-color="#5d6975"/>
+        <stop offset="45%" stop-color="#d5e1eb"/>
+        <stop offset="100%" stop-color="#3c4650"/>
+      </linearGradient>
+      <linearGradient id="brassClaw" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#ffe28a"/>
+        <stop offset="50%" stop-color="#c98e2b"/>
+        <stop offset="100%" stop-color="#6b440c"/>
+      </linearGradient>
+    </defs>
+    <rect x="61" y="0" width="18" height="235" fill="url(#rodGrad)"/>
+    <rect x="52" y="210" width="36" height="28" rx="6" fill="url(#brassClaw)" stroke="#3d2506" stroke-width="3"/>
+    <path d="M56 236 L26 274 L44 308" fill="none" stroke="url(#brassClaw)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M84 236 L114 274 L96 308" fill="none" stroke="url(#brassClaw)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="70" cy="224" r="7" fill="#2c353d"/>
+  </svg>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* =========================================================================
+     1. WEB AUDIO API SOUND SYNTHESIZER
+     ========================================================================= */
+  class SoundEngine {
+    constructor() { this.ctx = null; }
+    unlock() {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) this.ctx = new AC();
+      }
+      if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+    }
+    now() { return this.ctx ? this.ctx.currentTime : 0; }
+
+    playConveyor() {
+      this.unlock(); if (!this.ctx) return;
+      const t = this.now(), osc = this.ctx.createOscillator(), g = this.ctx.createGain(), flt = this.ctx.createBiquadFilter();
+      osc.type = 'sawtooth'; osc.frequency.setValueAtTime(64, t); osc.frequency.linearRampToValueAtTime(48, t + 0.45);
+      flt.type = 'lowpass'; flt.frequency.setValueAtTime(180, t);
+      g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.08, t + 0.08); g.gain.exponentialRampToValueAtTime(0.001, t + 0.48);
+      osc.connect(flt); flt.connect(g); g.connect(this.ctx.destination);
+      osc.start(t); osc.stop(t + 0.5);
+    }
+
+    playNormalOk() {
+      this.unlock(); if (!this.ctx) return;
+      const t = this.now(), osc = this.ctx.createOscillator(), g = this.ctx.createGain();
+      osc.type = 'sine'; osc.frequency.setValueAtTime(660, t); osc.frequency.exponentialRampToValueAtTime(880, t + 0.11);
+      g.gain.setValueAtTime(0.14, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.connect(g); g.connect(this.ctx.destination);
+      osc.start(t); osc.stop(t + 0.24);
+    }
+
+    playAbsurdOops() {
+      this.unlock(); if (!this.ctx) return;
+      const t = this.now(), osc = this.ctx.createOscillator(), g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(280, t);
+      osc.frequency.exponentialRampToValueAtTime(740, t + 0.1);
+      osc.frequency.exponentialRampToValueAtTime(360, t + 0.22);
+      osc.frequency.exponentialRampToValueAtTime(620, t + 0.34);
+      g.gain.setValueAtTime(0.24, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
+      osc.connect(g); g.connect(this.ctx.destination);
+      osc.start(t); osc.stop(t + 0.4);
+    }
+
+    playPaperFlip() {
+      this.unlock(); if (!this.ctx) return;
+      const t = this.now(), len = Math.floor(this.ctx.sampleRate * 0.07);
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      const src = this.ctx.createBufferSource(); src.buffer = buf;
+      const flt = this.ctx.createBiquadFilter(); flt.type = 'bandpass'; flt.frequency.setValueAtTime(2000, t);
+      const g = this.ctx.createGain(); g.gain.setValueAtTime(0.2, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+      src.connect(flt); flt.connect(g); g.connect(this.ctx.destination); src.start(t);
+    }
+
+    playStampThud() {
+      this.unlock(); if (!this.ctx) return;
+      const t = this.now(), osc = this.ctx.createOscillator(), g = this.ctx.createGain();
+      osc.type = 'sine'; osc.frequency.setValueAtTime(145, t); osc.frequency.exponentialRampToValueAtTime(38, t + 0.14);
+      g.gain.setValueAtTime(0.38, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(g); g.connect(this.ctx.destination); osc.start(t); osc.stop(t + 0.18);
+    }
+
+    playApprove() {
+      this.playStampThud(); if (!this.ctx) return;
+      const t = this.now() + 0.07;
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+        const osc = this.ctx.createOscillator(), g = this.ctx.createGain();
+        osc.type = 'triangle'; osc.frequency.setValueAtTime(f, t + i * 0.08);
+        g.gain.setValueAtTime(0.001, t + i * 0.08);
+        g.gain.linearRampToValueAtTime(0.18, t + i * 0.08 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.08 + 0.34);
+        osc.connect(g); g.connect(this.ctx.destination);
+        osc.start(t + i * 0.08); osc.stop(t + i * 0.08 + 0.36);
+      });
+    }
+
+    playConfiscate() {
+      this.playStampThud(); if (!this.ctx) return;
+      const t = this.now() + 0.1;
+      [311.13, 293.66, 277.18, 246.94].forEach((f, i) => {
+        const osc = this.ctx.createOscillator(), g = this.ctx.createGain(), flt = this.ctx.createBiquadFilter();
+        osc.type = 'sawtooth';
+        const st = t + i * 0.22, dur = i === 3 ? 0.5 : 0.19;
+        osc.frequency.setValueAtTime(f, st);
+        if (i === 3) osc.frequency.linearRampToValueAtTime(f * 0.9, st + dur);
+        flt.type = 'lowpass'; flt.frequency.setValueAtTime(850, st);
+        g.gain.setValueAtTime(0.001, st); g.gain.linearRampToValueAtTime(0.14, st + 0.02); g.gain.exponentialRampToValueAtTime(0.001, st + dur);
+        osc.connect(flt); flt.connect(g); g.connect(this.ctx.destination);
+        osc.start(st); osc.stop(st + dur + 0.02);
+      });
+    }
+  }
+  const sfx = new SoundEngine();
+
+  /* =========================================================================
+     2. ULTRA-DETAILED MULTI-LAYERED SVG ITEM LIBRARY (22 ITEMS)
+     ========================================================================= */
+  let uid = 0;
+  function getItemSVG(id) {
+    const u = ++uid;
+    switch (id) {
+      // ==================== 10 NORMAL ITEMS ====================
+      case 'sunglasses':
+        return `<svg viewBox="0 0 120 120">
+          <defs>
+            <linearGradient id="avL${u}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#1a2633"/><stop offset="65%" stop-color="#2c4459"/><stop offset="100%" stop-color="#4e738c"/>
+            </linearGradient>
+            <linearGradient id="avM${u}" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#fff0b3"/><stop offset="50%" stop-color="#c99738"/><stop offset="100%" stop-color="#6e4b10"/>
+            </linearGradient>
+          </defs>
+          <path d="M12 46 Q60 38 108 46" fill="none" stroke="url(#avM${u})" stroke-width="4" stroke-linecap="round"/>
+          <path d="M52 54 Q60 48 68 54" fill="none" stroke="url(#avM${u})" stroke-width="3.5"/>
+          <path d="M14 48 C14 44 48 44 52 50 C54 68 46 84 30 84 C16 84 12 68 14 48 Z" fill="url(#avL${u})" stroke="url(#avM${u})" stroke-width="3.2"/>
+          <path d="M106 48 C106 44 72 44 68 50 C66 68 74 84 90 84 C104 84 108 68 106 48 Z" fill="url(#avL${u})" stroke="url(#avM${u})" stroke-width="3.2"/>
+          <path d="M22 52 L34 52 L24 74 L18 70 Z" fill="rgba(255,255,255,0.28)"/>
+          <path d="M76 52 L88 52 L78 74 L72 70 Z" fill="rgba(255,255,255,0.28)"/>
+          <ellipse cx="53" cy="60" rx="2.5" ry="4.5" fill="#e6cfa0"/>
+          <ellipse cx="67" cy="60" rx="2.5" ry="4.5" fill="#e6cfa0"/>
+        </svg>`;
+
+      case 'camera':
+        return `<svg viewBox="0 0 120 120">
+          <defs>
+            <linearGradient id="camB${u}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#454d57"/><stop offset="40%" stop-color="#22272e"/><stop offset="100%" stop-color="#111418"/>
+            </linearGradient>
+            <radialGradient id="camG${u}" cx="38%" cy="35%" r="60%">
+              <stop offset="0%" stop-color="#7cd4ff"/><stop offset="35%" stop-color="#3c4f9c"/><stop offset="75%" stop-color="#161b33"/><stop offset="100%" stop-color="#090b14"/>
+            </radialGradient>
+          </defs>
+          <path d="M22 44 Q14 26 32 24" fill="none" stroke="#8a5a32" stroke-width="4" stroke-linecap="round"/>
+          <rect x="20" y="34" width="14" height="8" rx="2" fill="#d94436"/>
+          <path d="M38 38 L46 24 L76 24 L84 38 Z" fill="url(#camB${u})" stroke="#5c6670" stroke-width="1.5"/>
+          <rect x="52" y="28" width="18" height="7" rx="2" fill="#e8f1f5"/>
+          <rect x="14" y="38" width="92" height="58" rx="10" fill="url(#camB${u})" stroke="#525c66" stroke-width="2"/>
+          <rect x="16" y="50" width="20" height="40" rx="4" fill="#181c21"/>
+          <circle cx="64" cy="67" r="24" fill="#14171c" stroke="#8e9aa6" stroke-width="4"/>
+          <circle cx="64" cy="67" r="18" fill="url(#camG${u})" stroke="#2a313b" stroke-width="2"/>
+          <circle cx="58" cy="61" r="5" fill="rgba(255,255,255,0.65)"/>
+          <circle cx="71" cy="73" r="2.5" fill="rgba(160,210,255,0.45)"/>
+          <circle cx="94" cy="48" r="3.5" fill="#d4a64a"/>
+        </svg>`;
+
+      case 'flipflops':
+        return `<svg viewBox="0 0 120 120">
+          <defs>
+            <linearGradient id="ffS${u}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#4ad4c8"/><stop offset="100%" stop-color="#1b8f8c"/>
+            </linearGradient>
+            <linearGradient id="ffB${u}" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#ff8a5c"/><stop offset="100%" stop-color="#d93b26"/>
+            </linearGradient>
+          </defs>
+          <g transform="translate(-14, 4) rotate(-8 60 60)">
+            <path d="M40 20 C54 18 62 32 60 56 C58 80 56 100 42 100 C28 100 26 80 28 56 C29 34 28 22 40 20 Z" fill="url(#ffS${u})" stroke="#0f5957" stroke-width="2.5"/>
+            <path d="M43 32 Q28 48 28 62 M43 32 Q58 48 58 62" fill="none" stroke="url(#ffB${u})" stroke-width="6.5" stroke-linecap="round"/>
+            <circle cx="43" cy="32" r="4" fill="#ffe17d"/>
+          </g>
+          <g transform="translate(22, -2) rotate(10 60 60)">
+            <path d="M62 20 C76 18 84 32 82 56 C80 80 78 100 64 100 C50 100 48 80 50 56 C51 34 50 22 62 20 Z" fill="url(#ffS${u})" stroke="#0f5957" stroke-width="2.5"/>
+            <path d="M65 32 Q50 48 50 62 M65 32 Q80 48 80 62" fill="none" stroke="url(#ffB${u})" stroke-width="6.5" stroke-linecap="round"/>
+            <circle cx="65" cy="32" r="4" fill="#ffe17d"/>
+          </g>
+        </svg>`;
+
+      case 'thermos':
+        return `<svg viewBox="0 0 120 120">
+          <defs>
+            <linearGradient id="thM${u}" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#6b7782"/><stop offset="30%" stop-color="#eef5fa"/><stop offset="58%" stop-color="#9aa8b5"/><stop offset="100%" stop-color="#454e57"/>
+            </linearGradient>
+            <linearGradient id="thG${u}" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#1a1f24"/><stop offset="40%" stop-color="#3a434d"/><stop offset="100%" stop-color="#11151a"/>
+            </linearGradient>
+          </defs>
+          <rect x="44" y="14" width="32" height="22" rx="6" fill="url(#thM${u})" stroke="#3c454f" stroke-width="2"/>
+          <line x1="45" y1="22" x2="75" y2="22" stroke="#5c6873" stroke-width="2"/>
+          <line x1="45" y1="28" x2="75" y2="28" stroke="#5c6873" stroke-width="2"/>
+          <path d="M40 36 L80 36 L83 102 C83 107 78 110 60 110 C42 110 37 107 37 102 Z" fill="url(#thM${u})" stroke="#3c454f" stroke-width="2"/>
+          <rect x="38" y="54" width="44" height="34" fill="url(#thG${u})"/>
+          <rect x="47" y="40" width="7" height="64" rx="3" fill="rgba(255,255,255,0.28)"/>
+        </svg>`;
+
+      case 'passport':
+        return `<svg viewBox="0 0 120 120">
+          <defs>
+            <linearGradient id="psC${u}" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#1d447a"/><stop offset="100%" stop-color="#0d2242"/>
+            </linearGradient>
+          </defs>
+          <rect x="32" y="18" width="64" height="86" rx="6" fill="#f7eed7" stroke="#c4b28b" stroke-width="2"/>
+          <rect x="26" y="16" width="64" height="88" rx="6" fill="url(#psC${u})" stroke="#09172e" stroke-width="2.5"/>
+          <rect x="32" y="22" width="52" height="76" rx="3" fill="none" stroke="#e3bc64" stroke-width="1.5" stroke-dasharray="3 2"/>
+          <circle cx="58" cy="56" r="15" fill="none" stroke="#e8c36b" stroke-width="2.2"/>
+          <ellipse cx="58" cy="56" rx="7" ry="15" fill="none" stroke="#e8c36b" stroke-width="1.6"/>
+          <line x1="43" y1="56" x2="73" y2="56" stroke="#e8c36b" stroke-width="1.6"/>
+          <line x1="42" y1="33" x2="74" y2="33" stroke="#e8c36b" stroke-width="3" stroke-linecap="round"/>
+          <line x1="46" y1="84" x2="70" y2="84" stroke="#e8c36b" stroke-width="2.5" stroke-linecap="round"/>
+        </svg>`;
+
+      case 'umbrella':
+        return `<svg viewBox="0 0 120 120">
+          <defs>
+            <linearGradient id="umF${u}" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#e04352"/><stop offset="55%" stop-color="#b01e2e"/><stop offset="100%" stop-color="#6e0e19"/>
+            </linearGradient>
+            <linearGradient id="umW${u}" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#b8783b"/><stop offset="100%" stop-color="#693c14"/>
+            </linearGradient>
+          </defs>
+          <g transform="rotate(-38 60 60)">
+            <path d="M58 10 L62 10 L61 24 L59 24 Z" fill="#cfd8dc"/>
+            <path d="M60 22 L46 82 Q60 88 74 82 Z" fill="url(#umF${u})" stroke="#5c0c15" stroke-width="2"/>
+            <line x1="60" y1="24" x2="54" y2="83" stroke="rgba(255,255,255,0.22)" stroke-width="2"/>
+            <line x1="60" y1="24" x2="66" y2="83" stroke="rgba(0,0,0,0.25)" stroke-width="2"/>
+            <rect x="49" y="56" width="22" height="7" rx="3" fill="#8f1422" stroke="#f0c869" stroke-width="1.5"/>
+            <circle cx="65" cy="59.5" r="2.2" fill="#ffe184"/>
+            <path d="M60 84 L60 100 C60 110 74 110 74 100" fill="none" stroke="url(#umW${u})" stroke-width="6" stroke-linecap="round"/>
+          </g>
+        </svg>`;
+
+      case 'beanie':
+        return `<svg viewBox="0 0 120 120">
+          <defs>
+            <linearGradient id="bnM${u}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#d94545"/><stop offset="100%" stop-color="#8f1d24"/>
+            </linearGradient>
+          </defs>
+          <circle cx="60" cy="24" r="13" fill="#f7eed7" stroke="#c9b896" stroke-width="2" stroke-dasharray="4 3"/>
+          <path d="M24 76 C24 38 40 28 60 28 C80 28 96 38 96 76 Z" fill="url(#bnM${u})" stroke="#5c1015" stroke-width="2.5"/>
+          <path d="M40 34 Q36 56 38 74 M60 30 L60 74 M80 34 Q84 56 82 74" fill="none" stroke="rgba(255,230,220,0.25)" stroke-width="3" stroke-dasharray="5 4"/>
+          <rect x="20" y="72" width="80" height="24" rx="10" fill="#a8242c" stroke="#5c1015" stroke-width="2.5"/>
+          <path d="M30 74 L30 94 M42 74 L42 94 M54 74 L54 94 M66 74 L66 94 M78 74 L78 94 M90 74 L90 94" stroke="rgba(255,220,210,0.3)" stroke-width="2.5"/>
+        </svg>`;
+
+      case 'sneaker':
+        return `<svg viewBox="0 0 120 120">
+          <defs>
+            <linearGradient id="snB${u}" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#3c8ce7"/><stop offset="100%" stop-color="#194b8c"/>
+            </linearGradient>
+          </defs>
+          <path d="M16 80 L24 44 L44 44 L58 58 L98 66 C106 68 108 78 104 84 L16 84 Z" fill="url(#snB${u})" stroke="#0f2c54" stroke-width="2.5"/>
+          <path d="M14 82 L106 82 C108 90 102 94 94 94 L18 94 C13 94 12 88 14 82 Z" fill="#f5f7fa" stroke="#8a96a3" stroke-width="2"/>
+          <path d="M24 94 L30 90 L38 94 L46 90 L54 94 L62 90 L70 94 L78 90 L86 94" fill="none" stroke="#c93838" stroke-width="3"/>
+          <path d="M48 48 L56 52 M54 53 L62 57 M60 58 L68 62" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round"/>
+          <path d="M30 68 L62 66 L52 76 L26 76 Z" fill="#ffcf40"/>
+        </svg>`;
+
+      case 'flashlight':
+        return `<svg viewBox="0 0 120 120">
+          <defs>
+            <linearGradient id="flB${u}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#7c8a96"/><stop offset="35%" stop-color="#d5e0e8"/><stop offset="70%" stop-color="#4e5963"/><stop offset="100%" stop-color="#283038"/>
+            </linearGradient>
+          </defs>
+          <g transform="rotate(-24 60 60)">
+            <rect x="14" y="48" width="60" height="24" rx="5" fill="url(#flB${u})" stroke="#222a30" stroke-width="2"/>
+            <line x1="24" y1="50" x2="24" y2="70" stroke="#36404a" stroke-width="2"/>
+            <line x1="30" y1="50" x2="30" y2="70" stroke="#36404a" stroke-width="2"/>
+            <line x1="36" y1="50" x2="36" y2="70" stroke="#36404a" stroke-width="2"/>
+            <rect x="48" y="44" width="12" height="6" rx="2" fill="#e03b2f" stroke="#6e140d" stroke-width="1.5"/>
+            <path d="M74 48 L96 38 L96 82 L74 72 Z" fill="url(#flB${u})" stroke="#222a30" stroke-width="2"/>
+            <ellipse cx="98" cy="60" rx="6" ry="21" fill="#fff099" stroke="#d4a024" stroke-width="2"/>
+          </g>
+        </svg>`;
+
+      case 'snorkel':
+        return `<svg viewBox="0 0 120 120">
+          <defs>
+            <linearGradient id="skG${u}" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#b8f2ff"/><stop offset="100%" stop-color="#3da8d4"/>
+            </linearGradient>
+          </defs>
+          <path d="M92 22 L92 84 C92 98 76 102 68 94" fill="none" stroke="#f5a623" stroke-width="9" stroke-linecap="round"/>
+          <path d="M88 22 L96 22" stroke="#e03b2f" stroke-width="7" stroke-linecap="round"/>
+          <rect x="16" y="44" width="68" height="38" rx="16" fill="#1e6e8c" stroke="#0d3a4d" stroke-width="3"/>
+          <path d="M24 52 C24 49 76 49 76 52 L76 72 C76 76 62 76 56 70 L50 64 L44 70 C38 76 24 76 24 72 Z" fill="url(#skG${u})" stroke="#0f475e" stroke-width="2"/>
+          <path d="M30 55 L42 55 L34 68 L28 66 Z" fill="rgba(255,255,255,0.48)"/>
+        </svg>`;
+
+      // ==================== 12 ABSURD ITEMS ====================
+      case 'plunger':
+        return `<svg viewBox="0 0 120 120" class="anim-bounce">
+          <defs>
+            <linearGradient id="plW${u}" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#8c5423"/><stop offset="45%" stop-color="#e3a864"/><stop offset="100%" stop-color="#693b14"/>
+            </linearGradient>
+            <radialGradient id="plR${u}" cx="36%" cy="32%" r="65%">
+              <stop offset="0%" stop-color="#ff6b57"/><stop offset="55%" stop-color="#c9241e"/><stop offset="100%" stop-color="#6e0d0a"/>
+            </radialGradient>
+          </defs>
+          <rect x="54" y="10" width="12" height="62" rx="6" fill="url(#plW${u})" stroke="#4a280b" stroke-width="2"/>
+          <path d="M24 98 C24 68 40 60 60 60 C80 60 96 68 96 98 Z" fill="url(#plR${u})" stroke="#5e0c0a" stroke-width="2.5"/>
+          <ellipse cx="60" cy="99" rx="36" ry="8" fill="#8c1612" stroke="#5e0c0a" stroke-width="2"/>
+          <path d="M38 74 Q48 66 58 68" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="4" stroke-linecap="round"/>
+        </svg>`;
+
+      case 'frying_pan':
+        return `<svg viewBox="0 0 120 120">
+          <defs>
+            <radialGradient id="fpB${u}" cx="45%" cy="45%" r="55%">
+              <stop offset="0%" stop-color="#3a4047"/><stop offset="75%" stop-color="#1d2126"/><stop offset="100%" stop-color="#0d0f12"/>
+            </radialGradient>
+            <radialGradient id="fpY${u}" cx="38%" cy="35%" r="60%">
+              <stop offset="0%" stop-color="#fff078"/><stop offset="55%" stop-color="#ffaa14"/><stop offset="100%" stop-color="#cc6a00"/>
+            </radialGradient>
+          </defs>
+          <g class="steam-wisp" stroke="rgba(255,255,255,0.65)" stroke-width="2.5" fill="none" stroke-linecap="round">
+            <path d="M40 32 Q36 22 42 14"/>
+            <path d="M56 28 Q60 18 54 10"/>
+          </g>
+          <rect x="74" y="56" width="38" height="11" rx="5" fill="#22262b" stroke="#0d0f12" stroke-width="2"/>
+          <circle cx="104" cy="61.5" r="2.6" fill="#0d0f12"/>
+          <circle cx="48" cy="62" r="34" fill="url(#fpB${u})" stroke="#525a63" stroke-width="3.5"/>
+          <path d="M30 56 C28 44 44 40 54 44 C66 42 72 56 66 68 C62 78 44 82 34 74 C26 70 28 62 30 56 Z" fill="#fffdf5" stroke="#d9b478" stroke-width="2"/>
+          <circle cx="49" cy="60" r="11" fill="url(#fpY${u})"/>
+          <ellipse cx="45" cy="56" rx="3.5" ry="2" fill="rgba(255,255,255,0.75)" transform="rotate(-25 45 56)"/>
+        </svg>`;
+
+      case 'octopus_jar':
+        return `<svg viewBox="0 0 120 120" class="anim-float">
+          <defs>
+            <linearGradient id="ojW${u}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="rgba(120,225,255,0.45)"/><stop offset="100%" stop-color="rgba(35,140,195,0.68)"/>
+            </linearGradient>
+            <radialGradient id="ojO${u}" cx="40%" cy="35%" r="60%">
+              <stop offset="0%" stop-color="#ff85b3"/><stop offset="65%" stop-color="#d63c78"/><stop offset="100%" stop-color="#8a1a47"/>
+            </radialGradient>
+          </defs>
+          <rect x="34" y="14" width="52" height="14" rx="4" fill="#c9973e" stroke="#6b4a12" stroke-width="2"/>
+          <rect x="26" y="28" width="68" height="78" rx="14" fill="url(#ojW${u})" stroke="rgba(220,248,255,0.85)" stroke-width="3"/>
+          <circle cx="38" cy="46" r="3" fill="rgba(255,255,255,0.65)"/>
+          <circle cx="78" cy="40" r="4" fill="rgba(255,255,255,0.55)"/>
+          <path d="M44 74 Q34 86 40 94 M54 76 Q52 90 58 96 M66 76 Q68 90 62 96 M76 74 Q86 86 80 94" fill="none" stroke="#c92e6b" stroke-width="6" stroke-linecap="round"/>
+          <ellipse cx="60" cy="62" rx="20" ry="18" fill="url(#ojO${u})"/>
+          <circle cx="52" cy="61" r="5" fill="#fff"/><circle cx="53" cy="61" r="2.5" fill="#141414"/>
+          <circle cx="68" cy="61" r="5" fill="#fff"/><circle cx="69" cy="61" r="2.5" fill="#141414"/>
+          <path d="M56 69 Q60 73 64 69" fill="none" stroke="#5e0d2e" stroke-width="2" stroke-linecap="round"/>
+          <rect x="31" y="34" width="6" height="62" rx="3" fill="rgba(255,255,255,0.32)"/>
+        </svg>`;
+
+      case 'cactus_pot':
+        return `<svg viewBox="0 0 120 120" class="anim-sway">
+          <defs>
+            <linearGradient id="cpT${u}" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#c95b34"/><stop offset="45%" stop-color="#e87d54"/><stop offset="100%" stop-color="#8c3418"/>
+            </linearGradient>
+            <linearGradient id="cpG${u}" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#2b6e32"/><stop offset="50%" stop-color="#56b85c"/><stop offset="100%" stop-color="#1e4d23"/>
+            </linearGradient>
+          </defs>
+          <path d="M46 72 L46 34 C46 22 74 22 74 34 L74 72 Z" fill="url(#cpG${u})" stroke="#19421d" stroke-width="2"/>
+          <path d="M46 56 L32 56 C26 56 26 42 32 42 C36 42 36 48 36 48 L46 48" fill="url(#cpG${u})" stroke="#19421d" stroke-width="2"/>
+          <path d="M74 52 L88 52 C94 52 94 38 88 38 C84 38 84 44 84 44 L74 44" fill="url(#cpG${u})" stroke="#19421d" stroke-width="2"/>
+          <path d="M60 26 L60 70 M52 30 L52 70 M68 30 L68 70" stroke="rgba(220,255,210,0.35)" stroke-width="1.6" stroke-dasharray="2 5"/>
+          <circle cx="60" cy="22" r="7" fill="#ff5c93" stroke="#9e1947" stroke-width="1.5"/>
+          <circle cx="60" cy="22" r="2.8" fill="#ffe169"/>
+          <ellipse cx="60" cy="72" rx="26" ry="6" fill="#4a2c16"/>
+          <path d="M32 72 L88 72 L80 106 L40 106 Z" fill="url(#cpT${u})" stroke="#6b2610" stroke-width="2"/>
+          <rect x="28" y="68" width="64" height="10" rx="3" fill="url(#cpT${u})" stroke="#6b2610" stroke-width="2"/>
+        </svg>`;
+
+      case 'alarm_clock':
+        return `<svg viewBox="0 0 120 120" class="anim-ring">
+          <defs>
+            <radialGradient id="acR${u}" cx="35%" cy="30%" r="65%">
+              <stop offset="0%" stop-color="#ff6b57"/><stop offset="65%" stop-color="#c9261e"/><stop offset="100%" stop-color="#6e0e0a"/>
+            </radialGradient>
+            <linearGradient id="acG${u}" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#fff0a6"/><stop offset="100%" stop-color="#b88224"/>
+            </linearGradient>
+          </defs>
+          <line x1="38" y1="92" x2="30" y2="106" stroke="url(#acG${u})" stroke-width="6" stroke-linecap="round"/>
+          <line x1="82" y1="92" x2="90" y2="106" stroke="url(#acG${u})" stroke-width="6" stroke-linecap="round"/>
+          <circle cx="34" cy="30" r="13" fill="url(#acG${u})" stroke="#6e4a0c" stroke-width="2"/>
+          <circle cx="86" cy="30" r="13" fill="url(#acG${u})" stroke="#6e4a0c" stroke-width="2"/>
+          <line x1="60" y1="30" x2="60" y2="18" stroke="#8a5e18" stroke-width="4"/>
+          <circle cx="60" cy="17" r="4.5" fill="url(#acG${u})"/>
+          <circle cx="60" cy="64" r="34" fill="url(#acR${u})" stroke="#5c0d09" stroke-width="2.5"/>
+          <circle cx="60" cy="64" r="26" fill="#fcf5e3" stroke="#d4a64a" stroke-width="2.5"/>
+          <circle cx="60" cy="43" r="2" fill="#222"/><circle cx="60" cy="85" r="2" fill="#222"/>
+          <circle cx="39" cy="64" r="2" fill="#222"/><circle cx="81" cy="64" r="2" fill="#222"/>
+          <line x1="60" y1="64" x2="60" y2="48" stroke="#1f1f1f" stroke-width="3.5" stroke-linecap="round"/>
+          <line x1="60" y1="64" x2="73" y2="69" stroke="#d92b2b" stroke-width="2.8" stroke-linecap="round"/>
+          <circle cx="60" cy="64" r="3.5" fill="#d4a64a"/>
+        </svg>`;
+
+      case 'brick':
+        return `<svg viewBox="0 0 120 120">
+          <defs>
+            <linearGradient id="brT${u}" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#e06543"/><stop offset="100%" stop-color="#b84225"/>
+            </linearGradient>
+            <linearGradient id="brF${u}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#b03a1e"/><stop offset="100%" stop-color="#78220f"/>
+            </linearGradient>
+          </defs>
+          <polygon points="16,58 58,34 106,52 64,76" fill="url(#brT${u})" stroke="#5e1b0b" stroke-width="2"/>
+          <polygon points="16,58 64,76 64,98 16,80" fill="url(#brF${u})" stroke="#5e1b0b" stroke-width="2"/>
+          <polygon points="64,76 106,52 106,74 64,98" fill="#6b1d0c" stroke="#4a1206" stroke-width="2"/>
+          <ellipse cx="44" cy="54" rx="7" ry="4" fill="#5c1a0a"/>
+          <ellipse cx="62" cy="48" rx="7" ry="4" fill="#5c1a0a"/>
+          <ellipse cx="78" cy="58" rx="7" ry="4" fill="#5c1a0a"/>
+        </svg>`;
+
+      case 'cheese':
+        return `<svg viewBox="0 0 120 120">
+          <defs>
+            <linearGradient id="chT${u}" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#ffe770"/><stop offset="100%" stop-color="#f0b429"/>
+            </linearGradient>
+            <linearGradient id="chF${u}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#f5be2e"/><stop offset="100%" stop-color="#c98610"/>
+            </linearGradient>
+          </defs>
+          <path d="M16 66 L88 30 C98 38 104 52 104 66 Z" fill="url(#chT${u})" stroke="#9e690b" stroke-width="2.2"/>
+          <path d="M16 66 L104 66 L104 92 L16 92 Z" fill="url(#chF${u})" stroke="#9e690b" stroke-width="2.2"/>
+          <circle cx="44" cy="79" r="7" fill="#b87309"/>
+          <circle cx="72" cy="75" r="5.5" fill="#b87309"/>
+          <circle cx="88" cy="83" r="4.5" fill="#b87309"/>
+          <ellipse cx="64" cy="54" rx="7" ry="4" fill="#d99714"/>
+          <ellipse cx="84" cy="48" rx="5" ry="3" fill="#d99714"/>
+        </svg>`;
+
+      case 'watermelon':
+        return `<svg viewBox="0 0 120 120">
+          <defs>
+            <radialGradient id="wmB${u}" cx="35%" cy="30%" r="65%">
+              <stop offset="0%" stop-color="#4cb857"/><stop offset="65%" stop-color="#1e6e2b"/><stop offset="100%" stop-color="#0d3b15"/>
+            </radialGradient>
+          </defs>
+          <path d="M48 28 Q54 16 64 20" fill="none" stroke="#4a6e28" stroke-width="4" stroke-linecap="round"/>
+          <circle cx="48" cy="58" r="32" fill="url(#wmB${u})" stroke="#0b3011" stroke-width="2.5"/>
+          <path d="M36 29 Q28 58 36 87 M48 26 Q48 58 48 90 M60 29 Q68 58 60 87" fill="none" stroke="#0f4218" stroke-width="4.5"/>
+          <g transform="translate(14, 12)">
+            <path d="M40 72 L96 72 A28 28 0 0 1 40 72 Z" fill="#237a32" stroke="#0d3b15" stroke-width="2"/>
+            <path d="M45 72 L91 72 A23 23 0 0 1 45 72 Z" fill="#e83b4a"/>
+            <circle cx="58" cy="79" r="2.2" fill="#1a1a1a"/><circle cx="68" cy="83" r="2.2" fill="#1a1a1a"/><circle cx="78" cy="79" r="2.2" fill="#1a1a1a"/>
+          </g>
+        </svg>`;
+
+      case 'iron':
+        return `<svg viewBox="0 0 120 120">
+          <defs>
+            <linearGradient id="irB${u}" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#f2f7fa"/><stop offset="100%" stop-color="#b8c9d4"/>
+            </linearGradient>
+            <linearGradient id="irW${u}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#66d4ff"/><stop offset="100%" stop-color="#2185c4"/>
+            </linearGradient>
+          </defs>
+          <path d="M96 74 Q112 72 108 58 Q104 46 114 42" fill="none" stroke="#2c353d" stroke-width="3.5" stroke-linecap="round"/>
+          <path d="M16 84 L96 84 L96 92 L14 92 Z" fill="#cfd8dc" stroke="#4e5b66" stroke-width="2"/>
+          <path d="M18 84 C26 52 54 44 86 44 L96 84 Z" fill="url(#irB${u})" stroke="#4e5b66" stroke-width="2.2"/>
+          <path d="M30 82 C36 62 56 56 76 56 L82 82 Z" fill="url(#irW${u})" opacity="0.85"/>
+          <path d="M44 48 L48 34 L86 34 L90 48" fill="none" stroke="#2b7cb3" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="66" cy="50" r="5" fill="#e04338"/>
+        </svg>`;
+
+      case 'bowling_ball':
+        return `<svg viewBox="0 0 120 120">
+          <defs>
+            <radialGradient id="bbG${u}" cx="32%" cy="28%" r="68%">
+              <stop offset="0%" stop-color="#8b7dff"/><stop offset="45%" stop-color="#3c2a8c"/><stop offset="85%" stop-color="#181042"/><stop offset="100%" stop-color="#0b0721"/>
+            </radialGradient>
+          </defs>
+          <circle cx="60" cy="60" r="40" fill="url(#bbG${u})" stroke="#0b0721" stroke-width="2.5"/>
+          <ellipse cx="44" cy="38" rx="12" ry="7" fill="rgba(255,255,255,0.42)" transform="rotate(-32 44 38)"/>
+          <circle cx="56" cy="48" r="4.8" fill="#09061a" stroke="#5c4bb8" stroke-width="1"/>
+          <circle cx="71" cy="46" r="4.8" fill="#09061a" stroke="#5c4bb8" stroke-width="1"/>
+          <circle cx="65" cy="62" r="5.2" fill="#09061a" stroke="#5c4bb8" stroke-width="1"/>
+        </svg>`;
+
+      case 'trumpet':
+        return `<svg viewBox="0 0 120 120">
+          <defs>
+            <linearGradient id="trG${u}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#fff0a6"/><stop offset="45%" stop-color="#e3a82b"/><stop offset="100%" stop-color="#8a5a0c"/>
+            </linearGradient>
+          </defs>
+          <g transform="rotate(-18 60 60)">
+            <rect x="12" y="54" width="10" height="8" rx="2" fill="#ffe68c"/>
+            <rect x="20" y="55" width="58" height="6" fill="url(#trG${u})" stroke="#6e4508" stroke-width="1.5"/>
+            <rect x="34" y="61" width="38" height="14" rx="7" fill="none" stroke="url(#trG${u})" stroke-width="5"/>
+            <rect x="44" y="42" width="5" height="24" rx="2" fill="url(#trG${u})" stroke="#6e4508" stroke-width="1.2"/>
+            <rect x="52" y="42" width="5" height="24" rx="2" fill="url(#trG${u})" stroke="#6e4508" stroke-width="1.2"/>
+            <rect x="60" y="42" width="5" height="24" rx="2" fill="url(#trG${u})" stroke="#6e4508" stroke-width="1.2"/>
+            <path d="M76 55 L106 36 L106 80 L76 61 Z" fill="url(#trG${u})" stroke="#6e4508" stroke-width="2"/>
+            <ellipse cx="106" cy="58" rx="5" ry="22" fill="#a86e14" stroke="#ffe68c" stroke-width="2"/>
+          </g>
+        </svg>`;
+
+      case 'gnome':
+        return `<svg viewBox="0 0 120 120" class="anim-sway">
+          <defs>
+            <linearGradient id="gnH${u}" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#ff5247"/><stop offset="100%" stop-color="#a61717"/>
+            </linearGradient>
+          </defs>
+          <ellipse cx="60" cy="102" rx="24" ry="8" fill="#2c3e50"/>
+          <path d="M36 98 L42 64 L78 64 L84 98 Z" fill="#2b6cb0" stroke="#153a61" stroke-width="2"/>
+          <path d="M36 56 L60 12 L84 56 Z" fill="url(#gnH${u})" stroke="#6e0e0e" stroke-width="2.2"/>
+          <circle cx="60" cy="60" r="14" fill="#f7cfb0"/>
+          <circle cx="52" cy="62" r="3.5" fill="rgba(235,90,90,0.55)"/>
+          <circle cx="68" cy="62" r="3.5" fill="rgba(235,90,90,0.55)"/>
+          <path d="M40 62 Q60 96 80 62 Z" fill="#f7f4eb" stroke="#c9c2b2" stroke-width="2"/>
+          <circle cx="60" cy="60" r="5" fill="#e89a78"/>
+          <circle cx="88" cy="76" r="8" fill="#ffe169" stroke="#8a5e14" stroke-width="2"/>
+        </svg>`;
+    }
+    return '';
+  }
+
+  /* =========================================================================
+     3. BILINGUAL DATA: DESTINATIONS, CHALLENGES, 6 PASSENGERS
+     ========================================================================= */
+  const DESTINATIONS = [
+    {
+      uk: 'Пляж', ru: 'Пляж', gate: 'B-12',
+      normals: ['sunglasses', 'flipflops', 'snorkel', 'camera', 'umbrella'],
+      icon: `<svg viewBox="0 0 48 48"><circle cx="32" cy="14" r="8" fill="#ffbe2e"/><path d="M4 34 Q16 28 28 34 T44 34 L44 44 L4 44 Z" fill="#2da8d8"/><path d="M4 38 Q18 32 44 40 L44 44 L4 44 Z" fill="#e6c27a"/></svg>`
+    },
+    {
+      uk: 'Гори', ru: 'Горы', gate: 'D-02',
+      normals: ['beanie', 'thermos', 'sneaker', 'flashlight', 'camera'],
+      icon: `<svg viewBox="0 0 48 48"><polygon points="6,40 20,12 34,40" fill="#4f6d85"/><polygon points="22,40 33,18 44,40" fill="#354e63"/><polygon points="20,12 15,22 25,22" fill="#f5f9fc"/></svg>`
+    },
+    {
+      uk: 'Сафарі', ru: 'Сафари', gate: 'C-09',
+      normals: ['camera', 'sunglasses', 'thermos', 'sneaker', 'passport'],
+      icon: `<svg viewBox="0 0 48 48"><circle cx="24" cy="26" r="14" fill="#f59e2d"/><rect x="4" y="34" width="40" height="8" fill="#7a441a"/><path d="M16 34 L16 22 M10 22 Q16 16 22 22" stroke="#2d190a" stroke-width="3" fill="none"/></svg>`
+    },
+    {
+      uk: 'Мегаполіс', ru: 'Мегаполис', gate: 'A-04',
+      normals: ['passport', 'camera', 'umbrella', 'sneaker', 'sunglasses'],
+      icon: `<svg viewBox="0 0 48 48"><rect x="8" y="18" width="10" height="24" fill="#364f6b"/><rect x="20" y="10" width="12" height="32" fill="#24384f"/><rect x="34" y="22" width="8" height="20" fill="#49688a"/><rect x="23" y="15" width="3" height="3" fill="#ffe17d"/><rect x="27" y="22" width="3" height="3" fill="#ffe17d"/></svg>`
+    },
+    {
+      uk: 'Кемпінг', ru: 'Кемпинг', gate: 'C-15',
+      normals: ['flashlight', 'thermos', 'sneaker', 'beanie', 'camera'],
+      icon: `<svg viewBox="0 0 48 48"><polygon points="6,40 24,12 42,40" fill="#d96b27"/><polygon points="18,40 24,26 30,40" fill="#4a1f08"/></svg>`
+    }
+  ];
+
+  const CHALLENGES = [
+    { uk: 'Доведи за 3 речення, що це найголовніша річ у відпустці!', ru: 'Докажи за 3 предложения, что это главная вещь в отпуске!' },
+    { uk: 'Вигадай, що це секретний подарунок для президента країни, куди ти летиш!', ru: 'Придумай, что это секретный подарок для президента страны, куда ты летишь!' },
+    { uk: 'Поясни пошепки, ніби це велика таємниця!', ru: 'Объясни шёпотом, будто это большая тайна!' },
+    { uk: 'Переконай митника, що ця річ врятує тебе від негоди!', ru: 'Убеди таможенника, что эта вещь спасёт тебя от непогоды!' },
+    { uk: 'Розкажи, як ти випадково переплутав це із зубною щіткою!', ru: 'Расскажи, как ты случайно перепутал это с зубной щёткой!' },
+    { uk: 'Звали все на свого хитрого кота — це він поклав у валізу!', ru: 'Свали всё на своего хитрого кота — это он положил в чемодан!' },
+    { uk: 'Доведи, що це останній писк моди цього сезону!', ru: 'Докажи, что это последний писк моды этого сезона!' },
+    { uk: 'Розкажи про цю річ так, ніби ти спортивний коментатор!', ru: 'Расскажи об этой вещи так, будто ты спортивный комментатор!' },
+    { uk: 'Переконай, що це важливий експонат для наукового експерименту!', ru: 'Убеди, что это важный экспонат для научного эксперимента!' },
+    { uk: 'Скажи, що це твій щасливий талісман — без нього літак не полетить!', ru: 'Скажи, что это твой счастливый талисман — без него самолёт не полетит!' },
+    { uk: 'Поясни голосом дуже поважної і суворої особи!', ru: 'Объясни голосом очень важной и строгой персоны!' },
+    { uk: 'Зроби вигляд, що це абсолютно звичайна річ, яку возять усі!', ru: 'Сделай вид, что это совершенно обычная вещь, которую возят все!' },
+    { uk: 'Пообіцяй, що не будеш цим шуміти в літаку, і поясни навіщо воно тобі!', ru: 'Пообещай, что не будешь этим шуметь в самолёте, и объясни зачем оно тебе!' },
+    { uk: 'Розкажи драматично, як у кіно, як ця річ потрапила до тебе!', ru: 'Расскажи драматично, как в кино, как эта вещь попала к тебе!' },
+    { uk: 'Переконай митника, що це подарунок улюбленій бабусі!', ru: 'Убеди таможенника, что это подарок любимой бабушке!' }
+  ];
+
+  const ABSURD_IDS = [
+    'plunger', 'frying_pan', 'octopus_jar', 'cactus_pot', 'alarm_clock', 'brick',
+    'cheese', 'watermelon', 'iron', 'bowling_ball', 'trumpet', 'gnome'
+  ];
+
+  /* 6 Charismatic SVG Passengers with eye-tracking pupils */
+  const PASSENGERS = [
+    { skin: '#f5ccb0', hair: '#59361e', coat: '#d97b38', hat: 'bucket' },
+    { skin: '#f2c8ad', hair: '#2b1e17', coat: '#1e5c63', hat: 'glasses' },
+    { skin: '#f5d2bc', hair: '#d9d9d9', coat: '#78345c', hat: 'scarf' },
+    { skin: '#e3ad86', hair: '#4a2e19', coat: '#2f6e53', hat: 'beard' },
+    { skin: '#f2c6a7', hair: '#8c4b1f', coat: '#2b6cb0', hat: 'headband' },
+    { skin: '#f5d0b8', hair: '#1f1a18', coat: '#2d3748', hat: 'beret' }
+  ];
+
+  function buildPassengerSVG(idx) {
+    const p = PASSENGERS[idx % PASSENGERS.length];
+    let acc = '';
+    if (p.hat === 'bucket') {
+      acc = `<path d="M52 72 Q100 50 148 72 L156 84 Q100 72 44 84 Z" fill="#d4b478" stroke="#6e5324" stroke-width="3"/>
+             <path d="M62 70 C62 42 138 42 138 70 Z" fill="#e6c88c" stroke="#6e5324" stroke-width="3"/>`;
+    } else if (p.hat === 'glasses') {
+      acc = `<rect x="64" y="98" width="28" height="20" rx="6" fill="rgba(255,255,255,0.22)" stroke="#24292e" stroke-width="3.5"/>
+             <rect x="108" y="98" width="28" height="20" rx="6" fill="rgba(255,255,255,0.22)" stroke="#24292e" stroke-width="3.5"/>
+             <line x1="92" y1="106" x2="108" y2="106" stroke="#24292e" stroke-width="3.5"/>`;
+    } else if (p.hat === 'scarf') {
+      acc = `<path d="M52 178 Q100 198 148 178 L142 204 Q100 220 58 204 Z" fill="#d9455f" stroke="#751728" stroke-width="2.5"/>`;
+    } else if (p.hat === 'beard') {
+      acc = `<path d="M62 126 Q100 172 138 126 Q136 154 100 162 Q64 154 62 126 Z" fill="${p.hair}"/>`;
+    } else if (p.hat === 'headband') {
+      acc = `<rect x="58" y="72" width="84" height="14" rx="4" fill="#e03b2f"/>`;
+    } else if (p.hat === 'beret') {
+      acc = `<ellipse cx="104" cy="62" rx="46" ry="18" fill="#8f1d2c" stroke="#4a0a13" stroke-width="2.5" transform="rotate(8 104 62)"/>`;
+    }
+
+    return `<svg viewBox="0 0 200 260">
+      <path d="M26 260 C28 194 56 178 100 178 C144 178 172 194 174 260 Z" fill="${p.coat}" stroke="#1a1412" stroke-width="3.5"/>
+      <rect x="84" y="152" width="32" height="34" fill="${p.skin}"/>
+      <ellipse cx="100" cy="112" rx="44" ry="52" fill="${p.skin}" stroke="#241914" stroke-width="3"/>
+      <path d="M56 102 C54 58 146 58 144 102 C132 82 68 82 56 102 Z" fill="${p.hair}"/>
+      <g class="blush-cheeks">
+        <ellipse cx="72" cy="126" rx="11" ry="6" fill="#eb5757"/>
+        <ellipse cx="128" cy="126" rx="11" ry="6" fill="#eb5757"/>
+      </g>
+      <circle cx="80" cy="108" r="9" fill="#ffffff" stroke="#241914" stroke-width="2"/>
+      <circle cx="120" cy="108" r="9" fill="#ffffff" stroke="#241914" stroke-width="2"/>
+      <circle class="pupil" data-cx="80" data-cy="108" cx="80" cy="108" r="4.5" fill="#1c1512"/>
+      <circle class="pupil" data-cx="120" data-cy="108" cx="120" cy="108" r="4.5" fill="#1c1512"/>
+      <circle cx="82" cy="105" r="1.8" fill="#ffffff"/>
+      <circle cx="122" cy="105" r="1.8" fill="#ffffff"/>
+      <path id="pMouth" d="M86 138 Q100 148 114 138" fill="none" stroke="#4a221b" stroke-width="3.2" stroke-linecap="round"/>
+      ${acc}
+      <path class="sweat-drop" d="M138 78 C138 78 145 88 145 92 A7 7 0 1 1 131 92 C131 88 138 78 138 78 Z" fill="#63d2ff" stroke="#1e78a8" stroke-width="1.5"/>
+    </svg>`;
+  }
+
+  /* =========================================================================
+     4. LIVING AIRPORT BACKGROUND CANVAS (CLOUDS, PLANE, CONVEYOR BELT)
+     ========================================================================= */
+  const bgCanvas = document.getElementById('bgCanvas');
+  const bgCtx = bgCanvas.getContext('2d');
+  let bgW = 1280, bgH = 720, beltScroll = 0, beltSpeed = 0;
+
+  const clouds = [
+    { x: 0.1, y: 0.14, s: 1.0, v: 0.008 },
+    { x: 0.45, y: 0.1, s: 0.85, v: 0.006 },
+    { x: 0.82, y: 0.17, s: 1.15, v: 0.01 }
+  ];
+  const plane = { x: -0.15, speed: 0.032 };
+
+  function resizeBg() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    bgW = window.innerWidth; bgH = window.innerHeight;
+    bgCanvas.width = bgW * dpr; bgCanvas.height = bgH * dpr;
+    bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  let lastT = performance.now();
+  function drawBg(now) {
+    const dt = Math.min(0.05, (now - lastT) / 1000);
+    lastT = now;
+    const t = now * 0.001;
+    const winBottom = bgH * 0.56;
+
+    // Sky
+    const sky = bgCtx.createLinearGradient(0, 0, 0, winBottom);
+    sky.addColorStop(0, '#4a85bd'); sky.addColorStop(0.6, '#96c2de'); sky.addColorStop(1, '#f2d39e');
+    bgCtx.fillStyle = sky; bgCtx.fillRect(0, 0, bgW, winBottom);
+
+    // Clouds
+    bgCtx.fillStyle = 'rgba(255,250,240,0.72)';
+    clouds.forEach(c => {
+      c.x = (c.x + c.v * dt) % 1.25;
+      const cx = (c.x - 0.12) * bgW, cy = c.y * bgH;
+      bgCtx.beginPath();
+      bgCtx.arc(cx, cy, 32 * c.s, 0, Math.PI * 2);
+      bgCtx.arc(cx + 28 * c.s, cy - 6 * c.s, 26 * c.s, 0, Math.PI * 2);
+      bgCtx.arc(cx - 26 * c.s, cy + 4 * c.s, 22 * c.s, 0, Math.PI * 2);
+      bgCtx.fill();
+    });
+
+    // Runway & Twinkling Lights
+    bgCtx.fillStyle = '#5e6f7a';
+    bgCtx.fillRect(0, winBottom - 26, bgW, 26);
+    for (let lx = 30; lx < bgW; lx += 85) {
+      const glow = 0.4 + 0.6 * Math.abs(Math.sin(t * 2.5 + lx));
+      bgCtx.fillStyle = `rgba(255, 220, 110, ${glow.toFixed(2)})`;
+      bgCtx.beginPath(); bgCtx.arc(lx, winBottom - 10, 3, 0, Math.PI * 2); bgCtx.fill();
+    }
+
+    // Airplane
+    plane.x += plane.speed * dt;
+    if (plane.x > 1.2) plane.x = -0.18;
+    const px = plane.x * bgW, climb = Math.max(0, plane.x - 0.45) * 140, py = winBottom - 34 - climb;
+    bgCtx.save();
+    bgCtx.translate(px, py);
+    if (climb > 0) bgCtx.rotate(-0.15);
+    bgCtx.fillStyle = '#eef3f7';
+    bgCtx.beginPath(); bgCtx.ellipse(0, 0, 36, 7.5, 0, 0, Math.PI * 2); bgCtx.fill();
+    bgCtx.fillStyle = '#16636b';
+    bgCtx.beginPath(); bgCtx.moveTo(-32, -2); bgCtx.lineTo(-42, -16); bgCtx.lineTo(-20, -4); bgCtx.closePath(); bgCtx.fill();
+    bgCtx.restore();
+
+    // Window Mullions
+    bgCtx.strokeStyle = '#362013'; bgCtx.lineWidth = 10;
+    for (let x = bgW * 0.24; x < bgW; x += bgW * 0.26) {
+      bgCtx.beginPath(); bgCtx.moveTo(x, 0); bgCtx.lineTo(x, winBottom); bgCtx.stroke();
+    }
+
+    // Mahogany Counter & Conveyor Belt
+    const cGrad = bgCtx.createLinearGradient(0, winBottom, 0, bgH);
+    cGrad.addColorStop(0, '#59331c'); cGrad.addColorStop(0.22, '#3d2110'); cGrad.addColorStop(1, '#1c0e06');
+    bgCtx.fillStyle = cGrad; bgCtx.fillRect(0, winBottom, bgW, bgH - winBottom);
+    bgCtx.fillStyle = '#cfa052'; bgCtx.fillRect(0, winBottom, bgW, 5);
+
+    // Rubber Conveyor Belt under suitcase
+    const beltY = bgH * 0.57, beltH = bgH * 0.14;
+    bgCtx.fillStyle = '#21272c';
+    bgCtx.fillRect(bgW * 0.21, beltY, bgW * 0.56, beltH);
+    bgCtx.strokeStyle = '#606f7a'; bgCtx.lineWidth = 3;
+    bgCtx.strokeRect(bgW * 0.21, beltY, bgW * 0.56, beltH);
+
+    beltScroll += beltSpeed * dt;
+    beltSpeed *= Math.pow(0.08, dt);
+    bgCtx.strokeStyle = 'rgba(255,255,255,0.08)'; bgCtx.lineWidth = 3;
+    const step = 34, off = ((beltScroll * 180) % step + step) % step;
+    for (let rx = bgW * 0.21 + off; rx < bgW * 0.77; rx += step) {
+      bgCtx.beginPath(); bgCtx.moveTo(rx, beltY + 6); bgCtx.lineTo(rx, beltY + beltH - 6); bgCtx.stroke();
+    }
+
+    requestAnimationFrame(drawBg);
+  }
+
+  /* =========================================================================
+     5. GAME CONTROLLER & INTERACTIONS
+     ========================================================================= */
+  const state = {
+    lang: 'uk',
+    destIdx: 0,
+    passengerIdx: 0,
+    challengeIdx: 0,
+    suitcaseTheme: 0,
+    locked: false
+  };
+
+  const passengerWrap = document.getElementById('passengerWrap');
+  const boardingPass = document.getElementById('boardingPass');
+  const destIcon = document.getElementById('destIcon');
+  const destText = document.getElementById('destText');
+  const gateText = document.getElementById('gateText');
+  const suitcaseZone = document.getElementById('suitcaseZone');
+  const suitcaseShell = document.getElementById('suitcaseShell');
+  const xrayLayer = document.getElementById('xrayLayer');
+  const scannerRing = document.getElementById('scannerRing');
+  const trayVelvet = document.getElementById('trayVelvet');
+  const clipboardWrap = document.getElementById('clipboardWrap');
+  const clipboardPaper = document.getElementById('clipboardPaper');
+  const challengeText = document.getElementById('challengeText');
+  const approveBtn = document.getElementById('approveBtn');
+  const confiscateBtn = document.getElementById('confiscateBtn');
+  const nextBtn = document.getElementById('nextBtn');
+  const nextBtnText = document.getElementById('nextBtnText');
+  const langToggle = document.getElementById('langToggle');
+  const verdictMark = document.getElementById('verdictMark');
+  const mechClaw = document.getElementById('mechClaw');
+
+  function randIdx(max, exclude = -1) {
+    let i = Math.floor(Math.random() * max);
+    if (i === exclude) i = (i + 1) % max;
+    return i;
+  }
+
+  function renderText() {
+    const l = state.lang;
+    langToggle.textContent = l === 'uk' ? 'укр' : 'рус';
+    nextBtnText.textContent = l === 'uk' ? 'Далі' : 'Далее';
+    const d = DESTINATIONS[state.destIdx];
+    destText.textContent = d[l];
+    gateText.textContent = d.gate;
+    destIcon.innerHTML = d.icon;
+    challengeText.textContent = CHALLENGES[state.challengeIdx][l];
+  }
+
+  function setPassengerMood(mood) {
+    passengerWrap.className = `passenger-wrap ${mood}`;
+    const mouth = passengerWrap.querySelector('#pMouth');
+    if (!mouth) return;
+    if (mood === 'caught') {
+      mouth.setAttribute('d', 'M92 140 A8 9 0 1 0 108 140 A8 9 0 1 0 92 140');
+      mouth.setAttribute('fill', '#4a151b');
+    } else if (mood === 'approved') {
+      mouth.setAttribute('d', 'M82 134 Q100 156 118 134 Z');
+      mouth.setAttribute('fill', '#8c232c');
+    } else if (mood === 'confiscated') {
+      mouth.setAttribute('d', 'M86 146 Q100 134 114 146');
+      mouth.setAttribute('fill', 'none');
+    } else {
+      mouth.setAttribute('d', 'M86 138 Q100 148 114 138');
+      mouth.setAttribute('fill', 'none');
+    }
+  }
+
+  function startNewRound() {
+    state.locked = false;
+    state.destIdx = randIdx(DESTINATIONS.length, state.destIdx);
+    state.passengerIdx = randIdx(PASSENGERS.length, state.passengerIdx);
+    state.challengeIdx = randIdx(CHALLENGES.length, state.challengeIdx);
+    state.suitcaseTheme = randIdx(3, state.suitcaseTheme);
+
+    // Reset overlays
+    verdictMark.classList.remove('show');
+    mechClaw.classList.remove('grab-down', 'pull-up');
+    trayVelvet.innerHTML = '';
+
+    // Passenger entrance
+    passengerWrap.innerHTML = buildPassengerSVG(state.passengerIdx);
+    passengerWrap.className = 'passenger-wrap entering';
+    setTimeout(() => setPassengerMood('idle'), 40);
+
+    // Boarding pass pop
+    boardingPass.classList.remove('pop');
+    void boardingPass.offsetWidth;
+    boardingPass.classList.add('pop');
+
+    // Suitcase theme & entrance
+    const themes = ['theme-leather', 'theme-teal', 'theme-burgundy'];
+    suitcaseShell.className = `suitcase-shell ${themes[state.suitcaseTheme]}`;
+    suitcaseZone.className = 'suitcase-zone entering';
+    setTimeout(() => suitcaseZone.classList.remove('entering'), 40);
+
+    // Populate 5 items: 3 normal + 2 absurd in well-spaced slots
+    const dest = DESTINATIONS[state.destIdx];
+    const normals = [...dest.normals].sort(() => Math.random() - 0.5).slice(0, 3);
+    const absurds = [...ABSURD_IDS].sort(() => Math.random() - 0.5).slice(0, 2);
+    const slots = [
+      { x: 20, y: 31 }, { x: 50, y: 27 }, { x: 80, y: 31 },
+      { x: 32, y: 71 }, { x: 68, y: 71 }
+    ].sort(() => Math.random() - 0.5);
+
+    xrayLayer.innerHTML = '';
+    const allItems = [
+      ...normals.map(id => ({ id, absurd: false })),
+      ...absurds.map(id => ({ id, absurd: true }))
+    ];
+
+    allItems.forEach((it, idx) => {
+      const el = document.createElement('div');
+      el.className = 'bag-item';
+      el.style.left = `${slots[idx].x}%`;
+      el.style.top = `${slots[idx].y}%`;
+      el.innerHTML = getItemSVG(it.id);
+
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.locked || el.classList.contains('found')) return;
+        if (it.absurd) {
+          el.classList.add('found');
+          sfx.playAbsurdOops();
+          setPassengerMood('caught');
+
+          const trayEl = document.createElement('div');
+          trayEl.className = 'tray-item';
+          trayEl.innerHTML = getItemSVG(it.id);
+          trayVelvet.appendChild(trayEl);
+        } else {
+          sfx.playNormalOk();
+          el.classList.remove('ok-pulse');
+          void el.offsetWidth;
+          el.classList.add('ok-pulse');
+        }
+      });
+
+      xrayLayer.appendChild(el);
+    });
+
+    beltSpeed = 2.4;
+    sfx.playConveyor();
+    renderText();
+  }
+
+  /* Dual-Mode X-Ray Scanner Pointer Tracking */
+  function moveScanner(clientX, clientY) {
+    const rect = suitcaseZone.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    const inside = x >= -20 && x <= rect.width + 20 && y >= -20 && y <= rect.height + 20;
+
+    if (inside) {
+      xrayLayer.style.clipPath = `circle(120px at ${x}px ${y}px)`;
+      scannerRing.style.left = `${x}px`;
+      scannerRing.style.top = `${y}px`;
+      scannerRing.classList.add('active');
+    } else {
+      xrayLayer.style.clipPath = `circle(0px at 50% 50%)`;
+      scannerRing.classList.remove('active');
+    }
+  }
+
+  window.addEventListener('mousemove', (e) => {
+    moveScanner(e.clientX, e.clientY);
+    // Passenger eyes follow cursor
+    const pupils = passengerWrap.querySelectorAll('.pupil');
+    if (pupils.length) {
+      const pRect = passengerWrap.getBoundingClientRect();
+      const dx = Math.max(-1, Math.min(1, (e.clientX - (pRect.left + pRect.width / 2)) / 320));
+      const dy = Math.max(-1, Math.min(1, (e.clientY - (pRect.top + pRect.height * 0.4)) / 260));
+      pupils.forEach(p => {
+        p.setAttribute('cx', (+p.dataset.cx + dx * 3.2).toFixed(1));
+        p.setAttribute('cy', (+p.dataset.cy + dy * 2.6).toFixed(1));
+      });
+    }
+  });
+
+  suitcaseZone.addEventListener('touchmove', (e) => {
+    if (e.touches[0]) moveScanner(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: true });
+
+  /* Verdict Stamps */
+  approveBtn.addEventListener('click', () => {
+    if (state.locked) return;
+    state.locked = true;
+    sfx.playApprove();
+    setPassengerMood('approved');
+    beltSpeed = 3.2;
+    suitcaseZone.classList.add('leaving');
+
+    verdictMark.innerHTML = `<svg width="160" height="160" viewBox="0 0 160 160">
+      <circle cx="80" cy="80" r="68" fill="none" stroke="#22c55e" stroke-width="11"/>
+      <polyline points="46,82 70,106 116,54" fill="none" stroke="#22c55e" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`;
+    verdictMark.classList.add('show');
+
+    setTimeout(startNewRound, 1800);
+  });
+
+  confiscateBtn.addEventListener('click', () => {
+    if (state.locked) return;
+    state.locked = true;
+    sfx.playConfiscate();
+    setPassengerMood('confiscated');
+
+    verdictMark.innerHTML = `<svg width="160" height="160" viewBox="0 0 160 160">
+      <circle cx="80" cy="80" r="68" fill="none" stroke="#e11d48" stroke-width="11"/>
+      <line x1="50" y1="50" x2="110" y2="110" stroke="#e11d48" stroke-width="14" stroke-linecap="round"/>
+      <line x1="110" y1="50" x2="50" y2="110" stroke="#e11d48" stroke-width="14" stroke-linecap="round"/>
+    </svg>`;
+    verdictMark.classList.add('show');
+
+    if (trayVelvet.children.length > 0) {
+      mechClaw.classList.add('grab-down');
+      setTimeout(() => {
+        trayVelvet.innerHTML = '';
+        mechClaw.classList.remove('grab-down');
+        mechClaw.classList.add('pull-up');
+      }, 650);
+    }
+
+    setTimeout(startNewRound, 2100);
+  });
+
+  clipboardWrap.addEventListener('click', () => {
+    sfx.playPaperFlip();
+    state.challengeIdx = randIdx(CHALLENGES.length, state.challengeIdx);
+    clipboardPaper.classList.remove('flip');
+    void clipboardPaper.offsetWidth;
+    clipboardPaper.classList.add('flip');
+    renderText();
+  });
+
+  langToggle.addEventListener('click', () => {
+    sfx.playPaperFlip();
+    state.lang = state.lang === 'uk' ? 'ru' : 'uk';
+    renderText();
+  });
+
+  nextBtn.addEventListener('click', startNewRound);
+
+  window.addEventListener('resize', resizeBg);
+  window.onload = () => {
+    resizeBg();
+    startNewRound();
+    requestAnimationFrame(drawBg);
+  };
+})();
+</script>
+</body>
+</html>
