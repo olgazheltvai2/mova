@@ -1,0 +1,2105 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Baggage Sorter</title>
+<style>
+  *, *::before, *::after {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: #1b2838;
+    font-family: 'Segoe UI', 'Trebuchet MS', system-ui, -apple-system, sans-serif;
+  }
+
+  #stage {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  /* Full-bleed living background SVG */
+  #bg-scene {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  /* Ambient animated clouds & plane */
+  @keyframes cloudDriftSlow {
+    0% { transform: translateX(-220px); }
+    100% { transform: translateX(1720px); }
+  }
+  @keyframes cloudDriftMed {
+    0% { transform: translateX(-300px); }
+    100% { transform: translateX(1760px); }
+  }
+  @keyframes planeGlide {
+    0% { transform: translate(-220px, 42px) scale(0.75) rotate(-5deg); opacity: 0; }
+    8% { opacity: 1; }
+    88% { opacity: 1; }
+    100% { transform: translate(1750px, -110px) scale(1.05) rotate(-7deg); opacity: 0; }
+  }
+  @keyframes radarSpin {
+    0% { transform: scaleX(1); }
+    50% { transform: scaleX(0.15); }
+    100% { transform: scaleX(1); }
+  }
+  @keyframes lampSway {
+    0%, 100% { transform: rotate(-1.4deg); }
+    50% { transform: rotate(1.4deg); }
+  }
+  @keyframes blinkLight {
+    0%, 45%, 100% { opacity: 0.25; }
+    50%, 95% { opacity: 1; }
+  }
+
+  .cloud-1 { animation: cloudDriftSlow 68s linear infinite; }
+  .cloud-2 { animation: cloudDriftMed 48s linear infinite; animation-delay: -18s; }
+  .cloud-3 { animation: cloudDriftSlow 82s linear infinite; animation-delay: -44s; }
+  .plane-group { animation: planeGlide 26s linear infinite; }
+  .radar-dish { transform-box: fill-box; transform-origin: center; animation: radarSpin 2.6s ease-in-out infinite; }
+  .lamp-1 { transform-origin: 240px 0px; animation: lampSway 6.5s ease-in-out infinite; }
+  .lamp-2 { transform-origin: 1360px 0px; animation: lampSway 7.2s ease-in-out infinite reverse; }
+  .nav-blink { animation: blinkLight 1.1s infinite; }
+
+  /* Top minimal controls */
+  #controls {
+    position: absolute;
+    top: 1.8vh;
+    right: 1.8vw;
+    z-index: 40;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
+
+  .ctrl-btn {
+    position: relative;
+    border: none;
+    cursor: pointer;
+    outline: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    color: #fff8e7;
+    background: linear-gradient(180deg, #43576b 0%, #273545 55%, #1d2734 100%);
+    border-radius: 16px;
+    box-shadow:
+      0 5px 0 #111822,
+      0 8px 18px rgba(0, 0, 0, 0.42),
+      inset 0 2px 1px rgba(255, 255, 255, 0.28),
+      inset 0 -2px 3px rgba(0, 0, 0, 0.4);
+    border: 2px solid #7d96b0;
+    transition: transform 0.12s ease, box-shadow 0.12s ease, filter 0.15s ease;
+  }
+
+  .ctrl-btn:hover {
+    filter: brightness(1.12);
+    transform: translateY(-2px);
+    box-shadow:
+      0 7px 0 #111822,
+      0 12px 22px rgba(0, 0, 0, 0.48),
+      inset 0 2px 1px rgba(255, 255, 255, 0.35);
+  }
+
+  .ctrl-btn:active {
+    transform: translateY(3px);
+    box-shadow:
+      0 2px 0 #111822,
+      0 4px 10px rgba(0, 0, 0, 0.35),
+      inset 0 2px 3px rgba(0, 0, 0, 0.4);
+  }
+
+  #lang-btn {
+    height: 50px;
+    min-width: 74px;
+    padding: 0 18px;
+    font-size: 20px;
+    text-transform: lowercase;
+    background: linear-gradient(180deg, #d9822b 0%, #b55b14 60%, #8e420b 100%);
+    border-color: #f6c27b;
+    box-shadow:
+      0 5px 0 #5b2905,
+      0 8px 18px rgba(0, 0, 0, 0.42),
+      inset 0 2px 1px rgba(255, 240, 210, 0.45);
+  }
+
+  #next-btn {
+    height: 50px;
+    width: 62px;
+    background: linear-gradient(180deg, #2ca58d 0%, #1d7a68 60%, #145a4c 100%);
+    border-color: #7ee3cf;
+    box-shadow:
+      0 5px 0 #0c3b32,
+      0 8px 18px rgba(0, 0, 0, 0.42),
+      inset 0 2px 1px rgba(220, 255, 245, 0.45);
+  }
+
+  #sound-btn {
+    height: 50px;
+    width: 50px;
+  }
+  #sound-btn.muted {
+    opacity: 0.65;
+    filter: grayscale(0.5);
+  }
+
+  /* Three Sorting Stations */
+  #stations-row {
+    position: relative;
+    z-index: 10;
+    width: 100%;
+    max-width: 1520px;
+    margin: 0 auto;
+    padding: 0 2.5vw;
+    height: 62vh;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 2.4vw;
+    align-items: end;
+  }
+
+  .station {
+    position: relative;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    cursor: pointer;
+    transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .station-svg {
+    width: 100%;
+    height: 100%;
+    max-height: 60vh;
+    overflow: visible;
+    filter: drop-shadow(0 14px 20px rgba(10, 18, 28, 0.42));
+  }
+
+  .station.drag-over {
+    transform: scale(1.055) translateY(-6px);
+  }
+
+  .station.drag-over .funnel-glow {
+    opacity: 1 !important;
+  }
+
+  /* Grounded Minion breathing (applied to inner .char-body so parent translate stays intact!) */
+  @keyframes breatheGrounded {
+    0%, 100% { transform: scale(1, 1); }
+    50% { transform: scale(1.022, 0.978); }
+  }
+  @keyframes blinkEyes {
+    0%, 92%, 100% { transform: scaleY(1); }
+    96% { transform: scaleY(0.08); }
+  }
+  @keyframes gaugeJitter {
+    0%, 100% { transform: rotate(-28deg); }
+    35% { transform: rotate(-18deg); }
+    70% { transform: rotate(-33deg); }
+  }
+  @keyframes celebrateJump {
+    0% { transform: translateY(0) scale(1, 1); }
+    14% { transform: translateY(0) scale(1.1, 0.88); }
+    36% { transform: translateY(-34px) scale(0.94, 1.08); }
+    58% { transform: translateY(0) scale(1.08, 0.91); }
+    76% { transform: translateY(-18px) scale(0.97, 1.04); }
+    100% { transform: translateY(0) scale(1, 1); }
+  }
+  @keyframes celebrateSpinWave {
+    0% { transform: rotate(0deg) translateY(0); }
+    22% { transform: rotate(-11deg) translateY(-22px); }
+    52% { transform: rotate(11deg) translateY(-26px); }
+    78% { transform: rotate(-5deg) translateY(-6px); }
+    100% { transform: rotate(0deg) translateY(0); }
+  }
+  @keyframes tubeBulge {
+    0% { transform: scaleX(1); }
+    28% { transform: scaleX(1.24); }
+    55% { transform: scaleX(0.92); }
+    78% { transform: scaleX(1.12); }
+    100% { transform: scaleX(1); }
+  }
+  @keyframes chuteSneeze {
+    0% { transform: translate(0, 0) rotate(0deg); }
+    15% { transform: translate(-10px, -6px) rotate(-3deg) scale(1.05, 0.94); }
+    30% { transform: translate(11px, 4px) rotate(3.5deg) scale(0.95, 1.06); }
+    45% { transform: translate(-8px, -3px) rotate(-2.5deg); }
+    60% { transform: translate(7px, 2px) rotate(2deg); }
+    78% { transform: translate(-4px, 0) rotate(-1deg); }
+    100% { transform: translate(0, 0) rotate(0deg); }
+  }
+  @keyframes hatPop {
+    0% { transform: translateY(0) rotate(0deg); }
+    30% { transform: translateY(-28px) rotate(-16deg); }
+    65% { transform: translateY(-12px) rotate(10deg); }
+    100% { transform: translateY(0) rotate(0deg); }
+  }
+  @keyframes gaugeSpike {
+    0% { transform: rotate(-25deg); }
+    30% { transform: rotate(62deg); }
+    55% { transform: rotate(45deg); }
+    75% { transform: rotate(68deg); }
+    100% { transform: rotate(-25deg); }
+  }
+
+  .char-body {
+    transform-box: fill-box;
+    transform-origin: center bottom;
+    animation: breatheGrounded 2.8s ease-in-out infinite;
+  }
+  .station[data-type="adj"] .char-body { animation-delay: -0.9s; }
+  .station[data-type="verb"] .char-body { animation-delay: -1.8s; }
+
+  .char-eyes {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: blinkEyes 4.6s ease-in-out infinite;
+  }
+  .station[data-type="adj"] .char-eyes { animation-delay: -1.7s; }
+  .station[data-type="verb"] .char-eyes { animation-delay: -3.1s; }
+
+  .gauge-needle {
+    transform-box: fill-box;
+    transform-origin: 50% 85%;
+    animation: gaugeJitter 3.4s ease-in-out infinite;
+  }
+
+  .station.celebrate .char-body {
+    animation: celebrateJump 0.74s cubic-bezier(0.28, 0.84, 0.42, 1) !important;
+  }
+  .station.celebrate-alt .char-body {
+    animation: celebrateSpinWave 0.78s ease-in-out !important;
+  }
+  .station.celebrate .tube-shaft,
+  .station.celebrate-alt .tube-shaft {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: tubeBulge 0.58s ease-out;
+  }
+  .station.celebrate .gauge-needle,
+  .station.celebrate-alt .gauge-needle {
+    animation: gaugeSpike 0.75s ease-out !important;
+  }
+
+  .station.wrong {
+    animation: chuteSneeze 0.56s ease-in-out;
+  }
+  .station.wrong .char-hat {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: hatPop 0.56s ease-out;
+  }
+
+  /* Character expressions toggled by class */
+  .mouth-happy, .mouth-shock { display: none; }
+  .station.celebrate .mouth-idle,
+  .station.celebrate-alt .mouth-idle { display: none; }
+  .station.celebrate .mouth-happy,
+  .station.celebrate-alt .mouth-happy { display: block; }
+  .station.wrong .mouth-idle { display: none; }
+  .station.wrong .mouth-shock { display: block; }
+
+  .arm-up { display: none; }
+  .station.celebrate .arm-idle,
+  .station.celebrate-alt .arm-idle { display: none; }
+  .station.celebrate .arm-up,
+  .station.celebrate-alt .arm-up { display: block; }
+
+  /* Conveyor Belt Zone */
+  #conveyor-zone {
+    position: relative;
+    z-index: 15;
+    width: 100%;
+    height: 36vh;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    pointer-events: none;
+  }
+
+  #conveyor-svg {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    height: 23vh;
+    min-height: 120px;
+    pointer-events: none;
+  }
+
+  @keyframes beltRoll {
+    0% { transform: translateX(0px); }
+    100% { transform: translateX(96px); }
+  }
+  @keyframes rollerSpin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+  }
+
+  .belt-slats.moving {
+    animation: beltRoll 0.55s linear infinite;
+  }
+  .roller-wheel.moving {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: rollerSpin 0.6s linear infinite;
+  }
+
+  /* Draggable Luggage Item */
+  #luggage-dock {
+    position: absolute;
+    bottom: 9.5vh;
+    left: 50%;
+    transform: translateX(-50%);
+    width: clamp(270px, 26vw, 410px);
+    height: clamp(185px, 24vh, 275px);
+    z-index: 30;
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .luggage-item {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+    pointer-events: auto;
+    touch-action: none;
+    will-change: transform;
+    filter: drop-shadow(0 18px 18px rgba(10, 15, 22, 0.5));
+    transition: filter 0.15s ease;
+  }
+
+  .luggage-item:hover {
+    filter: drop-shadow(0 22px 24px rgba(10, 15, 22, 0.58)) brightness(1.04);
+  }
+
+  .luggage-item.dragging {
+    cursor: grabbing;
+    z-index: 100;
+    filter: drop-shadow(0 30px 32px rgba(0, 0, 0, 0.55)) brightness(1.06);
+  }
+
+  .luggage-item svg {
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+
+  #vfx-canvas {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 50;
+    pointer-events: none;
+  }
+
+  .sign-text {
+    font-family: 'Segoe UI', 'Trebuchet MS', system-ui, sans-serif;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+    fill: #fffdf5;
+    text-anchor: middle;
+    dominant-baseline: central;
+    filter: drop-shadow(0 2px 2px rgba(0,0,0,0.55));
+  }
+
+  .word-text {
+    font-family: 'Segoe UI', 'Trebuchet MS', system-ui, sans-serif;
+    font-weight: 900;
+    text-anchor: middle;
+    dominant-baseline: central;
+    letter-spacing: 0.015em;
+  }
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <!-- LIVING AIRPORT TERMINAL BACKGROUND -->
+  <svg id="bg-scene" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+    <defs>
+      <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#3c8ce7"/>
+        <stop offset="52%" stop-color="#7ec4f8"/>
+        <stop offset="86%" stop-color="#f7d9a8"/>
+        <stop offset="100%" stop-color="#f4b679"/>
+      </linearGradient>
+      <linearGradient id="glassTint" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22"/>
+        <stop offset="35%" stop-color="#ffffff" stop-opacity="0.04"/>
+        <stop offset="55%" stop-color="#e3f4ff" stop-opacity="0.14"/>
+        <stop offset="100%" stop-color="#1b3a5c" stop-opacity="0.18"/>
+      </linearGradient>
+      <linearGradient id="wallGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#2c3e50"/>
+        <stop offset="100%" stop-color="#1c2836"/>
+      </linearGradient>
+      <linearGradient id="woodPanel" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stop-color="#7c4f2b"/>
+        <stop offset="50%" stop-color="#946036"/>
+        <stop offset="100%" stop-color="#6b4122"/>
+      </linearGradient>
+      <linearGradient id="floorGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#344659"/>
+        <stop offset="45%" stop-color="#273646"/>
+        <stop offset="100%" stop-color="#18222d"/>
+      </linearGradient>
+      <linearGradient id="lampGlow" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#ffe7a6" stop-opacity="0.32"/>
+        <stop offset="100%" stop-color="#ffe7a6" stop-opacity="0"/>
+      </linearGradient>
+      <linearGradient id="runwayGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#607080"/>
+        <stop offset="100%" stop-color="#3d4955"/>
+      </linearGradient>
+      <linearGradient id="planeBody" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#ffffff"/>
+        <stop offset="60%" stop-color="#dce4ec"/>
+        <stop offset="100%" stop-color="#96a8ba"/>
+      </linearGradient>
+      <pattern id="woodSlats" width="22" height="200" patternUnits="userSpaceOnUse">
+        <rect width="18" height="200" fill="url(#woodPanel)"/>
+        <rect x="18" width="4" height="200" fill="#462912"/>
+      </pattern>
+      <pattern id="floorTiles" width="120" height="60" patternUnits="userSpaceOnUse">
+        <rect width="120" height="60" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="2"/>
+        <line x1="60" y1="0" x2="60" y2="60" stroke="rgba(0,0,0,0.12)" stroke-width="1.5"/>
+      </pattern>
+    </defs>
+
+    <!-- Panoramic Window Sky -->
+    <rect x="0" y="0" width="1600" height="580" fill="url(#skyGrad)"/>
+
+    <!-- Distant Sun Glow -->
+    <circle cx="1290" cy="175" r="140" fill="#fff5d1" opacity="0.28"/>
+    <circle cx="1290" cy="175" r="70" fill="#fffbe6" opacity="0.45"/>
+
+    <!-- Animated Clouds -->
+    <g class="cloud-1" opacity="0.88">
+      <ellipse cx="120" cy="145" rx="95" ry="30" fill="#fff"/>
+      <ellipse cx="85" cy="130" rx="52" ry="32" fill="#fff"/>
+      <ellipse cx="148" cy="126" rx="58" ry="36" fill="#fff9f0"/>
+      <ellipse cx="120" cy="155" rx="88" ry="18" fill="#d9e7f5" opacity="0.55"/>
+    </g>
+    <g class="cloud-2" opacity="0.78">
+      <ellipse cx="180" cy="230" rx="115" ry="32" fill="#fff"/>
+      <ellipse cx="135" cy="212" rx="60" ry="35" fill="#fff"/>
+      <ellipse cx="215" cy="216" rx="68" ry="32" fill="#fff8ee"/>
+    </g>
+    <g class="cloud-3" opacity="0.7">
+      <ellipse cx="100" cy="95" rx="75" ry="22" fill="#fff"/>
+      <ellipse cx="135" cy="86" rx="45" ry="24" fill="#fff"/>
+    </g>
+
+    <!-- Distant City / Airport Horizon -->
+    <path d="M0,455 Q240,425 480,450 T980,445 T1600,455 L1600,560 L0,560 Z" fill="#6f8da8" opacity="0.55"/>
+    <rect x="0" y="475" width="1600" height="90" fill="url(#runwayGrad)"/>
+    <g fill="#e8eef5" opacity="0.65">
+      <rect x="90" y="512" width="75" height="6" rx="2"/>
+      <rect x="240" y="512" width="75" height="6" rx="2"/>
+      <rect x="390" y="512" width="75" height="6" rx="2"/>
+      <rect x="540" y="512" width="75" height="6" rx="2"/>
+      <rect x="690" y="512" width="75" height="6" rx="2"/>
+      <rect x="840" y="512" width="75" height="6" rx="2"/>
+      <rect x="990" y="512" width="75" height="6" rx="2"/>
+      <rect x="1140" y="512" width="75" height="6" rx="2"/>
+      <rect x="1290" y="512" width="75" height="6" rx="2"/>
+      <rect x="1440" y="512" width="75" height="6" rx="2"/>
+    </g>
+
+    <!-- Control Tower -->
+    <g transform="translate(1320, 290)">
+      <path d="M22,190 L30,72 L58,72 L66,190 Z" fill="#899cae"/>
+      <path d="M44,190 L44,72 L58,72 L66,190 Z" fill="#6a7f93"/>
+      <polygon points="10,72 78,72 86,44 2,44" fill="#2b4257"/>
+      <polygon points="15,66 73,66 78,49 10,49" fill="#64b5f6" opacity="0.75"/>
+      <rect x="0" y="38" width="88" height="8" rx="3" fill="#b4c4d3"/>
+      <line x1="44" y1="38" x2="44" y2="10" stroke="#455a6e" stroke-width="4"/>
+      <ellipse class="radar-dish" cx="44" cy="14" rx="18" ry="6" fill="#e6edf3" stroke="#53687e" stroke-width="2"/>
+      <circle class="nav-blink" cx="44" cy="6" r="3.5" fill="#ff3b30"/>
+    </g>
+
+    <!-- Animated Airplane Taking Off -->
+    <g class="plane-group">
+      <polygon points="88,24 128,4 146,6 116,25" fill="#9fb2c4"/>
+      <path d="M18,28 Q26,18 60,18 L155,18 Q186,18 198,27 Q184,36 155,36 L44,36 Q22,36 18,28 Z" fill="url(#planeBody)"/>
+      <polygon points="24,22 8,0 26,0 50,20" fill="#d94e34"/>
+      <polygon points="20,22 14,5 21,5 32,20" fill="#f7b731"/>
+      <rect x="38" y="26" width="142" height="3.5" fill="#2364aa"/>
+      <path d="M174,21 L188,23 L184,26 L173,26 Z" fill="#1b3047"/>
+      <g fill="#2b4c70">
+        <circle cx="62" cy="23.5" r="2"/><circle cx="72" cy="23.5" r="2"/><circle cx="82" cy="23.5" r="2"/>
+        <circle cx="92" cy="23.5" r="2"/><circle cx="102" cy="23.5" r="2"/><circle cx="112" cy="23.5" r="2"/>
+        <circle cx="122" cy="23.5" r="2"/><circle cx="132" cy="23.5" r="2"/><circle cx="142" cy="23.5" r="2"/>
+        <circle cx="152" cy="23.5" r="2"/>
+      </g>
+      <polygon points="82,30 132,30 105,54 88,54" fill="#c3d2e0"/>
+      <rect x="104" y="36" width="22" height="9" rx="4" fill="#526577"/>
+      <circle class="nav-blink" cx="95" cy="53" r="3" fill="#2ecc71"/>
+    </g>
+
+    <!-- Panoramic Glass Sheen & Mullions -->
+    <rect x="0" y="0" width="1600" height="555" fill="url(#glassTint)"/>
+    <g stroke="#2a3a4b" stroke-width="10">
+      <line x1="270" y1="0" x2="270" y2="555"/>
+      <line x1="540" y1="0" x2="540" y2="555"/>
+      <line x1="800" y1="0" x2="800" y2="555"/>
+      <line x1="1060" y1="0" x2="1060" y2="555"/>
+      <line x1="1330" y1="0" x2="1330" y2="555"/>
+      <line x1="0" y1="260" x2="1600" y2="260" stroke-width="7"/>
+    </g>
+
+    <!-- Terminal Interior Architecture -->
+    <rect x="0" y="0" width="76" height="630" fill="url(#woodSlats)"/>
+    <rect x="1524" y="0" width="76" height="630" fill="url(#woodSlats)"/>
+    <rect x="74" y="0" width="12" height="630" fill="#1e2b38"/>
+    <rect x="1514" y="0" width="12" height="630" fill="#1e2b38"/>
+    <rect x="0" y="0" width="1600" height="44" fill="url(#wallGrad)"/>
+    <rect x="0" y="42" width="1600" height="7" fill="#d49b54" opacity="0.55"/>
+    <rect x="0" y="545" width="1600" height="95" fill="#243444"/>
+    <rect x="0" y="545" width="1600" height="10" fill="#465c72"/>
+    <rect x="0" y="555" width="1600" height="4" fill="#141e28"/>
+    <rect x="0" y="625" width="1600" height="275" fill="url(#floorGrad)"/>
+    <rect x="0" y="625" width="1600" height="275" fill="url(#floorTiles)"/>
+
+    <!-- Hanging Industrial Lamps -->
+    <g class="lamp-1">
+      <line x1="240" y1="0" x2="240" y2="95" stroke="#18222d" stroke-width="5"/>
+      <polygon points="180,140 300,140 410,490 70,490" fill="url(#lampGlow)"/>
+      <path d="M192,140 Q240,84 288,140 Z" fill="#2c3e50" stroke="#c89246" stroke-width="3"/>
+      <ellipse cx="240" cy="140" rx="48" ry="8" fill="#ffe79e"/>
+    </g>
+    <g class="lamp-2">
+      <line x1="1360" y1="0" x2="1360" y2="95" stroke="#18222d" stroke-width="5"/>
+      <polygon points="1300,140 1420,140 1530,490 1190,490" fill="url(#lampGlow)"/>
+      <path d="M1312,140 Q1360,84 1408,140 Z" fill="#2c3e50" stroke="#c89246" stroke-width="3"/>
+      <ellipse cx="1360" cy="140" rx="48" ry="8" fill="#ffe79e"/>
+    </g>
+  </svg>
+
+  <!-- MINIMAL CONTROLS -->
+  <div id="controls">
+    <button id="sound-btn" class="ctrl-btn" aria-label="Sound">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+        <path d="M4 9.5H8.5L14 4.5V19.5L8.5 14.5H4V9.5Z" fill="#fff8e7"/>
+        <path id="sound-waves" d="M17.2 8.2C18.8 9.8 18.8 14.2 17.2 15.8M19.8 5.6C22.6 8.6 22.6 15.4 19.8 18.4" stroke="#fff8e7" stroke-width="2.4" stroke-linecap="round"/>
+      </svg>
+    </button>
+    <button id="lang-btn" class="ctrl-btn">укр</button>
+    <button id="next-btn" class="ctrl-btn" aria-label="Next">
+      <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+        <path d="M5 14H22M22 14L15 7M22 14L15 21" stroke="#fffdf7" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </button>
+  </div>
+
+  <!-- THREE PNEUMATIC SORTING STATIONS WITH GROUNDED MINIONS -->
+  <div id="stations-row">
+    <!-- STATION 1: NOUN (ONE-EYED INSPECTOR MINION) -->
+    <div class="station" data-type="noun" id="station-noun">
+      <svg class="station-svg" viewBox="0 0 420 500">
+        <defs>
+          <linearGradient id="copperPipe" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#8c3b19"/>
+            <stop offset="28%" stop-color="#e37c42"/>
+            <stop offset="52%" stop-color="#ffba85"/>
+            <stop offset="78%" stop-color="#c45824"/>
+            <stop offset="100%" stop-color="#6e290d"/>
+          </linearGradient>
+          <linearGradient id="brassRing" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#8a621c"/>
+            <stop offset="35%" stop-color="#f2cf7e"/>
+            <stop offset="70%" stop-color="#c99738"/>
+            <stop offset="100%" stop-color="#6b4810"/>
+          </linearGradient>
+          <linearGradient id="signNoun" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#d95b26"/>
+            <stop offset="100%" stop-color="#9e330c"/>
+          </linearGradient>
+          <radialGradient id="glowNoun" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#ffcf6b" stop-opacity="0.9"/>
+            <stop offset="100%" stop-color="#ff6a00" stop-opacity="0"/>
+          </radialGradient>
+          <linearGradient id="minionYellow" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#e0a914"/>
+            <stop offset="26%" stop-color="#ffea59"/>
+            <stop offset="56%" stop-color="#ffd52e"/>
+            <stop offset="85%" stop-color="#e3a812"/>
+            <stop offset="100%" stop-color="#b57d07"/>
+          </linearGradient>
+          <linearGradient id="denimGrad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#193b63"/>
+            <stop offset="35%" stop-color="#2e67a8"/>
+            <stop offset="70%" stop-color="#22518a"/>
+            <stop offset="100%" stop-color="#132e4f"/>
+          </linearGradient>
+          <linearGradient id="goggleMetal" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#f5f9fc"/>
+            <stop offset="35%" stop-color="#adbcc9"/>
+            <stop offset="70%" stop-color="#687887"/>
+            <stop offset="100%" stop-color="#cfdbe6"/>
+          </linearGradient>
+          <linearGradient id="bootGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#48535e"/>
+            <stop offset="45%" stop-color="#1f252b"/>
+            <stop offset="100%" stop-color="#0d1014"/>
+          </linearGradient>
+          <linearGradient id="steelPad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#8c9dad"/>
+            <stop offset="50%" stop-color="#586978"/>
+            <stop offset="100%" stop-color="#2e3a45"/>
+          </linearGradient>
+        </defs>
+
+        <!-- Pneumatic Tube Shaft -->
+        <g class="tube-shaft">
+          <rect x="190" y="-90" width="116" height="310" fill="url(#copperPipe)"/>
+          <rect x="212" y="38" width="72" height="92" rx="14" fill="#1f3242" stroke="url(#brassRing)" stroke-width="7"/>
+          <rect x="220" y="46" width="20" height="76" rx="8" fill="#ffffff" opacity="0.22"/>
+          <rect x="178" y="162" width="140" height="22" rx="8" fill="url(#brassRing)"/>
+          <circle cx="194" cy="173" r="4" fill="#5e3d0a"/>
+          <circle cx="248" cy="173" r="4" fill="#5e3d0a"/>
+          <circle cx="302" cy="173" r="4" fill="#5e3d0a"/>
+        </g>
+
+        <!-- Pressure Gauge -->
+        <g transform="translate(310, 88)">
+          <rect x="-10" y="18" width="22" height="12" fill="url(#brassRing)"/>
+          <circle cx="26" cy="24" r="28" fill="url(#brassRing)"/>
+          <circle cx="26" cy="24" r="21" fill="#f7eed7"/>
+          <path d="M12,30 A16,16 0 1,1 40,30" fill="none" stroke="#c0392b" stroke-width="3.5" stroke-dasharray="6 4"/>
+          <g class="gauge-needle">
+            <line x1="26" y1="24" x2="26" y2="8" stroke="#c0392b" stroke-width="3" stroke-linecap="round"/>
+          </g>
+          <circle cx="26" cy="24" r="4.5" fill="#2c3e50"/>
+        </g>
+
+        <!-- Wide Suction Funnel Mouth -->
+        <ellipse class="funnel-glow" cx="248" cy="275" rx="135" ry="60" fill="url(#glowNoun)" opacity="0" style="transition: opacity 0.2s;"/>
+        <path d="M180,184 L316,184 L356,282 L140,282 Z" fill="url(#copperPipe)" stroke="#5c230a" stroke-width="3"/>
+        <ellipse cx="248" cy="284" rx="108" ry="30" fill="url(#brassRing)" stroke="#5e3d0a" stroke-width="3"/>
+        <ellipse cx="248" cy="284" rx="92" ry="20" fill="#291106"/>
+        <ellipse cx="248" cy="280" rx="78" ry="13" fill="#120602"/>
+
+        <!-- Textured Enamel Signboard -->
+        <g transform="translate(22, 336)">
+          <rect x="0" y="0" width="376" height="106" rx="22" fill="url(#brassRing)"/>
+          <rect x="7" y="7" width="362" height="92" rx="16" fill="url(#signNoun)"/>
+          <rect x="15" y="15" width="346" height="76" rx="11" fill="none" stroke="#ffd28a" stroke-width="2.5" stroke-dasharray="10 6" opacity="0.65"/>
+          <circle cx="24" cy="24" r="5" fill="#f5d27a"/>
+          <circle cx="352" cy="24" r="5" fill="#f5d27a"/>
+          <circle cx="24" cy="82" r="5" fill="#f5d27a"/>
+          <circle cx="352" cy="82" r="5" fill="#f5d27a"/>
+          <text id="label-noun" class="sign-text" x="188" y="54" font-size="38">ІМЕННИК</text>
+        </g>
+
+        <!-- Bolted Steel Standing Platform mounted firmly on top of Signboard -->
+        <g transform="translate(30, 326)">
+          <rect x="0" y="0" width="114" height="14" rx="4" fill="url(#steelPad)" stroke="#1e2830" stroke-width="2"/>
+          <line x1="8" y1="4" x2="106" y2="4" stroke="#c8d8e6" stroke-width="1.5" stroke-dasharray="6 6" opacity="0.65"/>
+          <circle cx="10" cy="8" r="2.2" fill="#e6c473"/>
+          <circle cx="104" cy="8" r="2.2" fill="#e6c473"/>
+          <ellipse cx="57" cy="2" rx="34" ry="5" fill="#0d151c" opacity="0.65"/>
+        </g>
+
+        <!-- MINION 1: Outer positioning wrapper keeps translate(30, 146); inner .char-body animates! -->
+        <g transform="translate(30, 146)">
+          <g class="char-body">
+            <!-- Legs & Boots planted at y=182 (146 + 182 = 328!) -->
+            <rect x="37" y="150" width="15" height="22" rx="4" fill="#1a3b63"/>
+            <rect x="62" y="150" width="15" height="22" rx="4" fill="#1a3b63"/>
+            <path d="M26,178 Q26,166 44,166 L53,166 L53,182 L28,182 Q24,182 26,178 Z" fill="url(#bootGrad)" stroke="#090c0f" stroke-width="2"/>
+            <path d="M61,166 L70,166 Q88,166 88,178 Q90,182 86,182 L61,182 Z" fill="url(#bootGrad)" stroke="#090c0f" stroke-width="2"/>
+
+            <!-- Right Arm -->
+            <path d="M96,108 Q114,122 104,142" fill="none" stroke="#e5b017" stroke-width="13" stroke-linecap="round"/>
+            <circle cx="103" cy="144" r="9.5" fill="url(#bootGrad)"/>
+
+            <!-- Left Arm Idle -->
+            <g class="arm-idle">
+              <path d="M18,108 Q2,126 12,145" fill="none" stroke="#f0be22" stroke-width="13" stroke-linecap="round"/>
+              <circle cx="12" cy="147" r="9.5" fill="url(#bootGrad)"/>
+            </g>
+            <!-- Left Arm Cheering -->
+            <g class="arm-up">
+              <path d="M18,106 Q-4,72 10,36" fill="none" stroke="#f0be22" stroke-width="13" stroke-linecap="round"/>
+              <circle cx="10" cy="34" r="10.5" fill="url(#bootGrad)"/>
+            </g>
+
+            <!-- Pill-Shaped 3D Yellow Body -->
+            <rect x="17" y="22" width="80" height="138" rx="40" fill="url(#minionYellow)" stroke="#8c5f04" stroke-width="2.5"/>
+
+            <!-- Denim Overalls -->
+            <path d="M17,112 L97,112 L97,124 Q97,160 57,160 Q17,160 17,124 Z" fill="url(#denimGrad)" stroke="#112742" stroke-width="2"/>
+            <rect x="33" y="102" width="48" height="32" rx="4" fill="url(#denimGrad)" stroke="#112742" stroke-width="2"/>
+            <path d="M18,96 L38,106 L34,114 L17,106 Z" fill="#23548c" stroke="#112742" stroke-width="1.5"/>
+            <path d="M96,96 L76,106 L80,114 L97,106 Z" fill="#23548c" stroke="#112742" stroke-width="1.5"/>
+            <circle cx="38" cy="109" r="3.5" fill="#f2c94c" stroke="#6e4b08" stroke-width="1.2"/>
+            <circle cx="76" cy="109" r="3.5" fill="#f2c94c" stroke="#6e4b08" stroke-width="1.2"/>
+            <path d="M43,118 L71,118 L71,132 Q57,140 43,132 Z" fill="#1d4473" stroke="#6ea2db" stroke-width="1.2" stroke-dasharray="3 2"/>
+            <polygon points="57,121 51,128 57,133 63,128" fill="#ffd24d" stroke="#855a07" stroke-width="1"/>
+
+            <!-- Goggle Strap & Single Big Silver Goggle -->
+            <rect x="15" y="54" width="84" height="14" rx="4" fill="#212529"/>
+            <circle cx="57" cy="61" r="24" fill="url(#goggleMetal)" stroke="#485461" stroke-width="2.5"/>
+            <circle cx="57" cy="61" r="18" fill="#d8e3ec" stroke="#677787" stroke-width="1.5"/>
+            <g class="char-eyes">
+              <circle cx="57" cy="61" r="16.5" fill="#fffdf7"/>
+              <circle cx="59" cy="61" r="9.5" fill="#7a461e"/>
+              <circle cx="59" cy="61" r="5.2" fill="#141414"/>
+              <circle cx="62" cy="57" r="3.2" fill="#ffffff"/>
+              <circle cx="55" cy="65" r="1.4" fill="#ffffff" opacity="0.7"/>
+              <path d="M40.5,57 Q57,51 73.5,57 L73.5,44 L40.5,44 Z" fill="#f5c724" opacity="0.92"/>
+              <path d="M41,57 Q57,51 73,57" fill="none" stroke="#8c5f04" stroke-width="2"/>
+            </g>
+            <path d="M44,50 A15,15 0 0,1 67,48" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" opacity="0.55"/>
+
+            <!-- Mouths -->
+            <path class="mouth-idle" d="M43,93 Q57,100 71,92" fill="none" stroke="#4a280a" stroke-width="3.2" stroke-linecap="round"/>
+            <g class="mouth-happy">
+              <path d="M39,88 Q57,108 75,88 Z" fill="#6e1717" stroke="#380909" stroke-width="2"/>
+              <rect x="44" y="88" width="26" height="5" rx="2" fill="#fff"/>
+            </g>
+            <ellipse class="mouth-shock" cx="57" cy="94" rx="8.5" ry="10" fill="#4f1212" stroke="#240505" stroke-width="2"/>
+
+            <!-- Parted Hair & Mini Airport Inspector Cap -->
+            <g class="char-hat">
+              <path d="M57,24 Q42,10 26,20" fill="none" stroke="#1e2226" stroke-width="3" stroke-linecap="round"/>
+              <path d="M57,24 Q72,10 88,20" fill="none" stroke="#1e2226" stroke-width="3" stroke-linecap="round"/>
+              <path d="M24,25 Q57,-2 90,25 L85,32 L29,32 Z" fill="#1f3857" stroke="#0f1d30" stroke-width="2"/>
+              <path d="M28,28 Q57,20 86,28 L89,35 Q57,28 25,35 Z" fill="#101d2e"/>
+              <rect x="30" y="23" width="54" height="5" fill="#f2c94c"/>
+              <polygon points="57,9 49,17 57,21 65,17" fill="#ffd24d"/>
+            </g>
+          </g>
+        </g>
+      </svg>
+    </div>
+
+    <!-- STATION 2: ADJECTIVE (TALL TWO-EYED DISPATCHER MINION) -->
+    <div class="station" data-type="adj" id="station-adj">
+      <svg class="station-svg" viewBox="0 0 420 500">
+        <defs>
+          <linearGradient id="tealPipe" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#0d5247"/>
+            <stop offset="30%" stop-color="#28a892"/>
+            <stop offset="54%" stop-color="#7ef0da"/>
+            <stop offset="78%" stop-color="#198270"/>
+            <stop offset="100%" stop-color="#083b33"/>
+          </linearGradient>
+          <linearGradient id="silverRing" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#5d6e7e"/>
+            <stop offset="38%" stop-color="#e6eff7"/>
+            <stop offset="70%" stop-color="#9cb0c2"/>
+            <stop offset="100%" stop-color="#435261"/>
+          </linearGradient>
+          <linearGradient id="signAdj" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#1d9c85"/>
+            <stop offset="100%" stop-color="#0f5e50"/>
+          </linearGradient>
+          <radialGradient id="glowAdj" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#7ef5de" stop-opacity="0.9"/>
+            <stop offset="100%" stop-color="#00c49a" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+
+        <!-- Pneumatic Tube Shaft -->
+        <g class="tube-shaft">
+          <rect x="190" y="-90" width="116" height="310" fill="url(#tealPipe)"/>
+          <rect x="212" y="38" width="72" height="92" rx="14" fill="#143330" stroke="url(#silverRing)" stroke-width="7"/>
+          <rect x="220" y="46" width="20" height="76" rx="8" fill="#ffffff" opacity="0.22"/>
+          <rect x="178" y="162" width="140" height="22" rx="8" fill="url(#silverRing)"/>
+          <circle cx="194" cy="173" r="4" fill="#3a4957"/>
+          <circle cx="248" cy="173" r="4" fill="#3a4957"/>
+          <circle cx="302" cy="173" r="4" fill="#3a4957"/>
+        </g>
+
+        <!-- Pressure Gauge -->
+        <g transform="translate(310, 88)">
+          <rect x="-10" y="18" width="22" height="12" fill="url(#silverRing)"/>
+          <circle cx="26" cy="24" r="28" fill="url(#silverRing)"/>
+          <circle cx="26" cy="24" r="21" fill="#eef9f6"/>
+          <path d="M12,30 A16,16 0 1,1 40,30" fill="none" stroke="#16a085" stroke-width="3.5" stroke-dasharray="6 4"/>
+          <g class="gauge-needle">
+            <line x1="26" y1="24" x2="26" y2="8" stroke="#e67e22" stroke-width="3" stroke-linecap="round"/>
+          </g>
+          <circle cx="26" cy="24" r="4.5" fill="#2c3e50"/>
+        </g>
+
+        <!-- Wide Suction Funnel Mouth -->
+        <ellipse class="funnel-glow" cx="248" cy="275" rx="135" ry="60" fill="url(#glowAdj)" opacity="0" style="transition: opacity 0.2s;"/>
+        <path d="M180,184 L316,184 L356,282 L140,282 Z" fill="url(#tealPipe)" stroke="#083830" stroke-width="3"/>
+        <ellipse cx="248" cy="284" rx="108" ry="30" fill="url(#silverRing)" stroke="#374654" stroke-width="3"/>
+        <ellipse cx="248" cy="284" rx="92" ry="20" fill="#072420"/>
+        <ellipse cx="248" cy="280" rx="78" ry="13" fill="#031210"/>
+
+        <!-- Textured Enamel Signboard -->
+        <g transform="translate(22, 336)">
+          <rect x="0" y="0" width="376" height="106" rx="22" fill="url(#silverRing)"/>
+          <rect x="7" y="7" width="362" height="92" rx="16" fill="url(#signAdj)"/>
+          <rect x="15" y="15" width="346" height="76" rx="11" fill="none" stroke="#a6fff0" stroke-width="2.5" stroke-dasharray="10 6" opacity="0.6"/>
+          <circle cx="24" cy="24" r="5" fill="#dfe9f2"/>
+          <circle cx="352" cy="24" r="5" fill="#dfe9f2"/>
+          <circle cx="24" cy="82" r="5" fill="#dfe9f2"/>
+          <circle cx="352" cy="82" r="5" fill="#dfe9f2"/>
+          <text id="label-adj" class="sign-text" x="188" y="54" font-size="35">ПРИКМЕТНИК</text>
+        </g>
+
+        <!-- Bolted Steel Standing Platform -->
+        <g transform="translate(30, 326)">
+          <rect x="0" y="0" width="114" height="14" rx="4" fill="url(#steelPad)" stroke="#1e2830" stroke-width="2"/>
+          <line x1="8" y1="4" x2="106" y2="4" stroke="#c8d8e6" stroke-width="1.5" stroke-dasharray="6 6" opacity="0.65"/>
+          <circle cx="10" cy="8" r="2.2" fill="#dfe9f2"/>
+          <circle cx="104" cy="8" r="2.2" fill="#dfe9f2"/>
+          <ellipse cx="57" cy="2" rx="32" ry="5" fill="#0d151c" opacity="0.65"/>
+        </g>
+
+        <!-- MINION 2: Outer positioning wrapper keeps translate(30, 126); inner .char-body animates! -->
+        <g transform="translate(30, 126)">
+          <g class="char-body">
+            <!-- Legs & Boots planted at y=202 (126 + 202 = 328!) -->
+            <rect x="38" y="168" width="14" height="24" rx="4" fill="#1a3b63"/>
+            <rect x="62" y="168" width="14" height="24" rx="4" fill="#1a3b63"/>
+            <path d="M27,198 Q27,186 44,186 L53,186 L53,202 L29,202 Q25,202 27,198 Z" fill="url(#bootGrad)" stroke="#090c0f" stroke-width="2"/>
+            <path d="M61,186 L70,186 Q87,186 87,198 Q89,202 85,202 L61,202 Z" fill="url(#bootGrad)" stroke="#090c0f" stroke-width="2"/>
+
+            <!-- Right Arm -->
+            <path d="M92,126 Q110,140 100,160" fill="none" stroke="#e5b017" stroke-width="12" stroke-linecap="round"/>
+            <circle cx="99" cy="162" r="9" fill="url(#bootGrad)"/>
+
+            <!-- Left Arm Idle -->
+            <g class="arm-idle">
+              <path d="M22,126 Q4,142 14,162" fill="none" stroke="#f0be22" stroke-width="12" stroke-linecap="round"/>
+              <circle cx="14" cy="164" r="9" fill="url(#bootGrad)"/>
+            </g>
+            <!-- Left Arm Cheering -->
+            <g class="arm-up">
+              <path d="M22,122 Q0,84 14,44" fill="none" stroke="#f0be22" stroke-width="12" stroke-linecap="round"/>
+              <circle cx="14" cy="42" r="10" fill="url(#bootGrad)"/>
+            </g>
+
+            <!-- Tall Slim 3D Pill Body -->
+            <rect x="21" y="22" width="72" height="156" rx="36" fill="url(#minionYellow)" stroke="#8c5f04" stroke-width="2.5"/>
+
+            <!-- Denim Overalls -->
+            <path d="M21,130 L93,130 L93,144 Q93,178 57,178 Q21,178 21,144 Z" fill="url(#denimGrad)" stroke="#112742" stroke-width="2"/>
+            <rect x="35" y="118" width="44" height="34" rx="4" fill="url(#denimGrad)" stroke="#112742" stroke-width="2"/>
+            <path d="M22,112 L40,122 L36,130 L21,122 Z" fill="#23548c" stroke="#112742" stroke-width="1.5"/>
+            <path d="M92,112 L74,122 L78,130 L93,122 Z" fill="#23548c" stroke="#112742" stroke-width="1.5"/>
+            <circle cx="40" cy="126" r="3.2" fill="#f2c94c" stroke="#6e4b08" stroke-width="1.2"/>
+            <circle cx="74" cy="126" r="3.2" fill="#f2c94c" stroke="#6e4b08" stroke-width="1.2"/>
+            <path d="M44,136 L70,136 L70,148 Q57,156 44,148 Z" fill="#1d4473" stroke="#6ea2db" stroke-width="1.2" stroke-dasharray="3 2"/>
+
+            <!-- Bright Polka-Dot Dispatcher Scarf -->
+            <path d="M24,107 Q57,123 90,107 L86,119 Q57,132 28,119 Z" fill="#f39c12" stroke="#a65b00" stroke-width="1.5"/>
+            <path d="M68,116 L84,112 L90,138 L72,135 Z" fill="#e67e22" stroke="#a65b00" stroke-width="1.5"/>
+            <circle cx="44" cy="117" r="2.2" fill="#fff5d1"/>
+            <circle cx="62" cy="120" r="2.2" fill="#fff5d1"/>
+            <circle cx="79" cy="126" r="2.2" fill="#fff5d1"/>
+
+            <!-- Goggle Strap & Double Silver Goggles -->
+            <rect x="19" y="54" width="76" height="13" rx="4" fill="#212529"/>
+            <circle cx="41" cy="60" r="18" fill="url(#goggleMetal)" stroke="#485461" stroke-width="2.2"/>
+            <circle cx="73" cy="60" r="18" fill="url(#goggleMetal)" stroke="#485461" stroke-width="2.2"/>
+            <g class="char-eyes">
+              <circle cx="41" cy="60" r="12.5" fill="#fffdf7"/>
+              <circle cx="73" cy="60" r="12.5" fill="#fffdf7"/>
+              <circle cx="43" cy="60" r="6.8" fill="#6b3e1b"/>
+              <circle cx="75" cy="60" r="6.8" fill="#6b3e1b"/>
+              <circle cx="43" cy="60" r="3.6" fill="#141414"/>
+              <circle cx="75" cy="60" r="3.6" fill="#141414"/>
+              <circle cx="45" cy="57.5" r="2.2" fill="#fff"/>
+              <circle cx="77" cy="57.5" r="2.2" fill="#fff"/>
+            </g>
+            <path d="M32,52 A10,10 0 0,1 48,50" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity="0.5"/>
+            <path d="M64,52 A10,10 0 0,1 80,50" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity="0.5"/>
+
+            <!-- Mouths -->
+            <path class="mouth-idle" d="M43,92 Q57,102 71,92" fill="none" stroke="#4a280a" stroke-width="3.2" stroke-linecap="round"/>
+            <g class="mouth-happy">
+              <path d="M38,87 Q57,109 76,87 Z" fill="#6e1717" stroke="#380909" stroke-width="2"/>
+              <rect x="44" y="87" width="26" height="5" rx="2" fill="#fff"/>
+            </g>
+            <ellipse class="mouth-shock" cx="57" cy="94" rx="8" ry="10" fill="#4f1212" stroke="#240505" stroke-width="2"/>
+
+            <!-- Iconic Sprout Hair Tuft -->
+            <g class="char-hat">
+              <path d="M57,24 Q50,6 42,2" fill="none" stroke="#1e2226" stroke-width="3.2" stroke-linecap="round"/>
+              <path d="M57,24 Q57,4 58,-2" fill="none" stroke="#1e2226" stroke-width="3.2" stroke-linecap="round"/>
+              <path d="M57,24 Q64,6 73,4" fill="none" stroke="#1e2226" stroke-width="3.2" stroke-linecap="round"/>
+            </g>
+          </g>
+        </g>
+      </svg>
+    </div>
+
+    <!-- STATION 3: VERB (CHUBBY TWO-EYED LOADER MINION) -->
+    <div class="station" data-type="verb" id="station-verb">
+      <svg class="station-svg" viewBox="0 0 420 500">
+        <defs>
+          <linearGradient id="bluePipe" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#17386b"/>
+            <stop offset="30%" stop-color="#3375d6"/>
+            <stop offset="54%" stop-color="#8ec0ff"/>
+            <stop offset="78%" stop-color="#2255a8"/>
+            <stop offset="100%" stop-color="#0f254a"/>
+          </linearGradient>
+          <linearGradient id="signVerb" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#296ad1"/>
+            <stop offset="100%" stop-color="#173e82"/>
+          </linearGradient>
+          <radialGradient id="glowVerb" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#8cc4ff" stop-opacity="0.9"/>
+            <stop offset="100%" stop-color="#2979ff" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+
+        <!-- Pneumatic Tube Shaft -->
+        <g class="tube-shaft">
+          <rect x="190" y="-90" width="116" height="310" fill="url(#bluePipe)"/>
+          <rect x="212" y="38" width="72" height="92" rx="14" fill="#13233d" stroke="url(#brassRing)" stroke-width="7"/>
+          <rect x="220" y="46" width="20" height="76" rx="8" fill="#ffffff" opacity="0.22"/>
+          <rect x="178" y="162" width="140" height="22" rx="8" fill="url(#brassRing)"/>
+          <circle cx="194" cy="173" r="4" fill="#5e3d0a"/>
+          <circle cx="248" cy="173" r="4" fill="#5e3d0a"/>
+          <circle cx="302" cy="173" r="4" fill="#5e3d0a"/>
+        </g>
+
+        <!-- Pressure Gauge -->
+        <g transform="translate(310, 88)">
+          <rect x="-10" y="18" width="22" height="12" fill="url(#brassRing)"/>
+          <circle cx="26" cy="24" r="28" fill="url(#brassRing)"/>
+          <circle cx="26" cy="24" r="21" fill="#edf4ff"/>
+          <path d="M12,30 A16,16 0 1,1 40,30" fill="none" stroke="#2980b9" stroke-width="3.5" stroke-dasharray="6 4"/>
+          <g class="gauge-needle">
+            <line x1="26" y1="24" x2="26" y2="8" stroke="#e74c3c" stroke-width="3" stroke-linecap="round"/>
+          </g>
+          <circle cx="26" cy="24" r="4.5" fill="#2c3e50"/>
+        </g>
+
+        <!-- Wide Suction Funnel Mouth -->
+        <ellipse class="funnel-glow" cx="248" cy="275" rx="135" ry="60" fill="url(#glowVerb)" opacity="0" style="transition: opacity 0.2s;"/>
+        <path d="M180,184 L316,184 L356,282 L140,282 Z" fill="url(#bluePipe)" stroke="#0d2245" stroke-width="3"/>
+        <ellipse cx="248" cy="284" rx="108" ry="30" fill="url(#brassRing)" stroke="#5e3d0a" stroke-width="3"/>
+        <ellipse cx="248" cy="284" rx="92" ry="20" fill="#0a1933"/>
+        <ellipse cx="248" cy="280" rx="78" ry="13" fill="#040b18"/>
+
+        <!-- Textured Enamel Signboard -->
+        <g transform="translate(22, 336)">
+          <rect x="0" y="0" width="376" height="106" rx="22" fill="url(#brassRing)"/>
+          <rect x="7" y="7" width="362" height="92" rx="16" fill="url(#signVerb)"/>
+          <rect x="15" y="15" width="346" height="76" rx="11" fill="none" stroke="#9ecaff" stroke-width="2.5" stroke-dasharray="10 6" opacity="0.65"/>
+          <circle cx="24" cy="24" r="5" fill="#f5d27a"/>
+          <circle cx="352" cy="24" r="5" fill="#f5d27a"/>
+          <circle cx="24" cy="82" r="5" fill="#f5d27a"/>
+          <circle cx="352" cy="82" r="5" fill="#f5d27a"/>
+          <text id="label-verb" class="sign-text" x="188" y="54" font-size="38">ДІЄСЛОВО</text>
+        </g>
+
+        <!-- Bolted Steel Standing Platform -->
+        <g transform="translate(30, 326)">
+          <rect x="0" y="0" width="114" height="14" rx="4" fill="url(#steelPad)" stroke="#1e2830" stroke-width="2"/>
+          <line x1="8" y1="4" x2="106" y2="4" stroke="#c8d8e6" stroke-width="1.5" stroke-dasharray="6 6" opacity="0.65"/>
+          <circle cx="10" cy="8" r="2.2" fill="#e6c473"/>
+          <circle cx="104" cy="8" r="2.2" fill="#e6c473"/>
+          <ellipse cx="57" cy="2" rx="35" ry="5" fill="#0d151c" opacity="0.65"/>
+        </g>
+
+        <!-- MINION 3: Outer positioning wrapper keeps translate(30, 162); inner .char-body animates! -->
+        <g transform="translate(30, 162)">
+          <g class="char-body">
+            <!-- Legs & Boots planted at y=166 (162 + 166 = 328!) -->
+            <rect x="35" y="138" width="16" height="18" rx="4" fill="#1a3b63"/>
+            <rect x="63" y="138" width="16" height="18" rx="4" fill="#1a3b63"/>
+            <path d="M24,162 Q24,150 42,150 L52,150 L52,166 L26,166 Q22,166 24,162 Z" fill="url(#bootGrad)" stroke="#090c0f" stroke-width="2"/>
+            <path d="M62,150 L72,150 Q90,150 90,162 Q92,166 88,166 L62,166 Z" fill="url(#bootGrad)" stroke="#090c0f" stroke-width="2"/>
+
+            <!-- Right Arm -->
+            <path d="M98,96 Q116,112 106,130" fill="none" stroke="#e5b017" stroke-width="13" stroke-linecap="round"/>
+            <circle cx="105" cy="132" r="9.5" fill="url(#bootGrad)"/>
+
+            <!-- Left Arm Idle -->
+            <g class="arm-idle">
+              <path d="M16,96 Q-2,114 8,132" fill="none" stroke="#f0be22" stroke-width="13" stroke-linecap="round"/>
+              <circle cx="8" cy="134" r="9.5" fill="url(#bootGrad)"/>
+            </g>
+            <!-- Left Arm Cheering -->
+            <g class="arm-up">
+              <path d="M16,94 Q-6,60 8,24" fill="none" stroke="#f0be22" stroke-width="13" stroke-linecap="round"/>
+              <circle cx="8" cy="22" r="10.5" fill="url(#bootGrad)"/>
+            </g>
+
+            <!-- Chubby Round 3D Pill Body -->
+            <rect x="13" y="20" width="88" height="126" rx="44" fill="url(#minionYellow)" stroke="#8c5f04" stroke-width="2.5"/>
+
+            <!-- Denim Overalls with Safety Reflective Strip -->
+            <path d="M13,102 L101,102 L101,110 Q101,146 57,146 Q13,146 13,110 Z" fill="url(#denimGrad)" stroke="#112742" stroke-width="2"/>
+            <rect x="31" y="92" width="52" height="30" rx="4" fill="url(#denimGrad)" stroke="#112742" stroke-width="2"/>
+            <path d="M15,86 L36,96 L32,104 L13,96 Z" fill="#23548c" stroke="#112742" stroke-width="1.5"/>
+            <path d="M99,86 L78,96 L82,104 L101,96 Z" fill="#23548c" stroke="#112742" stroke-width="1.5"/>
+            <circle cx="36" cy="99" r="3.4" fill="#f2c94c" stroke="#6e4b08" stroke-width="1.2"/>
+            <circle cx="78" cy="99" r="3.4" fill="#f2c94c" stroke="#6e4b08" stroke-width="1.2"/>
+            <rect x="20" y="122" width="74" height="7" rx="3" fill="#ffe14d" opacity="0.92"/>
+
+            <!-- Red Headphones around neck -->
+            <path d="M36,92 Q57,108 78,92" fill="none" stroke="#222" stroke-width="5.5" stroke-linecap="round"/>
+            <rect x="28" y="85" width="11" height="16" rx="4" fill="#e74c3c" stroke="#7a1910" stroke-width="1.5"/>
+            <rect x="75" y="85" width="11" height="16" rx="4" fill="#e74c3c" stroke="#7a1910" stroke-width="1.5"/>
+
+            <!-- Goggle Strap & Double Silver Goggles (Green + Brown Eyes!) -->
+            <rect x="11" y="48" width="92" height="13" rx="4" fill="#212529"/>
+            <circle cx="40" cy="54" r="18.5" fill="url(#goggleMetal)" stroke="#485461" stroke-width="2.2"/>
+            <circle cx="74" cy="54" r="18.5" fill="url(#goggleMetal)" stroke="#485461" stroke-width="2.2"/>
+            <g class="char-eyes">
+              <circle cx="40" cy="54" r="13" fill="#fffdf7"/>
+              <circle cx="74" cy="54" r="13" fill="#fffdf7"/>
+              <circle cx="42" cy="54" r="7.2" fill="#27ae60"/>
+              <circle cx="76" cy="54" r="7.2" fill="#7d4a1e"/>
+              <circle cx="42" cy="54" r="3.8" fill="#141414"/>
+              <circle cx="76" cy="54" r="3.8" fill="#141414"/>
+              <circle cx="44" cy="51.5" r="2.4" fill="#fff"/>
+              <circle cx="78" cy="51.5" r="2.4" fill="#fff"/>
+            </g>
+            <path d="M31,46 A10,10 0 0,1 47,44" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity="0.5"/>
+            <path d="M65,46 A10,10 0 0,1 81,44" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity="0.5"/>
+
+            <!-- Mouths -->
+            <path class="mouth-idle" d="M44,82 Q57,91 70,82" fill="none" stroke="#4a280a" stroke-width="3.2" stroke-linecap="round"/>
+            <g class="mouth-happy">
+              <path d="M40,78 Q57,97 74,78 Z" fill="#6e1717" stroke="#380909" stroke-width="2"/>
+              <rect x="46" y="78" width="22" height="4.5" rx="2" fill="#fff"/>
+            </g>
+            <ellipse class="mouth-shock" cx="57" cy="84" rx="8" ry="9" fill="#4f1212" stroke="#240505" stroke-width="2"/>
+
+            <!-- Backwards Orange Loader Cap -->
+            <g class="char-hat">
+              <path d="M22,29 Q57,-2 92,29 Z" fill="#f39c12" stroke="#994b00" stroke-width="2"/>
+              <path d="M22,29 Q57,21 92,29 L90,34 Q57,27 24,34 Z" fill="#d35400"/>
+              <path d="M88,24 L114,27 Q117,32 110,35 L86,32 Z" fill="#d35400" stroke="#853400" stroke-width="1.5"/>
+              <circle cx="57" cy="10" r="4.5" fill="#ffe14d"/>
+            </g>
+          </g>
+        </g>
+      </svg>
+    </div>
+  </div>
+
+  <!-- CONVEYOR BELT & DRAGGABLE LUGGAGE -->
+  <div id="conveyor-zone">
+    <div id="luggage-dock"></div>
+
+    <svg id="conveyor-svg" viewBox="0 0 1600 220" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="beltTop" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#3c4652"/>
+          <stop offset="50%" stop-color="#272f38"/>
+          <stop offset="100%" stop-color="#191f26"/>
+        </linearGradient>
+        <linearGradient id="metalFrame" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#8b9dad"/>
+          <stop offset="25%" stop-color="#5a6c7d"/>
+          <stop offset="80%" stop-color="#364452"/>
+          <stop offset="100%" stop-color="#1f2833"/>
+        </linearGradient>
+        <pattern id="hazardStripes" width="44" height="26" patternUnits="userSpaceOnUse" patternTransform="skewX(-28)">
+          <rect width="22" height="26" fill="#f2b705"/>
+          <rect x="22" width="22" height="26" fill="#232930"/>
+        </pattern>
+        <clipPath id="beltClip">
+          <rect x="0" y="28" width="1600" height="58"/>
+        </clipPath>
+      </defs>
+
+      <!-- Support Legs -->
+      <rect x="190" y="150" width="54" height="75" fill="#1b242e"/>
+      <rect x="773" y="150" width="54" height="75" fill="#1b242e"/>
+      <rect x="1356" y="150" width="54" height="75" fill="#1b242e"/>
+
+      <!-- Conveyor Top Rubber Belt -->
+      <rect x="0" y="28" width="1600" height="58" fill="url(#beltTop)"/>
+      <g clip-path="url(#beltClip)">
+        <g id="belt-slats" class="belt-slats">
+          <g fill="#4c5866" opacity="0.7">
+            <rect x="-96" y="34" width="14" height="46" rx="3"/>
+            <rect x="0" y="34" width="14" height="46" rx="3"/>
+            <rect x="96" y="34" width="14" height="46" rx="3"/>
+            <rect x="192" y="34" width="14" height="46" rx="3"/>
+            <rect x="288" y="34" width="14" height="46" rx="3"/>
+            <rect x="384" y="34" width="14" height="46" rx="3"/>
+            <rect x="480" y="34" width="14" height="46" rx="3"/>
+            <rect x="576" y="34" width="14" height="46" rx="3"/>
+            <rect x="672" y="34" width="14" height="46" rx="3"/>
+            <rect x="768" y="34" width="14" height="46" rx="3"/>
+            <rect x="864" y="34" width="14" height="46" rx="3"/>
+            <rect x="960" y="34" width="14" height="46" rx="3"/>
+            <rect x="1056" y="34" width="14" height="46" rx="3"/>
+            <rect x="1152" y="34" width="14" height="46" rx="3"/>
+            <rect x="1248" y="34" width="14" height="46" rx="3"/>
+            <rect x="1344" y="34" width="14" height="46" rx="3"/>
+            <rect x="1440" y="34" width="14" height="46" rx="3"/>
+            <rect x="1536" y="34" width="14" height="46" rx="3"/>
+          </g>
+        </g>
+      </g>
+
+      <!-- Heavy Steel Side Frame -->
+      <rect x="0" y="84" width="1600" height="72" fill="url(#metalFrame)"/>
+      <rect x="0" y="138" width="1600" height="18" fill="url(#hazardStripes)"/>
+      <rect x="0" y="84" width="1600" height="6" fill="#a8bac9" opacity="0.5"/>
+
+      <!-- Animated Rollers (outer group holds translate, inner .roller-wheel rotates cleanly in place) -->
+      <g id="rollers-group">
+        <g transform="translate(110, 112)"><g class="roller-wheel"><circle r="18" fill="#2c3845" stroke="#c89246" stroke-width="4"/><line x1="-12" y1="0" x2="12" y2="0" stroke="#e8c37d" stroke-width="3"/><line x1="0" y1="-12" x2="0" y2="12" stroke="#e8c37d" stroke-width="3"/><circle r="5" fill="#f5d996"/></g></g>
+        <g transform="translate(340, 112)"><g class="roller-wheel"><circle r="18" fill="#2c3845" stroke="#c89246" stroke-width="4"/><line x1="-12" y1="0" x2="12" y2="0" stroke="#e8c37d" stroke-width="3"/><line x1="0" y1="-12" x2="0" y2="12" stroke="#e8c37d" stroke-width="3"/><circle r="5" fill="#f5d996"/></g></g>
+        <g transform="translate(570, 112)"><g class="roller-wheel"><circle r="18" fill="#2c3845" stroke="#c89246" stroke-width="4"/><line x1="-12" y1="0" x2="12" y2="0" stroke="#e8c37d" stroke-width="3"/><line x1="0" y1="-12" x2="0" y2="12" stroke="#e8c37d" stroke-width="3"/><circle r="5" fill="#f5d996"/></g></g>
+        <g transform="translate(800, 112)"><g class="roller-wheel"><circle r="18" fill="#2c3845" stroke="#c89246" stroke-width="4"/><line x1="-12" y1="0" x2="12" y2="0" stroke="#e8c37d" stroke-width="3"/><line x1="0" y1="-12" x2="0" y2="12" stroke="#e8c37d" stroke-width="3"/><circle r="5" fill="#f5d996"/></g></g>
+        <g transform="translate(1030, 112)"><g class="roller-wheel"><circle r="18" fill="#2c3845" stroke="#c89246" stroke-width="4"/><line x1="-12" y1="0" x2="12" y2="0" stroke="#e8c37d" stroke-width="3"/><line x1="0" y1="-12" x2="0" y2="12" stroke="#e8c37d" stroke-width="3"/><circle r="5" fill="#f5d996"/></g></g>
+        <g transform="translate(1260, 112)"><g class="roller-wheel"><circle r="18" fill="#2c3845" stroke="#c89246" stroke-width="4"/><line x1="-12" y1="0" x2="12" y2="0" stroke="#e8c37d" stroke-width="3"/><line x1="0" y1="-12" x2="0" y2="12" stroke="#e8c37d" stroke-width="3"/><circle r="5" fill="#f5d996"/></g></g>
+        <g transform="translate(1490, 112)"><g class="roller-wheel"><circle r="18" fill="#2c3845" stroke="#c89246" stroke-width="4"/><line x1="-12" y1="0" x2="12" y2="0" stroke="#e8c37d" stroke-width="3"/><line x1="0" y1="-12" x2="0" y2="12" stroke="#e8c37d" stroke-width="3"/><circle r="5" fill="#f5d996"/></g></g>
+      </g>
+    </svg>
+  </div>
+</div>
+
+<canvas id="vfx-canvas"></canvas>
+
+<script>
+(() => {
+  'use strict';
+
+  /* =========================================================
+     1. WORD DATABASE (72 UKR + 72 RUS = 144 TOTAL)
+     ========================================================= */
+  const LABELS = {
+    uk: { noun: 'ІМЕННИК', adj: 'ПРИКМЕТНИК', verb: 'ДІЄСЛОВО', btn: 'укр', adjSize: 35, nounSize: 38, verbSize: 38 },
+    ru: { noun: 'СУЩЕСТВИТЕЛЬНОЕ', adj: 'ПРИЛАГАТЕЛЬНОЕ', verb: 'ГЛАГОЛ', btn: 'рус', adjSize: 27, nounSize: 24, verbSize: 38 }
+  };
+
+  const WORDS = {
+    uk: [
+      { w: 'парасолька', t: 'noun' }, { w: 'велосипед', t: 'noun' }, { w: 'рюкзак', t: 'noun' },
+      { w: 'веселка', t: 'noun' }, { w: 'трамвай', t: 'noun' }, { w: 'гойдалка', t: 'noun' },
+      { w: 'динозавр', t: 'noun' }, { w: 'ліхтарик', t: 'noun' }, { w: 'полуниця', t: 'noun' },
+      { w: 'батут', t: 'noun' }, { w: 'сніговик', t: 'noun' }, { w: 'компас', t: 'noun' },
+      { w: 'будильник', t: 'noun' }, { w: 'карусель', t: 'noun' }, { w: 'шоколад', t: 'noun' },
+      { w: 'метелик', t: 'noun' }, { w: 'водоспад', t: 'noun' }, { w: 'гітара', t: 'noun' },
+      { w: 'капелюх', t: 'noun' }, { w: 'телескоп', t: 'noun' }, { w: 'фонтан', t: 'noun' },
+      { w: 'самокат', t: 'noun' }, { w: 'блокнот', t: 'noun' }, { w: 'блискавка', t: 'noun' },
+      { w: 'пухнастий', t: 'adj' }, { w: 'дзвінкий', t: 'adj' }, { w: 'смугастий', t: 'adj' },
+      { w: 'прозорий', t: 'adj' }, { w: 'величезний', t: 'adj' }, { w: 'колючий', t: 'adj' },
+      { w: 'хрусткий', t: 'adj' }, { w: 'яскравий', t: 'adj' }, { w: 'швидкий', t: 'adj' },
+      { w: 'кумедний', t: 'adj' }, { w: 'солодкий', t: 'adj' }, { w: 'слизький', t: 'adj' },
+      { w: 'шовковий', t: 'adj' }, { w: 'барвистий', t: 'adj' }, { w: 'крижаний', t: 'adj' },
+      { w: 'запашний', t: 'adj' }, { w: 'спритний', t: 'adj' }, { w: 'загадковий', t: 'adj' },
+      { w: 'золотистий', t: 'adj' }, { w: 'гучний', t: 'adj' }, { w: 'м’який', t: 'adj' },
+      { w: 'важкий', t: 'adj' }, { w: 'веселий', t: 'adj' }, { w: 'блискучий', t: 'adj' },
+      { w: 'стрибати', t: 'verb' }, { w: 'малювати', t: 'verb' }, { w: 'сміятися', t: 'verb' },
+      { w: 'кружляти', t: 'verb' }, { w: 'шепотіти', t: 'verb' }, { w: 'будувати', t: 'verb' },
+      { w: 'мчати', t: 'verb' }, { w: 'танцювати', t: 'verb' }, { w: 'ховатися', t: 'verb' },
+      { w: 'свистіти', t: 'verb' }, { w: 'пірнати', t: 'verb' }, { w: 'летіти', t: 'verb' },
+      { w: 'плескати', t: 'verb' }, { w: 'відкривати', t: 'verb' }, { w: 'рахувати', t: 'verb' },
+      { w: 'співати', t: 'verb' }, { w: 'дрімати', t: 'verb' }, { w: 'ковзати', t: 'verb' },
+      { w: 'ловити', t: 'verb' }, { w: 'шукати', t: 'verb' }, { w: 'мерехтіти', t: 'verb' },
+      { w: 'бігти', t: 'verb' }, { w: 'жонглювати', t: 'verb' }, { w: 'досліджувати', t: 'verb' }
+    ],
+    ru: [
+      { w: 'зонтик', t: 'noun' }, { w: 'велосипед', t: 'noun' }, { w: 'рюкзак', t: 'noun' },
+      { w: 'радуга', t: 'noun' }, { w: 'трамвай', t: 'noun' }, { w: 'качели', t: 'noun' },
+      { w: 'динозавр', t: 'noun' }, { w: 'фонарик', t: 'noun' }, { w: 'клубника', t: 'noun' },
+      { w: 'батут', t: 'noun' }, { w: 'снеговик', t: 'noun' }, { w: 'компас', t: 'noun' },
+      { w: 'будильник', t: 'noun' }, { w: 'карусель', t: 'noun' }, { w: 'шоколад', t: 'noun' },
+      { w: 'бабочка', t: 'noun' }, { w: 'водопад', t: 'noun' }, { w: 'гитара', t: 'noun' },
+      { w: 'шляпа', t: 'noun' }, { w: 'телескоп', t: 'noun' }, { w: 'фонтан', t: 'noun' },
+      { w: 'самокат', t: 'noun' }, { w: 'блокнот', t: 'noun' }, { w: 'молния', t: 'noun' },
+      { w: 'пушистый', t: 'adj' }, { w: 'звонкий', t: 'adj' }, { w: 'полосатый', t: 'adj' },
+      { w: 'прозрачный', t: 'adj' }, { w: 'огромный', t: 'adj' }, { w: 'колючий', t: 'adj' },
+      { w: 'хрустящий', t: 'adj' }, { w: 'яркий', t: 'adj' }, { w: 'быстрый', t: 'adj' },
+      { w: 'смешной', t: 'adj' }, { w: 'сладкий', t: 'adj' }, { w: 'скользкий', t: 'adj' },
+      { w: 'шёлковый', t: 'adj' }, { w: 'красочный', t: 'adj' }, { w: 'ледяной', t: 'adj' },
+      { w: 'душистый', t: 'adj' }, { w: 'ловкий', t: 'adj' }, { w: 'загадочный', t: 'adj' },
+      { w: 'золотистый', t: 'adj' }, { w: 'громкий', t: 'adj' }, { w: 'мягкий', t: 'adj' },
+      { w: 'тяжёлый', t: 'adj' }, { w: 'весёлый', t: 'adj' }, { w: 'блестящий', t: 'adj' },
+      { w: 'прыгать', t: 'verb' }, { w: 'рисовать', t: 'verb' }, { w: 'смеяться', t: 'verb' },
+      { w: 'кружиться', t: 'verb' }, { w: 'шептать', t: 'verb' }, { w: 'строить', t: 'verb' },
+      { w: 'мчаться', t: 'verb' }, { w: 'танцевать', t: 'verb' }, { w: 'прятаться', t: 'verb' },
+      { w: 'свистеть', t: 'verb' }, { w: 'нырять', t: 'verb' }, { w: 'лететь', t: 'verb' },
+      { w: 'хлопать', t: 'verb' }, { w: 'открывать', t: 'verb' }, { w: 'считать', t: 'verb' },
+      { w: 'петь', t: 'verb' }, { w: 'дремать', t: 'verb' }, { w: 'скользить', t: 'verb' },
+      { w: 'ловить', t: 'verb' }, { w: 'искать', t: 'verb' }, { w: 'мерцать', t: 'verb' },
+      { w: 'бежать', t: 'verb' }, { w: 'жонглировать', t: 'verb' }, { w: 'исследовать', t: 'verb' }
+    ]
+  };
+
+  /* =========================================================
+     2. WEB AUDIO SYNTHESIZER
+     ========================================================= */
+  class SoundEngine {
+    constructor() {
+      this.ctx = null;
+      this.muted = false;
+    }
+    ensure() {
+      if (this.muted) return null;
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) this.ctx = new AC();
+      }
+      if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+      return this.ctx;
+    }
+    playPickup() {
+      const c = this.ensure(); if (!c) return;
+      const now = c.currentTime;
+      const o = c.createOscillator();
+      const g = c.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(290, now);
+      o.frequency.exponentialRampToValueAtTime(540, now + 0.08);
+      g.gain.setValueAtTime(0.14, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      o.connect(g).connect(c.destination);
+      o.start(now); o.stop(now + 0.09);
+    }
+    playClick() {
+      const c = this.ensure(); if (!c) return;
+      const now = c.currentTime;
+      const o = c.createOscillator();
+      const g = c.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(620, now);
+      o.frequency.exponentialRampToValueAtTime(420, now + 0.05);
+      g.gain.setValueAtTime(0.12, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      o.connect(g).connect(c.destination);
+      o.start(now); o.stop(now + 0.06);
+    }
+    playRoll() {
+      const c = this.ensure(); if (!c) return;
+      const now = c.currentTime;
+      const bufSize = Math.floor(c.sampleRate * 0.28);
+      const buf = c.createBuffer(1, bufSize, c.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1) * 0.35;
+      const noise = c.createBufferSource();
+      noise.buffer = buf;
+      const filter = c.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(160, now);
+      filter.frequency.linearRampToValueAtTime(260, now + 0.25);
+      filter.Q.value = 3;
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.14, now + 0.06);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      noise.connect(filter).connect(g).connect(c.destination);
+      noise.start(now);
+    }
+    playPneumaticWhoosh() {
+      const c = this.ensure(); if (!c) return;
+      const now = c.currentTime;
+      const bufSize = Math.floor(c.sampleRate * 0.28);
+      const buf = c.createBuffer(1, bufSize, c.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) d[i] = Math.random() * 2 - 1;
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      const bp = c.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(320, now);
+      bp.frequency.exponentialRampToValueAtTime(1950, now + 0.22);
+      bp.Q.value = 2.2;
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.02, now);
+      g.gain.linearRampToValueAtTime(0.24, now + 0.14);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
+      src.connect(bp).connect(g).connect(c.destination);
+      src.start(now);
+
+      const pop = c.createOscillator();
+      const pg = c.createGain();
+      pop.type = 'sine';
+      pop.frequency.setValueAtTime(240, now + 0.17);
+      pop.frequency.exponentialRampToValueAtTime(860, now + 0.23);
+      pg.gain.setValueAtTime(0.24, now + 0.17);
+      pg.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      pop.connect(pg).connect(c.destination);
+      pop.start(now + 0.17); pop.stop(now + 0.26);
+    }
+    playSuccess(variant) {
+      const c = this.ensure(); if (!c) return;
+      this.playPneumaticWhoosh();
+      const now = c.currentTime + 0.12;
+      const melodies = [
+        [523.25, 659.25, 783.99, 1046.5],
+        [587.33, 739.99, 880, 1174.66],
+        [440, 554.37, 659.25, 880, 1108.73],
+        [523.25, 587.33, 659.25, 783.99, 1046.5],
+        [659.25, 783.99, 987.77, 1318.5]
+      ];
+      const notes = melodies[variant % melodies.length];
+      const types = ['triangle', 'sine', 'sine', 'triangle', 'sine'];
+      const wave = types[variant % types.length];
+
+      notes.forEach((freq, idx) => {
+        const t = now + idx * 0.075;
+        const o = c.createOscillator();
+        const g = c.createGain();
+        o.type = wave;
+        o.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.18, t + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+        o.connect(g).connect(c.destination);
+        o.start(t); o.stop(t + 0.34);
+      });
+    }
+    playWrong(variant) {
+      const c = this.ensure(); if (!c) return;
+      const now = c.currentTime;
+      const bufSize = Math.floor(c.sampleRate * 0.25);
+      const buf = c.createBuffer(1, bufSize, c.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) d[i] = Math.random() * 2 - 1;
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      const lp = c.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1400, now);
+      lp.frequency.exponentialRampToValueAtTime(220, now + 0.24);
+      const ng = c.createGain();
+      ng.gain.setValueAtTime(0.22, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+      src.connect(lp).connect(ng).connect(c.destination);
+      src.start(now);
+
+      if (variant % 3 === 0) {
+        const o = c.createOscillator();
+        const g = c.createGain();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(160, now + 0.06);
+        o.frequency.exponentialRampToValueAtTime(340, now + 0.16);
+        o.frequency.exponentialRampToValueAtTime(135, now + 0.32);
+        o.frequency.exponentialRampToValueAtTime(220, now + 0.42);
+        g.gain.setValueAtTime(0.22, now + 0.06);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+        o.connect(g).connect(c.destination);
+        o.start(now + 0.06); o.stop(now + 0.46);
+      } else if (variant % 3 === 1) {
+        const freqs = [290, 255, 210];
+        freqs.forEach((f, i) => {
+          const t = now + 0.04 + i * 0.11;
+          const o = c.createOscillator();
+          const g = c.createGain();
+          o.type = 'sawtooth';
+          const flt = c.createBiquadFilter();
+          flt.type = 'lowpass';
+          flt.frequency.value = 650;
+          o.frequency.setValueAtTime(f, t);
+          o.frequency.linearRampToValueAtTime(f * 0.88, t + 0.1);
+          g.gain.setValueAtTime(0.12, t);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+          o.connect(flt).connect(g).connect(c.destination);
+          o.start(t); o.stop(t + 0.13);
+        });
+      } else {
+        const o = c.createOscillator();
+        const lfo = c.createOscillator();
+        const lfoG = c.createGain();
+        const g = c.createGain();
+        o.type = 'square';
+        o.frequency.setValueAtTime(185, now + 0.05);
+        o.frequency.linearRampToValueAtTime(120, now + 0.38);
+        lfo.frequency.value = 24;
+        lfoG.gain.value = 35;
+        lfo.connect(lfoG).connect(o.frequency);
+        const flt = c.createBiquadFilter();
+        flt.type = 'lowpass'; flt.frequency.value = 500;
+        g.gain.setValueAtTime(0.14, now + 0.05);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+        o.connect(flt).connect(g).connect(c.destination);
+        o.start(now + 0.05); lfo.start(now + 0.05);
+        o.stop(now + 0.42); lfo.stop(now + 0.42);
+      }
+    }
+  }
+  const sfx = new SoundEngine();
+
+  /* =========================================================
+     3. 60FPS CANVAS PARTICLE & VFX ENGINE
+     ========================================================= */
+  const canvas = document.getElementById('vfx-canvas');
+  const ctx = canvas.getContext('2d');
+  let particles = [];
+  let rings = [];
+
+  function resizeCanvas() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+  }
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+
+  function spawnCelebration(x, y, styleIdx) {
+    const palettes = [
+      ['#ffbe0b', '#fb5607', '#ff006e', '#3a86ff', '#06d6a0'],
+      ['#ffd166', '#06d6a0', '#118ab2', '#ef476f', '#ffffff'],
+      ['#ff9f1c', '#2ec4b6', '#e71d36', '#ffbf69', '#cbf3f0'],
+      ['#f72585', '#7209b7', '#4cc9f0', '#ffd166', '#80ed99']
+    ];
+    const colors = palettes[styleIdx % palettes.length];
+
+    for (let r = 0; r < 3; r++) {
+      rings.push({
+        x, y,
+        radius: 18 + r * 14,
+        maxRadius: 155 + r * 35,
+        alpha: 0.9 - r * 0.2,
+        color: colors[r % colors.length],
+        lineWidth: 7 - r * 1.5
+      });
+    }
+
+    const count = 48;
+    for (let i = 0; i < count; i++) {
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+      const speed = 3.5 + Math.random() * 9.5;
+      const kind = i % 3 === 0 ? 'star' : (i % 3 === 1 ? 'ribbon' : 'spark');
+      particles.push({
+        kind,
+        x, y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 3.5,
+        gravity: kind === 'ribbon' ? 0.22 : 0.16,
+        drag: 0.975,
+        size: kind === 'star' ? (9 + Math.random() * 9) : (7 + Math.random() * 7),
+        color: colors[Math.floor(Math.random() * colors.length)],
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 0.28,
+        alpha: 1,
+        decay: 0.015 + Math.random() * 0.012
+      });
+    }
+
+    for (let s = 0; s < 10; s++) {
+      const a = -Math.PI * 0.15 - Math.random() * Math.PI * 0.7;
+      particles.push({
+        kind: 'steam',
+        x: x + (Math.random() - 0.5) * 70,
+        y: y + (Math.random() - 0.5) * 20,
+        vx: Math.cos(a) * (1.5 + Math.random() * 3),
+        vy: Math.sin(a) * (1.5 + Math.random() * 3) - 1,
+        gravity: -0.04,
+        drag: 0.96,
+        size: 18 + Math.random() * 18,
+        color: '#ffffff',
+        rot: 0, vrot: 0,
+        alpha: 0.7,
+        decay: 0.022
+      });
+    }
+  }
+
+  function spawnSneezeCloud(x, y) {
+    for (let i = 0; i < 18; i++) {
+      const angle = Math.PI * 0.15 + Math.random() * Math.PI * 0.7;
+      const speed = 2.5 + Math.random() * 5.5;
+      particles.push({
+        kind: 'steam',
+        x: x + (Math.random() - 0.5) * 60,
+        y,
+        vx: Math.cos(angle) * speed * (Math.random() > 0.5 ? 1 : -1) * 0.9,
+        vy: Math.abs(Math.sin(angle)) * speed * 0.85,
+        gravity: -0.02,
+        drag: 0.94,
+        size: 20 + Math.random() * 24,
+        color: i % 2 === 0 ? '#dce3ea' : '#b7c4d1',
+        rot: 0, vrot: 0,
+        alpha: 0.82,
+        decay: 0.022 + Math.random() * 0.01
+      });
+    }
+  }
+
+  function drawStar(c, x, y, r, rot, color) {
+    c.save();
+    c.translate(x, y);
+    c.rotate(rot);
+    c.fillStyle = color;
+    c.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const a1 = (i * 2 * Math.PI) / 5 - Math.PI / 2;
+      const a2 = a1 + Math.PI / 5;
+      if (i === 0) c.moveTo(Math.cos(a1) * r, Math.sin(a1) * r);
+      else c.lineTo(Math.cos(a1) * r, Math.sin(a1) * r);
+      c.lineTo(Math.cos(a2) * r * 0.45, Math.sin(a2) * r * 0.45);
+    }
+    c.closePath();
+    c.fill();
+    c.restore();
+  }
+
+  function vfxLoop() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    for (let i = rings.length - 1; i >= 0; i--) {
+      const rg = rings[i];
+      rg.radius += (rg.maxRadius - rg.radius) * 0.15;
+      rg.alpha -= 0.035;
+      if (rg.alpha <= 0) { rings.splice(i, 1); continue; }
+      ctx.save();
+      ctx.globalAlpha = rg.alpha;
+      ctx.strokeStyle = rg.color;
+      ctx.lineWidth = rg.lineWidth;
+      ctx.beginPath();
+      ctx.arc(rg.x, rg.y, rg.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.vx *= p.drag;
+      p.vy = p.vy * p.drag + p.gravity;
+      p.x += p.vx;
+      p.y += p.vy;
+      p.rot += p.vrot;
+      p.alpha -= p.decay;
+      if (p.alpha <= 0) { particles.splice(i, 1); continue; }
+
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, p.alpha);
+      if (p.kind === 'star') {
+        drawStar(ctx, p.x, p.y, p.size, p.rot, p.color);
+      } else if (p.kind === 'ribbon') {
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.size, -p.size * 0.35, p.size * 2, p.size * 0.7);
+      } else if (p.kind === 'spark') {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.kind === 'steam') {
+        p.size += 0.65;
+        const grad = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, p.size);
+        grad.addColorStop(0, p.color);
+        grad.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    requestAnimationFrame(vfxLoop);
+  }
+  requestAnimationFrame(vfxLoop);
+
+  /* =========================================================
+     4. REALISTIC LUGGAGE & PARCEL SVG GENERATOR (6 DESIGNS)
+     ========================================================= */
+  function computeFontSize(word) {
+    if (word.length <= 6) return 38;
+    if (word.length <= 9) return 33;
+    if (word.length <= 11) return 29;
+    return 25;
+  }
+
+  function buildLuggageSVG(word, designIdx) {
+    const fs = computeFontSize(word);
+    const id = 'lug' + Math.floor(Math.random() * 100000);
+    const d = designIdx % 6;
+
+    if (d === 0) {
+      return `
+      <svg viewBox="0 0 380 250">
+        <defs>
+          <linearGradient id="${id}b" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#c97b3e"/>
+            <stop offset="50%" stop-color="#9c5321"/>
+            <stop offset="100%" stop-color="#69330e"/>
+          </linearGradient>
+          <linearGradient id="${id}s" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#4f250a"/>
+            <stop offset="50%" stop-color="#7a3e17"/>
+            <stop offset="100%" stop-color="#3d1b06"/>
+          </linearGradient>
+          <linearGradient id="${id}t" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#fae5b4"/>
+            <stop offset="100%" stop-color="#e3bd74"/>
+          </linearGradient>
+        </defs>
+        <path d="M142,52 L142,26 Q142,12 158,12 L222,12 Q238,12 238,26 L238,52" fill="none" stroke="#4f250a" stroke-width="14" stroke-linecap="round"/>
+        <path d="M148,50 L148,26 Q148,18 160,18 L220,18 Q232,18 232,26 L232,50" fill="none" stroke="#8c481c" stroke-width="5"/>
+        <rect x="24" y="48" width="332" height="184" rx="22" fill="url(#${id}b)" stroke="#4f250a" stroke-width="4"/>
+        <rect x="34" y="58" width="312" height="164" rx="15" fill="none" stroke="#e8b882" stroke-width="2" stroke-dasharray="8 6" opacity="0.55"/>
+        <rect x="78" y="48" width="24" height="184" fill="url(#${id}s)"/>
+        <rect x="278" y="48" width="24" height="184" fill="url(#${id}s)"/>
+        <rect x="74" y="76" width="32" height="22" rx="4" fill="#f0c869" stroke="#7d5610" stroke-width="2.5"/>
+        <rect x="274" y="76" width="32" height="22" rx="4" fill="#f0c869" stroke="#7d5610" stroke-width="2.5"/>
+        <path d="M24,78 L24,64 Q24,48 40,48 L56,48 Q56,78 24,78 Z" fill="#e8be5a" stroke="#7d5610" stroke-width="2"/>
+        <path d="M356,78 L356,64 Q356,48 340,48 L324,48 Q324,78 356,78 Z" fill="#e8be5a" stroke="#7d5610" stroke-width="2"/>
+        <path d="M24,202 L24,216 Q24,232 40,232 L56,232 Q56,202 24,202 Z" fill="#e8be5a" stroke="#7d5610" stroke-width="2"/>
+        <path d="M356,202 L356,216 Q356,232 340,232 L324,232 Q324,202 356,202 Z" fill="#e8be5a" stroke="#7d5610" stroke-width="2"/>
+        <rect x="54" y="106" width="272" height="84" rx="14" fill="url(#${id}t)" stroke="#8c5a1b" stroke-width="3.5"/>
+        <rect x="62" y="114" width="256" height="68" rx="9" fill="none" stroke="#b87d32" stroke-width="2" stroke-dasharray="6 4"/>
+        <circle cx="72" cy="148" r="6" fill="#69330e" stroke="#e8be5a" stroke-width="2.5"/>
+        <circle cx="308" cy="148" r="6" fill="#69330e" stroke="#e8be5a" stroke-width="2.5"/>
+        <text class="word-text" x="190" y="149" font-size="${fs}" fill="#3b1b06">${word}</text>
+      </svg>`;
+    }
+
+    if (d === 1) {
+      return `
+      <svg viewBox="0 0 380 250">
+        <defs>
+          <linearGradient id="${id}b" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#3cd1c5"/>
+            <stop offset="48%" stop-color="#199e93"/>
+            <stop offset="100%" stop-color="#0d635c"/>
+          </linearGradient>
+          <linearGradient id="${id}t" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#ffd56b"/>
+            <stop offset="100%" stop-color="#f2a629"/>
+          </linearGradient>
+        </defs>
+        <rect x="136" y="16" width="12" height="40" rx="4" fill="#9fb0bf"/>
+        <rect x="232" y="16" width="12" height="40" rx="4" fill="#9fb0bf"/>
+        <rect x="128" y="8" width="124" height="18" rx="9" fill="#2b3845"/>
+        <rect x="28" y="48" width="324" height="184" rx="28" fill="url(#${id}b)" stroke="#08403b" stroke-width="4"/>
+        <g stroke="#8cf5ec" stroke-width="4" opacity="0.32">
+          <line x1="68" y1="62" x2="68" y2="218"/>
+          <line x1="114" y1="62" x2="114" y2="218"/>
+          <line x1="160" y1="62" x2="160" y2="218"/>
+          <line x1="220" y1="62" x2="220" y2="218"/>
+          <line x1="266" y1="62" x2="266" y2="218"/>
+          <line x1="312" y1="62" x2="312" y2="218"/>
+        </g>
+        <path d="M28,84 L28,74 Q28,48 54,48 L72,48 Q56,74 28,84 Z" fill="#1b2a36"/>
+        <path d="M352,84 L352,74 Q352,48 326,48 L308,48 Q324,74 352,84 Z" fill="#1b2a36"/>
+        <rect x="50" y="96" width="280" height="88" rx="16" fill="url(#${id}t)" stroke="#8c4e08" stroke-width="3.5"/>
+        <rect x="50" y="96" width="280" height="16" rx="8" fill="#d96b14" opacity="0.5"/>
+        <text class="word-text" x="190" y="146" font-size="${fs}" fill="#2b1904">${word}</text>
+      </svg>`;
+    }
+
+    if (d === 2) {
+      return `
+      <svg viewBox="0 0 380 250">
+        <defs>
+          <linearGradient id="${id}b" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#deb47e"/>
+            <stop offset="55%" stop-color="#c4935a"/>
+            <stop offset="100%" stop-color="#9e6f3a"/>
+          </linearGradient>
+          <linearGradient id="${id}t" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#355c7d"/>
+            <stop offset="100%" stop-color="#203b54"/>
+          </linearGradient>
+        </defs>
+        <rect x="30" y="38" width="320" height="194" rx="12" fill="url(#${id}b)" stroke="#6e4820" stroke-width="4"/>
+        <rect x="30" y="42" width="320" height="24" fill="#b38249" opacity="0.6"/>
+        <line x1="190" y1="38" x2="190" y2="232" stroke="#f2dec0" stroke-width="7"/>
+        <line x1="30" y1="135" x2="350" y2="135" stroke="#f2dec0" stroke-width="7"/>
+        <line x1="190" y1="38" x2="190" y2="232" stroke="#a88050" stroke-width="2" stroke-dasharray="6 5"/>
+        <circle cx="316" cy="70" r="19" fill="#c0392b" stroke="#7d1f16" stroke-width="3"/>
+        <circle cx="316" cy="70" r="12" fill="none" stroke="#f1948a" stroke-width="2"/>
+        <rect x="48" y="92" width="284" height="88" rx="14" fill="url(#${id}t)" stroke="#f7e2b8" stroke-width="4"/>
+        <rect x="56" y="100" width="268" height="72" rx="9" fill="none" stroke="#e74c3c" stroke-width="2.5" stroke-dasharray="10 6"/>
+        <text class="word-text" x="190" y="137" font-size="${fs}" fill="#fff8e6">${word}</text>
+      </svg>`;
+    }
+
+    if (d === 3) {
+      return `
+      <svg viewBox="0 0 380 250">
+        <defs>
+          <linearGradient id="${id}w" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#e3b673"/>
+            <stop offset="100%" stop-color="#b58341"/>
+          </linearGradient>
+          <linearGradient id="${id}t" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#4e6e58"/>
+            <stop offset="100%" stop-color="#2e4a37"/>
+          </linearGradient>
+        </defs>
+        <rect x="28" y="38" width="324" height="194" rx="10" fill="url(#${id}w)" stroke="#664319" stroke-width="4"/>
+        <line x1="30" y1="86" x2="350" y2="86" stroke="#7d5320" stroke-width="3"/>
+        <line x1="30" y1="135" x2="350" y2="135" stroke="#7d5320" stroke-width="3"/>
+        <line x1="30" y1="184" x2="350" y2="184" stroke="#7d5320" stroke-width="3"/>
+        <rect x="28" y="38" width="324" height="194" rx="8" fill="none" stroke="#946429" stroke-width="18"/>
+        <rect x="28" y="38" width="324" height="194" rx="8" fill="none" stroke="#5c3a11" stroke-width="3"/>
+        <g fill="#455563" stroke="#222d36" stroke-width="2">
+          <rect x="24" y="34" width="30" height="30" rx="4"/>
+          <rect x="326" y="34" width="30" height="30" rx="4"/>
+          <rect x="24" y="206" width="30" height="30" rx="4"/>
+          <rect x="326" y="206" width="30" height="30" rx="4"/>
+        </g>
+        <rect x="52" y="90" width="276" height="90" rx="12" fill="url(#${id}t)" stroke="#d9c08c" stroke-width="3.5"/>
+        <circle cx="66" cy="104" r="4" fill="#d9c08c"/>
+        <circle cx="314" cy="104" r="4" fill="#d9c08c"/>
+        <circle cx="66" cy="166" r="4" fill="#d9c08c"/>
+        <circle cx="314" cy="166" r="4" fill="#d9c08c"/>
+        <text class="word-text" x="190" y="136" font-size="${fs}" fill="#fff7e0">${word}</text>
+      </svg>`;
+    }
+
+    if (d === 4) {
+      return `
+      <svg viewBox="0 0 380 250">
+        <defs>
+          <linearGradient id="${id}b" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#d63c48"/>
+            <stop offset="55%" stop-color="#a8202c"/>
+            <stop offset="100%" stop-color="#70111a"/>
+          </linearGradient>
+          <linearGradient id="${id}t" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#ffecc2"/>
+            <stop offset="100%" stop-color="#ebc67f"/>
+          </linearGradient>
+        </defs>
+        <path d="M148,50 Q190,14 232,50" fill="none" stroke="#521015" stroke-width="14" stroke-linecap="round"/>
+        <rect x="26" y="46" width="328" height="186" rx="20" fill="url(#${id}b)" stroke="#4f0d13" stroke-width="4"/>
+        <rect x="26" y="72" width="328" height="12" fill="#e6b84c"/>
+        <rect x="26" y="196" width="328" height="12" fill="#e6b84c"/>
+        <g fill="#fff0b3">
+          <circle cx="52" cy="78" r="3.5"/><circle cx="110" cy="78" r="3.5"/><circle cx="190" cy="78" r="3.5"/><circle cx="270" cy="78" r="3.5"/><circle cx="328" cy="78" r="3.5"/>
+          <circle cx="52" cy="202" r="3.5"/><circle cx="110" cy="202" r="3.5"/><circle cx="190" cy="202" r="3.5"/><circle cx="270" cy="202" r="3.5"/><circle cx="328" cy="202" r="3.5"/>
+        </g>
+        <rect x="52" y="98" width="276" height="84" rx="18" fill="url(#${id}t)" stroke="#7a1720" stroke-width="3.5"/>
+        <rect x="60" y="106" width="260" height="68" rx="12" fill="none" stroke="#c99334" stroke-width="2"/>
+        <text class="word-text" x="190" y="141" font-size="${fs}" fill="#4a0e13">${word}</text>
+      </svg>`;
+    }
+
+    return `
+    <svg viewBox="0 0 380 250">
+      <defs>
+        <linearGradient id="${id}b" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#8c9e46"/>
+          <stop offset="55%" stop-color="#64752b"/>
+          <stop offset="100%" stop-color="#414d19"/>
+        </linearGradient>
+        <linearGradient id="${id}t" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#ffcf5c"/>
+          <stop offset="100%" stop-color="#e39d24"/>
+        </linearGradient>
+      </defs>
+      <path d="M120,66 Q190,2 260,66" fill="none" stroke="#5c3918" stroke-width="14" stroke-linecap="round"/>
+      <rect x="22" y="54" width="336" height="176" rx="52" fill="url(#${id}b)" stroke="#2e3810" stroke-width="4"/>
+      <rect x="92" y="54" width="24" height="176" fill="#70451d"/>
+      <rect x="264" y="54" width="24" height="176" fill="#70451d"/>
+      <line x1="60" y1="84" x2="320" y2="84" stroke="#f0c75e" stroke-width="4" stroke-dasharray="6 4"/>
+      <rect x="52" y="100" width="276" height="86" rx="20" fill="url(#${id}t)" stroke="#5c3918" stroke-width="4"/>
+      <rect x="60" y="108" width="260" height="70" rx="14" fill="none" stroke="#8c541b" stroke-width="2" stroke-dasharray="7 5"/>
+      <text class="word-text" x="190" y="144" font-size="${fs}" fill="#2e1d08">${word}</text>
+    </svg>`;
+  }
+
+  /* =========================================================
+     5. GAME STATE & INFINITE GENERATOR
+     ========================================================= */
+  let lang = 'uk';
+  let bag = { uk: [], ru: [] };
+  let currentItem = null;
+  let currentDesign = 0;
+  let isAnimating = false;
+  let successCount = 0;
+  let wrongCount = 0;
+
+  const dock = document.getElementById('luggage-dock');
+  const beltSlats = document.getElementById('belt-slats');
+  const rollers = document.querySelectorAll('.roller-wheel');
+  const stations = Array.from(document.querySelectorAll('.station'));
+  const langBtn = document.getElementById('lang-btn');
+  const nextBtn = document.getElementById('next-btn');
+  const soundBtn = document.getElementById('sound-btn');
+  const soundWaves = document.getElementById('sound-waves');
+
+  function refillBag(l) {
+    const arr = WORDS[l].map((item, idx) => ({ ...item, idx }));
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    bag[l] = arr;
+  }
+
+  function drawNextWord(l) {
+    if (bag[l].length === 0) refillBag(l);
+    return bag[l].pop();
+  }
+
+  function setBeltMoving(on) {
+    beltSlats.classList.toggle('moving', on);
+    rollers.forEach(r => r.classList.toggle('moving', on));
+  }
+
+  function updateStationLabels() {
+    const cfg = LABELS[lang];
+    langBtn.textContent = cfg.btn;
+    const ln = document.getElementById('label-noun');
+    const la = document.getElementById('label-adj');
+    const lv = document.getElementById('label-verb');
+    ln.textContent = cfg.noun; ln.setAttribute('font-size', cfg.nounSize);
+    la.textContent = cfg.adj;  la.setAttribute('font-size', cfg.adjSize);
+    lv.textContent = cfg.verb; lv.setAttribute('font-size', cfg.verbSize);
+  }
+
+  /* =========================================================
+     6. SPAWN & INTERACTION (DRAG-AND-DROP + CLICK-TO-LAUNCH)
+     ========================================================= */
+  let activeLuggageEl = null;
+
+  function spawnLuggage(itemOverride = null) {
+    isAnimating = false;
+    dock.innerHTML = '';
+
+    currentItem = itemOverride || drawNextWord(lang);
+    currentDesign = (currentDesign + 1 + Math.floor(Math.random() * 4)) % 6;
+
+    const el = document.createElement('div');
+    el.className = 'luggage-item';
+    el.innerHTML = buildLuggageSVG(currentItem.w, currentDesign);
+    dock.appendChild(el);
+    activeLuggageEl = el;
+
+    setBeltMoving(true);
+    sfx.playRoll();
+    el.style.transition = 'none';
+    el.style.transform = 'translateX(-68vw) rotate(-3deg)';
+    el.offsetHeight;
+
+    el.style.transition = 'transform 0.48s cubic-bezier(0.22, 1, 0.36, 1)';
+    el.style.transform = 'translateX(0px) rotate(0deg)';
+
+    setTimeout(() => {
+      if (activeLuggageEl === el) setBeltMoving(false);
+    }, 480);
+
+    attachDragHandlers(el);
+  }
+
+  function getStationFunnelCenter(stationEl) {
+    const r = stationEl.getBoundingClientRect();
+    return {
+      x: r.left + r.width * 0.59,
+      y: r.top + r.height * 0.55
+    };
+  }
+
+  function findHoveredStation(clientX, clientY) {
+    for (const st of stations) {
+      const r = st.getBoundingClientRect();
+      if (clientX >= r.left - 18 && clientX <= r.right + 18 &&
+          clientY >= r.top - 10 && clientY <= r.bottom + 26) {
+        return st;
+      }
+    }
+    return null;
+  }
+
+  function clearHoverHighlights() {
+    stations.forEach(s => s.classList.remove('drag-over'));
+  }
+
+  function attachDragHandlers(el) {
+    let dragging = false;
+    let startX = 0, startY = 0;
+    let curDX = 0, curDY = 0;
+
+    el.addEventListener('pointerdown', (e) => {
+      if (isAnimating) return;
+      e.preventDefault();
+      dragging = true;
+      el.setPointerCapture(e.pointerId);
+      el.classList.add('dragging');
+      el.style.transition = 'none';
+      startX = e.clientX;
+      startY = e.clientY;
+      curDX = 0;
+      curDY = 0;
+      sfx.playPickup();
+    });
+
+    el.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      curDX = e.clientX - startX;
+      curDY = e.clientY - startY;
+      const tilt = Math.max(-14, Math.min(14, curDX * 0.04));
+      el.style.transform = `translate(${curDX}px, ${curDY}px) rotate(${tilt}deg) scale(1.06)`;
+
+      clearHoverHighlights();
+      const hovered = findHoveredStation(e.clientX, e.clientY);
+      if (hovered) hovered.classList.add('drag-over');
+    });
+
+    function endDrag(e) {
+      if (!dragging) return;
+      dragging = false;
+      el.classList.remove('dragging');
+      clearHoverHighlights();
+
+      const targetStation = findHoveredStation(e.clientX, e.clientY);
+      if (targetStation) {
+        evaluateChoice(el, targetStation, curDX, curDY);
+      } else {
+        el.style.transition = 'transform 0.36s cubic-bezier(0.34, 1.56, 0.64, 1)';
+        el.style.transform = 'translate(0px, 0px) rotate(0deg) scale(1)';
+      }
+    }
+
+    el.addEventListener('pointerup', endDrag);
+    el.addEventListener('pointercancel', endDrag);
+  }
+
+  stations.forEach(st => {
+    st.addEventListener('click', () => {
+      if (isAnimating || !activeLuggageEl) return;
+      evaluateChoice(activeLuggageEl, st, 0, 0, true);
+    });
+  });
+
+  function evaluateChoice(el, stationEl, fromDX, fromDY, launchedByClick = false) {
+    if (isAnimating) return;
+    isAnimating = true;
+
+    const chosenType = stationEl.dataset.type;
+    const isCorrect = chosenType === currentItem.t;
+
+    const dockRect = dock.getBoundingClientRect();
+    const dockCX = dockRect.left + dockRect.width / 2;
+    const dockCY = dockRect.top + dockRect.height / 2;
+    const target = getStationFunnelCenter(stationEl);
+    const dx = target.x - dockCX;
+    const dy = target.y - dockCY;
+
+    if (isCorrect) {
+      successCount++;
+      const variant = successCount;
+      sfx.playSuccess(variant);
+
+      const spinDir = variant % 2 === 0 ? 32 : -32;
+      el.style.transition = launchedByClick
+        ? 'transform 0.36s cubic-bezier(0.32, 0, 0.67, 0), opacity 0.32s ease-in'
+        : 'transform 0.28s cubic-bezier(0.36, 0, 0.66, -0.3), opacity 0.26s ease-in';
+      el.style.transform = `translate(${dx}px, ${dy - 26}px) rotate(${spinDir}deg) scale(0.18)`;
+      el.style.opacity = '0';
+
+      const celebClass = variant % 2 === 0 ? 'celebrate' : 'celebrate-alt';
+      stationEl.classList.remove('celebrate', 'celebrate-alt', 'wrong');
+      void stationEl.offsetWidth;
+      stationEl.classList.add(celebClass);
+
+      setTimeout(() => {
+        spawnCelebration(target.x, target.y, variant);
+      }, launchedByClick ? 190 : 100);
+
+      setTimeout(() => {
+        stationEl.classList.remove('celebrate', 'celebrate-alt');
+        if (activeLuggageEl === el) spawnLuggage();
+      }, 760);
+
+    } else {
+      wrongCount++;
+      const variant = wrongCount;
+      sfx.playWrong(variant);
+
+      const bounceBack = () => {
+        stationEl.classList.remove('wrong', 'celebrate', 'celebrate-alt');
+        void stationEl.offsetWidth;
+        stationEl.classList.add('wrong');
+        spawnSneezeCloud(target.x, target.y + 12);
+
+        el.style.transition = 'transform 0.52s cubic-bezier(0.22, 1.45, 0.36, 1)';
+        el.style.transform = 'translate(0px, 0px) rotate(0deg) scale(1)';
+
+        setTimeout(() => {
+          stationEl.classList.remove('wrong');
+          isAnimating = false;
+        }, 560);
+      };
+
+      if (launchedByClick) {
+        el.style.transition = 'transform 0.22s ease-out';
+        el.style.transform = `translate(${dx}px, ${dy + 18}px) scale(0.86)`;
+        setTimeout(bounceBack, 210);
+      } else {
+        el.style.transition = 'transform 0.1s ease-out';
+        el.style.transform = `translate(${dx}px, ${dy + 15}px) scale(0.92)`;
+        setTimeout(bounceBack, 90);
+      }
+    }
+  }
+
+  /* =========================================================
+     7. CONTROLS: NEXT BUTTON, LANGUAGE TOGGLE, SOUND TOGGLE
+     ========================================================= */
+  nextBtn.addEventListener('click', () => {
+    sfx.playClick();
+    stations.forEach(s => s.classList.remove('celebrate', 'celebrate-alt', 'wrong', 'drag-over'));
+    if (activeLuggageEl) {
+      const oldEl = activeLuggageEl;
+      oldEl.style.transition = 'transform 0.28s ease-in, opacity 0.25s ease-in';
+      oldEl.style.transform = 'translateX(68vw) rotate(6deg)';
+      oldEl.style.opacity = '0';
+    }
+    isAnimating = false;
+    setTimeout(() => spawnLuggage(), 140);
+  });
+
+  langBtn.addEventListener('click', () => {
+    sfx.playClick();
+    lang = lang === 'uk' ? 'ru' : 'uk';
+    updateStationLabels();
+
+    if (currentItem && activeLuggageEl && !isAnimating) {
+      const counterpart = WORDS[lang][currentItem.idx] || drawNextWord(lang);
+      currentItem = { ...counterpart, idx: currentItem.idx };
+      activeLuggageEl.innerHTML = buildLuggageSVG(currentItem.w, currentDesign);
+    } else {
+      spawnLuggage();
+    }
+  });
+
+  soundBtn.addEventListener('click', () => {
+    sfx.muted = !sfx.muted;
+    soundBtn.classList.toggle('muted', sfx.muted);
+    soundWaves.style.opacity = sfx.muted ? '0.15' : '1';
+    if (!sfx.muted) sfx.playClick();
+  });
+
+  updateStationLabels();
+  spawnLuggage();
+})();
+</script>
+</body>
+</html>
