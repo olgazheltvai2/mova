@@ -1,0 +1,1791 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Олімпійський старт — Порядкова лічба</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #1b2838;
+  }
+  #game-container {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .top-controls {
+    position: absolute;
+    top: 16px;
+    right: 20px;
+    display: flex;
+    gap: 12px;
+    z-index: 20;
+  }
+  .btn-pill {
+    cursor: pointer;
+    border: 3px solid #fff;
+    border-radius: 30px;
+    padding: 10px 22px;
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    box-shadow: 0 6px 0 rgba(0,0,0,0.28), 0 10px 20px rgba(0,0,0,0.25);
+    transition: transform 0.12s ease, box-shadow 0.12s ease, filter 0.15s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .btn-pill:hover {
+    filter: brightness(1.07);
+    transform: translateY(-2px);
+  }
+  .btn-pill:active {
+    transform: translateY(3px);
+    box-shadow: 0 2px 0 rgba(0,0,0,0.28);
+  }
+  #lang-btn {
+    background: linear-gradient(135deg, #ff9f1c, #ffbf69);
+    color: #2b1d00;
+  }
+  #next-btn {
+    background: linear-gradient(135deg, #2ec4b6, #20a4f3);
+    color: #ffffff;
+  }
+  #menu-btn {
+    background: linear-gradient(135deg, #e71d36, #ff5964);
+    color: #ffffff;
+    display: none;
+  }
+</style>
+</head>
+<body>
+<div id="game-container">
+  <canvas id="gameCanvas"></canvas>
+  <div class="top-controls">
+    <button id="menu-btn" class="btn-pill">1–4</button>
+    <button id="lang-btn" class="btn-pill">укр</button>
+    <button id="next-btn" class="btn-pill">далі ➔</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  const langBtn = document.getElementById('lang-btn');
+  const nextBtn = document.getElementById('next-btn');
+  const menuBtn = document.getElementById('menu-btn');
+
+  // --- AUDIO SYNTHESIZER (Web Audio API, no external files) ---
+  let audioCtx = null;
+  function initAudio() {
+    if (!audioCtx) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume();
+    }
+  }
+
+  function playTone(freq, type, duration, delay = 0, vol = 0.18, slideTo = null) {
+    try {
+      initAudio();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      const now = audioCtx.currentTime + delay;
+      osc.frequency.setValueAtTime(freq, now);
+      if (slideTo) {
+        osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+      }
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(vol, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + duration + 0.02);
+    } catch (e) {}
+  }
+
+  function playSoundEffect(kind) {
+    if (kind === 'click') {
+      playTone(520, 'sine', 0.09, 0, 0.12, 680);
+    } else if (kind === 'correct') {
+      const notes = [523.25, 659.25, 783.99, 1046.50];
+      notes.forEach((n, i) => playTone(n, 'triangle', 0.22, i * 0.07, 0.2));
+      playTone(880, 'sine', 0.15, 0.05, 0.1, 1320);
+    } else if (kind === 'wrong') {
+      // Funny boing / wobble
+      playTone(320, 'sawtooth', 0.18, 0, 0.14, 190);
+      playTone(240, 'triangle', 0.24, 0.12, 0.16, 150);
+    } else if (kind === 'whistle') {
+      // Coach whistle!
+      playTone(2800, 'sine', 0.35, 0, 0.12, 2950);
+      playTone(2720, 'sine', 0.35, 0.02, 0.1, 2880);
+    } else if (kind === 'victory') {
+      const fanfare = [523.25, 523.25, 523.25, 659.25, 783.99, 659.25, 1046.50];
+      const times = [0, 0.12, 0.24, 0.36, 0.52, 0.68, 0.84];
+      const durs = [0.1, 0.1, 0.1, 0.14, 0.14, 0.14, 0.45];
+      fanfare.forEach((n, i) => playTone(n, 'triangle', durs[i], times[i], 0.22));
+    }
+  }
+
+  // --- LOCALIZATION (UKR / RUS) ---
+  let lang = 'uk'; // 'uk' or 'ru'
+  const I18N = {
+    uk: {
+      langBtn: 'укр',
+      nextBtn: 'далі ➔',
+      grades: ['1 клас', '2 клас', '3 клас', '4 клас'],
+      leftSide: 'ЗЛІВА',
+      rightSide: 'СПРАВА',
+      first: 'перший',
+      second: 'другий',
+      third: 'третій',
+      fourth: 'четвертий',
+      fifth: 'п’ятий',
+      sixth: 'шостий',
+      seventh: 'сьомий',
+      eighth: 'восьмий',
+      ninth: 'дев’ятий',
+      tenth: 'десятий',
+      ordinalsGen: [
+        '', 'перший', 'другий', 'третій', 'четвертий', 'п’ятий',
+        'шостий', 'сьомий', 'восьмий', 'дев’ятий', 'десятий',
+        'одинадцятий', 'дванадцятий', 'тринадцятий', 'чотирнадцятий', 'п’ятнадцятий'
+      ],
+      animals: [
+        { id: 'fox', name: 'Лисеня', color: '#ff7b00', ear: '#3d1c00', accent: '#fff3e0' },
+        { id: 'bunny', name: 'Зайчик', color: '#8ecae6', ear: '#ffb5a7', accent: '#ffffff' },
+        { id: 'bear', name: 'Ведмедик', color: '#9c6644', ear: '#ddb892', accent: '#ede0d4' },
+        { id: 'frog', name: 'Жабеня', color: '#52b788', ear: '#b7e4c7', accent: '#d8f3dc' },
+        { id: 'tiger', name: 'Тигреня', color: '#f77f00', ear: '#1d1e2c', accent: '#fcbf49' },
+        { id: 'panda', name: 'Панда', color: '#f8f9fa', ear: '#212529', accent: '#adb5bd' },
+        { id: 'koala', name: 'Коала', color: '#8d99ae', ear: '#edf2f4', accent: '#2b2d42' },
+        { id: 'cheetah', name: 'Гепард', color: '#ffd166', ear: '#6b4423', accent: '#fff8e7' }
+      ],
+      q_g1_spot: (ord, dir) => `Який за ліком ${dir}? Натисни на спортсмена!`,
+      q_g1_who: (ord, dir) => `Хто стоїть ${ord} ${dir}?`,
+      q_g1_between: (a, b) => `Хто біжить між ${a} та ${b} зліва?`,
+      q_g2_before: (k, dir) => `Скільки бігунів стоїть попереду, якщо ти ${k}-й ${dir}?`,
+      q_g2_total: (l, r) => `Зліва ти ${l}-й, а справа ${r}-й. Скільки всього бігунів?`,
+      q_g2_shift: (start, step) => `Спортсмен був ${start}-м зліва і перейшов на ${step} доріжки вправо. Яким він став?`,
+      q_g3_num: (n, ord) => `Номери на доріжках йдуть через 10: 10, 20, 30... Який номер у ${ord}-го бігуна?`,
+      q_g3_mult: (k, perGroup) => `У кожній групі по ${perGroup} бігунів. Яким за порядком фінішує останній у ${k}-й групі?`,
+      q_g3_rev: (total, fromLeft) => `На старті ${total} бігунів. Спортсмен ${fromLeft}-й зліва. Який він справа?`,
+      q_g4_cycle: (n, len) => `Прапорці на доріжках: Червоний, Синій, Зелений, Жовтий (по колу). Якого кольору ${n}-й прапорець?`,
+      q_g4_both: (l, r) => `Тренер порахував: попереду лідера ${l} бігунів, а позаду — ${r}. Який він за порядком з початку?`,
+      q_g4_gap: (a, b) => `Між ${a}-м і ${b}-м бігуном рівні проміжки по 15 м. Скільки метрів між ними?`,
+      colors: ['Червоний', 'Синій', 'Зелений', 'Жовтий']
+    },
+    ru: {
+      langBtn: 'рус',
+      nextBtn: 'далее ➔',
+      grades: ['1 класс', '2 класс', '3 класс', '4 класс'],
+      leftSide: 'СЛЕВА',
+      rightSide: 'СПРАВА',
+      first: 'первый',
+      second: 'второй',
+      third: 'третий',
+      fourth: 'четвёртый',
+      fifth: 'пятый',
+      sixth: 'шестой',
+      seventh: 'седьмой',
+      eighth: 'восьмой',
+      ninth: 'девятый',
+      tenth: 'десятый',
+      ordinalsGen: [
+        '', 'первый', 'второй', 'третий', 'четвёртый', 'пятый',
+        'шестой', 'седьмой', 'восьмой', 'девятый', 'десятый',
+        'одиннадцатый', 'двенадцатый', 'тринадцатый', 'четырнадцатый', 'пятнадцатый'
+      ],
+      animals: [
+        { id: 'fox', name: 'Лисёнок', color: '#ff7b00', ear: '#3d1c00', accent: '#fff3e0' },
+        { id: 'bunny', name: 'Зайчик', color: '#8ecae6', ear: '#ffb5a7', accent: '#ffffff' },
+        { id: 'bear', name: 'Мишутка', color: '#9c6644', ear: '#ddb892', accent: '#ede0d4' },
+        { id: 'frog', name: 'Лягушонок', color: '#52b788', ear: '#b7e4c7', accent: '#d8f3dc' },
+        { id: 'tiger', name: 'Тигрёнок', color: '#f77f00', ear: '#1d1e2c', accent: '#fcbf49' },
+        { id: 'panda', name: 'Панда', color: '#f8f9fa', ear: '#212529', accent: '#adb5bd' },
+        { id: 'koala', name: 'Коала', color: '#8d99ae', ear: '#edf2f4', accent: '#2b2d42' },
+        { id: 'cheetah', name: 'Гепард', color: '#ffd166', ear: '#6b4423', accent: '#fff8e7' }
+      ],
+      q_g1_spot: (ord, dir) => `Кто по счёту ${ord} ${dir}? Нажми на спортсмена!`,
+      q_g1_who: (ord, dir) => `Кто стоит ${ord} ${dir}?`,
+      q_g1_between: (a, b) => `Кто бежит между ${a}-м и ${b}-м слева?`,
+      q_g2_before: (k, dir) => `Сколько бегунов стоит впереди, если ты ${k}-й ${dir}?`,
+      q_g2_total: (l, r) => `Слева ты ${l}-й, а справа ${r}-й. Сколько всего бегунов?`,
+      q_g2_shift: (start, step) => `Спортсмен был ${start}-м слева и перешёл на ${step} дорожки вправо. Каким он стал?`,
+      q_g3_num: (n, ord) => `Номера на дорожках идут через 10: 10, 20, 30... Какой номер у ${ord}-го бегуна?`,
+      q_g3_mult: (k, perGroup) => `В каждой группе по ${perGroup} бегунов. Каким по порядку финиширует последний в ${k}-й группе?`,
+      q_g3_rev: (total, fromLeft) => `На старте ${total} бегунов. Спортсмен ${fromLeft}-й слева. Какой он справа?`,
+      q_g4_cycle: (n, len) => `Флажки на дорожках: Красный, Синий, Зелёный, Жёлтый (по кругу). Какого цвета ${n}-й флажок?`,
+      q_g4_both: (l, r) => `Тренер посчитал: впереди лидера ${l} бегунов, а позади — ${r}. Какой он по порядку с начала?`,
+      q_g4_gap: (a, b) => `Между ${a}-м и ${b}-м бегуном равные промежутки по 15 м. Сколько метров между ними?`,
+      colors: ['Красный', 'Синий', 'Зелёный', 'Жёлтый']
+    }
+  };
+
+  // --- GAME STATE ---
+  let W = window.innerWidth;
+  let H = window.innerHeight;
+  let screenMode = 'menu'; // 'menu' | 'play' | 'victory'
+  let selectedGrade = 1; // 1..4
+  let stageProgress = 0; // 0..5 (5 stages to reach finish line & gold cup!)
+  const MAX_STAGES = 5;
+
+  let currentTask = null;
+  let runners = [];
+  let hoveredRunner = -1;
+  let hoveredOption = -1;
+  let hoveredMenuCard = -1;
+
+  // Animations & Particles
+  let time = 0;
+  let particles = [];
+  let confetti = [];
+  let coachState = {
+    x: 0,
+    y: 0,
+    mood: 'happy', // 'happy' | 'cheer' | 'oops' | 'whistle'
+    moodTimer: 0,
+    jumpOffset: 0,
+    wobbleAngle: 0,
+    capFly: 0
+  };
+  let crowdWave = 0;
+  let ribbonBroken = false;
+  let ribbonBreakAnim = 0;
+  let screenShake = 0;
+
+  // --- RESIZE ---
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // --- HELPERS ---
+  function randInt(min, max) {
+    return Math.floor(Math.random() * (max - min + 1)) + min;
+  }
+  function shuffle(arr) {
+    const copy = arr.slice();
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
+  // --- PROCEDURAL TASK GENERATOR (Grades 1 to 4, Ordinal Counting Theme) ---
+  function generateTask(grade) {
+    const T = I18N[lang];
+    const pool = shuffle(T.animals);
+    let count = grade === 1 ? randInt(5, 8) : (grade === 2 ? randInt(6, 8) : 8);
+
+    runners = [];
+    for (let i = 0; i < count; i++) {
+      runners.push({
+        index: i,
+        animal: pool[i % pool.length],
+        jerseyNum: i + 1,
+        bobPhase: Math.random() * Math.PI * 2,
+        scale: 1,
+        jumpY: 0,
+        spin: 0,
+        highlight: 0,
+        wrongShake: 0,
+        showNumber: false
+      });
+    }
+
+    if (grade === 1) {
+      // Grade 1: Direct interactive click on runner OR choice of who stands N-th from left/right
+      const mode = randInt(0, 2);
+      if (mode === 0 || mode === 1) {
+        const fromRight = mode === 1;
+        const targetPos = randInt(1, count); // 1-based
+        const targetIdx = fromRight ? (count - targetPos) : (targetPos - 1);
+        const dirText = fromRight ? T.rightSide : T.leftSide;
+        const ordText = T.ordinalsGen[targetPos];
+        return {
+          type: 'click_runner',
+          targetIdx,
+          fromRight,
+          targetPos,
+          getPrompt: () => {
+            const locT = I18N[lang];
+            const d = fromRight ? locT.rightSide : locT.leftSide;
+            const o = locT.ordinalsGen[targetPos];
+            return lang === 'uk'
+              ? `Натисни на спортсмена, який стоїть ${o} ${d}!`
+              : `Нажми на спортсмена, который стоит ${o} ${d}!`;
+          },
+          options: []
+        };
+      } else {
+        // Who is between A and B from left?
+        const midPos = randInt(2, count - 1);
+        const targetIdx = midPos - 1;
+        return {
+          type: 'click_runner',
+          targetIdx,
+          fromRight: false,
+          targetPos: midPos,
+          getPrompt: () => {
+            const locT = I18N[lang];
+            return locT.q_g1_between(midPos - 1, midPos + 1);
+          },
+          options: []
+        };
+      }
+    }
+
+    if (grade === 2) {
+      // Grade 2: Two-step ordinal logic within 100
+      const subtype = randInt(0, 2);
+      if (subtype === 0) {
+        // How many runners ahead if you are K-th? (with larger virtual crowd up to 45)
+        const total = randInt(18, 45);
+        const pos = randInt(7, total - 2);
+        const ans = pos - 1;
+        const highlightIdx = randInt(0, count - 1);
+        runners[highlightIdx].highlight = 1;
+        runners[highlightIdx].jerseyNum = pos;
+        runners[highlightIdx].showNumber = true;
+        const opts = makeNumOptions(ans, 1, total);
+        return {
+          type: 'options',
+          answer: ans,
+          highlightIdx,
+          getPrompt: () => {
+            const locT = I18N[lang];
+            return lang === 'uk'
+              ? `У забігу ${total} бігунів. Виділений спортсмен — ${pos}-й від старту. Скільки бігунів попереду нього?`
+              : `В забеге ${total} бегунов. Выделенный спортсмен — ${pos}-й от старта. Сколько бегунов впереди него?`;
+          },
+          options: opts.map(v => ({ value: v, label: String(v) }))
+        };
+      } else if (subtype === 1) {
+        // K-th from left and M-th from right -> total runners
+        const leftPos = randInt(6, 24);
+        const rightPos = randInt(5, 22);
+        const ans = leftPos + rightPos - 1;
+        const highlightIdx = randInt(1, count - 2);
+        runners[highlightIdx].highlight = 1;
+        const opts = makeNumOptions(ans, 5, 60);
+        return {
+          type: 'options',
+          answer: ans,
+          highlightIdx,
+          getPrompt: () => {
+            const locT = I18N[lang];
+            return locT.q_g2_total(leftPos, rightPos);
+          },
+          options: opts.map(v => ({ value: v, label: String(v) }))
+        };
+      } else {
+        // Shift track position
+        const startPos = randInt(4, 28);
+        const shift = randInt(5, 19);
+        const ans = startPos + shift;
+        const highlightIdx = randInt(0, count - 2);
+        runners[highlightIdx].highlight = 1;
+        const opts = makeNumOptions(ans, 5, 60);
+        return {
+          type: 'options',
+          answer: ans,
+          highlightIdx,
+          getPrompt: () => {
+            const locT = I18N[lang];
+            return locT.q_g2_shift(startPos, shift);
+          },
+          options: opts.map(v => ({ value: v, label: `${v}-м` }))
+        };
+      }
+    }
+
+    if (grade === 3) {
+      // Grade 3: Numbers up to 1000, multiplication/division in ordinal sequences
+      const subtype = randInt(0, 2);
+      if (subtype === 0) {
+        // Arithmetic progression of bib numbers: step = 10, 20, 25, or 50
+        const steps = [10, 20, 25, 50, 100];
+        const step = steps[randInt(0, steps.length - 1)];
+        const nth = randInt(6, 12);
+        const ans = nth * step;
+        runners.forEach((r, idx) => {
+          if (idx < 3) {
+            r.jerseyNum = (idx + 1) * step;
+            r.showNumber = true;
+          } else {
+            r.jerseyNum = '?';
+            r.showNumber = true;
+          }
+        });
+        const opts = makeNumOptions(ans, step, 1000);
+        return {
+          type: 'options',
+          answer: ans,
+          getPrompt: () => {
+            const locT = I18N[lang];
+            return lang === 'uk'
+              ? `Номери йдуть по порядку: ${step}, ${step * 2}, ${step * 3}... Який номер отримає ${nth}-й бігун?`
+              : `Номера идут по порядку: ${step}, ${step * 2}, ${step * 3}... Какой номер получит ${nth}-й бегун?`;
+          },
+          options: opts.map(v => ({ value: v, label: `№ ${v}` }))
+        };
+      } else if (subtype === 1) {
+        // Groups of M runners -> last in K-th group
+        const perGroup = randInt(6, 15);
+        const groupNum = randInt(7, 18);
+        const ans = perGroup * groupNum;
+        const opts = makeNumOptions(ans, 20, 400);
+        return {
+          type: 'options',
+          answer: ans,
+          getPrompt: () => I18N[lang].q_g3_mult(groupNum, perGroup),
+          options: opts.map(v => ({ value: v, label: `${v}-м` }))
+        };
+      } else {
+        // Reverse ordinal in large marathon (up to 500)
+        const total = randInt(120, 450);
+        const fromLeft = randInt(25, 110);
+        const ans = total - fromLeft + 1;
+        const opts = makeNumOptions(ans, 10, total);
+        return {
+          type: 'options',
+          answer: ans,
+          getPrompt: () => I18N[lang].q_g3_rev(total, fromLeft),
+          options: opts.map(v => ({ value: v, label: `${v}-й` }))
+        };
+      }
+    }
+
+    // Grade 4: Multi-digit numbers, modulo cycles, distances between ordinal positions
+    const subtype = randInt(0, 2);
+    if (subtype === 0) {
+      // Cyclic color pattern for N-th flag (N > 1000)
+      const bigN = randInt(1005, 4850);
+      const rem = (bigN - 1) % 4; // 0..3
+      return {
+        type: 'options',
+        answer: rem,
+        getPrompt: () => I18N[lang].q_g4_cycle(bigN, 4),
+        options: [0, 1, 2, 3].map(idx => ({
+          value: idx,
+          label: I18N[lang].colors[idx],
+          swatch: ['#ef233c', '#3a86ff', '#2ec4b6', '#ffbe0b'][idx]
+        }))
+      };
+    } else if (subtype === 1) {
+      // Ahead + behind with multi-digit numbers
+      const ahead = randInt(1240, 4500);
+      const behind = randInt(1100, 3900);
+      const ans = ahead + 1;
+      const distractors = [ahead, ahead + behind, ahead + behind + 1].filter(v => v !== ans);
+      while (distractors.length < 3) {
+        const d = ans + randInt(-10, 10);
+        if (d > 0 && d !== ans && !distractors.includes(d)) distractors.push(d);
+      }
+      const allOpts = shuffle([ans, ...distractors.slice(0, 3)]);
+      return {
+        type: 'options',
+        answer: ans,
+        getPrompt: () => I18N[lang].q_g4_both(ahead, behind),
+        options: allOpts.map(v => ({ value: v, label: `${v}-й` }))
+      };
+    } else {
+      // Distance between A-th and B-th runner with equal intervals
+      const a = randInt(12, 35);
+      const b = a + randInt(15, 40);
+      const stepM = [15, 20, 25, 50][randInt(0, 3)];
+      const ans = (b - a) * stepM;
+      const opts = makeNumOptions(ans, 50, 3000);
+      return {
+        type: 'options',
+        answer: ans,
+        getPrompt: () => {
+          return lang === 'uk'
+            ? `Між кожними двома сусідніми бігунами по ${stepM} м. Скільки метрів між ${a}-м і ${b}-м бігуном?`
+            : `Между каждыми двумя соседними бегунами по ${stepM} м. Сколько метров между ${a}-м и ${b}-м бегуном?`;
+        },
+        options: opts.map(v => ({ value: v, label: `${v} м` }))
+      };
+    }
+  }
+
+  function makeNumOptions(correct, minVal, maxVal) {
+    const set = new Set([correct]);
+    const offsets = [-1, 1, -2, 2, -10, 10, -5, 5, 15, -15];
+    let guard = 0;
+    while (set.size < 4 && guard < 100) {
+      guard++;
+      const off = offsets[randInt(0, offsets.length - 1)];
+      const cand = correct + off;
+      if (cand >= minVal && cand !== correct) {
+        set.add(cand);
+      }
+    }
+    while (set.size < 4) {
+      set.add(correct + set.size + 1);
+    }
+    return shuffle([...set]);
+  }
+
+  // --- PARTICLES & CONFETTI ---
+  function spawnBurst(x, y, colors, count = 28) {
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+      const spd = randInt(4, 13);
+      particles.push({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 3,
+        size: randInt(5, 11),
+        color: colors[i % colors.length],
+        life: 1,
+        decay: 0.018 + Math.random() * 0.015,
+        shape: i % 3 // 0 circle, 1 star, 2 rect
+      });
+    }
+  }
+
+  function spawnConfetti(count = 90) {
+    const palette = ['#ff595e', '#ffca3a', '#8ac926', '#1982c4', '#6a4c93', '#ff9f1c'];
+    for (let i = 0; i < count; i++) {
+      confetti.push({
+        x: Math.random() * W,
+        y: -20 - Math.random() * H * 0.5,
+        vx: (Math.random() - 0.5) * 3,
+        vy: 2.5 + Math.random() * 4,
+        w: randInt(8, 15),
+        h: randInt(5, 10),
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 0.15,
+        color: palette[i % palette.length]
+      });
+    }
+  }
+
+  // --- GAME FLOW ---
+  function startGrade(grade) {
+    selectedGrade = grade;
+    stageProgress = 0;
+    ribbonBroken = false;
+    ribbonBreakAnim = 0;
+    confetti = [];
+    screenMode = 'play';
+    menuBtn.style.display = 'flex';
+    playSoundEffect('whistle');
+    coachState.mood = 'whistle';
+    coachState.moodTimer = 1.2;
+    currentTask = generateTask(selectedGrade);
+  }
+
+  function advanceNext() {
+    playSoundEffect('click');
+    if (screenMode === 'menu') {
+      startGrade(1);
+      return;
+    }
+    if (screenMode === 'victory') {
+      stageProgress = 0;
+      ribbonBroken = false;
+      ribbonBreakAnim = 0;
+      confetti = [];
+      screenMode = 'play';
+    }
+    currentTask = generateTask(selectedGrade);
+  }
+
+  function handleAnswer(isCorrect, x, y, runnerIdx = -1) {
+    if (isCorrect) {
+      playSoundEffect('correct');
+      stageProgress++;
+      crowdWave = 1.5;
+      coachState.mood = 'cheer';
+      coachState.moodTimer = 1.4;
+      coachState.jumpOffset = -35;
+      coachState.capFly = 1;
+
+      if (runnerIdx >= 0 && runners[runnerIdx]) {
+        runners[runnerIdx].jumpY = -45;
+        runners[runnerIdx].spin = Math.PI * 2;
+        runners[runnerIdx].showNumber = true;
+      } else {
+        runners.forEach((r, i) => {
+          r.jumpY = -25 - (i % 2) * 15;
+          r.showNumber = true;
+        });
+      }
+
+      spawnBurst(x, y, ['#ffbe0b', '#fb5607', '#ff006e', '#8338ec', '#3a86ff', '#06d6a0'], 36);
+
+      if (stageProgress >= MAX_STAGES) {
+        ribbonBroken = true;
+        ribbonBreakAnim = 0.01;
+        setTimeout(() => {
+          screenMode = 'victory';
+          playSoundEffect('victory');
+          spawnConfetti(120);
+        }, 750);
+      } else {
+        setTimeout(() => {
+          if (screenMode === 'play') {
+            currentTask = generateTask(selectedGrade);
+          }
+        }, 850);
+      }
+    } else {
+      // Friendly, funny non-punitive reaction
+      playSoundEffect('wrong');
+      screenShake = 10;
+      coachState.mood = 'oops';
+      coachState.moodTimer = 1.3;
+      coachState.wobbleAngle = 0.35;
+      if (runnerIdx >= 0 && runners[runnerIdx]) {
+        runners[runnerIdx].wrongShake = 1;
+        runners[runnerIdx].showNumber = true; // helpful visual hint!
+      } else {
+        // Reveal runner numbers as gentle visual clue
+        runners.forEach(r => r.showNumber = true);
+      }
+      spawnBurst(x, y, ['#ffadad', '#ffd6a5', '#fdffb6'], 14);
+    }
+  }
+
+  // --- DRAWING UTILITIES ---
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  // --- DRAW LIVING STADIUM BACKGROUND ---
+  function drawStadiumBackground() {
+    // 1. Vibrant Sky with clouds & sun rays
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, H * 0.48);
+    skyGrad.addColorStop(0, '#1d84b5');
+    skyGrad.addColorStop(0.55, '#53b3cb');
+    skyGrad.addColorStop(1, '#bce7fd');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, W, H * 0.48);
+
+    // Animated sunbeams in corner
+    ctx.save();
+    ctx.translate(W * 0.1, H * 0.1);
+    ctx.rotate(time * 0.08);
+    for (let i = 0; i < 12; i++) {
+      ctx.rotate(Math.PI / 6);
+      ctx.fillStyle = 'rgba(255, 243, 176, 0.12)';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-30, -W * 0.6);
+      ctx.lineTo(30, -W * 0.6);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Fluffy drifting clouds
+    drawCloud((time * 18) % (W + 300) - 150, H * 0.09, 1.0);
+    drawCloud((time * 11 + W * 0.5) % (W + 300) - 150, H * 0.15, 0.75);
+    drawCloud((time * 14 + W * 0.8) % (W + 300) - 150, H * 0.06, 0.85);
+
+    // 2. Stadium Grandstand & Cheering Spectators
+    const standTop = H * 0.25;
+    const standBot = H * 0.46;
+    const standGrad = ctx.createLinearGradient(0, standTop, 0, standBot);
+    standGrad.addColorStop(0, '#2b2d42');
+    standGrad.addColorStop(1, '#3d405b');
+    ctx.fillStyle = standGrad;
+    ctx.fillRect(0, standTop, W, standBot - standTop);
+
+    // Stadium Roof Banner & Pennants
+    ctx.fillStyle = '#e63946';
+    ctx.fillRect(0, standTop - 10, W, 14);
+    const flagW = 34;
+    const flagColors = ['#ffbe0b', '#fb5607', '#ff006e', '#3a86ff', '#06d6a0'];
+    for (let fx = 0; fx < W + flagW; fx += flagW) {
+      const idx = Math.floor(fx / flagW);
+      const sway = Math.sin(time * 3 + idx) * 3;
+      ctx.fillStyle = flagColors[idx % flagColors.length];
+      ctx.beginPath();
+      ctx.moveTo(fx, standTop + 4);
+      ctx.lineTo(fx + flagW, standTop + 4);
+      ctx.lineTo(fx + flagW / 2 + sway, standTop + 26);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Animated Spectators (colorful bobbing fans!)
+    const rows = 3;
+    for (let r = 0; r < rows; r++) {
+      const ry = standTop + 44 + r * 28;
+      const step = 36;
+      for (let sx = 18; sx < W; sx += step) {
+        const seed = r * 100 + Math.floor(sx / step);
+        const wave = crowdWave > 0 ? Math.sin(time * 14 + sx * 0.03) * 8 * crowdWave : Math.sin(time * 2.5 + seed) * 2;
+        const shirtCol = flagColors[(seed * 3) % flagColors.length];
+        // Body
+        ctx.fillStyle = shirtCol;
+        roundRect(sx - 10, ry + wave, 20, 18, 7);
+        ctx.fill();
+        // Head
+        ctx.fillStyle = seed % 2 === 0 ? '#ffcdb2' : '#e5989b';
+        ctx.beginPath();
+        ctx.arc(sx, ry - 6 + wave, 7, 0, Math.PI * 2);
+        ctx.fill();
+        // Waving arms during celebration
+        if (crowdWave > 0.2) {
+          ctx.strokeStyle = shirtCol;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(sx - 8, ry + 4 + wave);
+          ctx.lineTo(sx - 14, ry - 10 + wave);
+          ctx.moveTo(sx + 8, ry + 4 + wave);
+          ctx.lineTo(sx + 14, ry - 10 + wave);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // 3. Lush Green Stadium Infield
+    const fieldTop = standBot;
+    const trackTop = H * 0.56;
+    const grassGrad = ctx.createLinearGradient(0, fieldTop, 0, trackTop);
+    grassGrad.addColorStop(0, '#38b000');
+    grassGrad.addColorStop(1, '#70e000');
+    ctx.fillStyle = grassGrad;
+    ctx.fillRect(0, fieldTop, W, trackTop - fieldTop);
+
+    // Mowed grass stripes
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+    for (let gx = 0; gx < W; gx += 90) {
+      ctx.fillRect(gx, fieldTop, 45, trackTop - fieldTop);
+    }
+
+    // 4. Red/Terracotta Tartan Running Track with 8 Lanes
+    const trackBot = H * 0.90;
+    const trackGrad = ctx.createLinearGradient(0, trackTop, 0, trackBot);
+    trackGrad.addColorStop(0, '#d64545');
+    trackGrad.addColorStop(0.5, '#e05a47');
+    trackGrad.addColorStop(1, '#b83333');
+    ctx.fillStyle = trackGrad;
+    ctx.fillRect(0, trackTop, W, trackBot - trackTop);
+
+    // Track lane white lines
+    const laneCount = 5;
+    for (let l = 0; l <= laneCount; l++) {
+      const ly = trackTop + ((trackBot - trackTop) / laneCount) * l;
+      ctx.strokeStyle = l === 0 || l === laneCount ? '#ffffff' : 'rgba(255, 255, 255, 0.65)';
+      ctx.lineWidth = l === 0 || l === laneCount ? 5 : 2.5;
+      ctx.beginPath();
+      ctx.moveTo(0, ly);
+      ctx.lineTo(W, ly);
+      ctx.stroke();
+    }
+
+    // Track bottom apron
+    ctx.fillStyle = '#2b9348';
+    ctx.fillRect(0, trackBot, W, H - trackBot);
+  }
+
+  function drawCloud(x, y, scale) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.beginPath();
+    ctx.arc(0, 0, 28, 0, Math.PI * 2);
+    ctx.arc(26, -8, 34, 0, Math.PI * 2);
+    ctx.arc(58, -4, 28, 0, Math.PI * 2);
+    ctx.arc(80, 6, 20, 0, Math.PI * 2);
+    ctx.arc(-22, 8, 20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // --- DRAW RUNNING COACH CHARACTER ---
+  function drawCoach(cx, cy, scale = 1) {
+    ctx.save();
+    ctx.translate(cx, cy + coachState.jumpOffset);
+    ctx.rotate(coachState.wobbleAngle);
+    ctx.scale(scale, scale);
+
+    // Shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+    ctx.beginPath();
+    ctx.ellipse(0, 68 - coachState.jumpOffset, 36, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Sneakers
+    ctx.fillStyle = '#ffbe0b';
+    roundRect(-24, 52, 20, 14, 6);
+    ctx.fill();
+    roundRect(4, 52, 20, 14, 6);
+    ctx.fill();
+    ctx.strokeStyle = '#1d1e2c';
+    ctx.lineWidth = 2.5;
+    roundRect(-24, 52, 20, 14, 6);
+    ctx.stroke();
+    roundRect(4, 52, 20, 14, 6);
+    ctx.stroke();
+
+    // Tracksuit Pants
+    ctx.fillStyle = '#1d3557';
+    roundRect(-20, 22, 16, 34, 6);
+    ctx.fill();
+    roundRect(4, 22, 16, 34, 6);
+    ctx.fill();
+
+    // Tracksuit Jacket (Bright Teal & Coral)
+    ctx.fillStyle = '#2ec4b6';
+    roundRect(-28, -24, 56, 52, 16);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, -22);
+    ctx.lineTo(0, 26);
+    ctx.stroke();
+
+    // Coach Whistle hanging on chest
+    ctx.strokeStyle = '#ffbe0b';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-10, -22);
+    ctx.lineTo(0, -4);
+    ctx.lineTo(10, -22);
+    ctx.stroke();
+    ctx.fillStyle = '#ffd166';
+    ctx.beginPath();
+    ctx.arc(0, -2, 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Arms (animated based on mood)
+    const armWave = coachState.mood === 'cheer' ? Math.sin(time * 18) * 0.4 - 2.3 : Math.sin(time * 4) * 0.15;
+    ctx.save();
+    ctx.translate(-28, -14);
+    ctx.rotate(armWave);
+    ctx.fillStyle = '#2ec4b6';
+    roundRect(-12, -4, 14, 34, 7);
+    ctx.fill();
+    ctx.fillStyle = '#ffcdb2';
+    ctx.beginPath();
+    ctx.arc(-5, 32, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(28, -14);
+    ctx.rotate(-armWave);
+    ctx.fillStyle = '#2ec4b6';
+    roundRect(-2, -4, 14, 34, 7);
+    ctx.fill();
+    ctx.fillStyle = '#ffcdb2';
+    ctx.beginPath();
+    ctx.arc(5, 32, 7, 0, Math.PI * 2);
+    ctx.fill();
+    // Stopwatch in right hand
+    ctx.fillStyle = '#ffbe0b';
+    ctx.beginPath();
+    ctx.arc(8, 36, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(8, 36, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Head
+    ctx.fillStyle = '#ffcdb2';
+    ctx.beginPath();
+    ctx.arc(0, -46, 24, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rosy Cheeks
+    ctx.fillStyle = 'rgba(255, 89, 94, 0.35)';
+    ctx.beginPath();
+    ctx.arc(-13, -41, 5, 0, Math.PI * 2);
+    ctx.arc(13, -41, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Eyes
+    ctx.fillStyle = '#1d1e2c';
+    if (coachState.mood === 'oops') {
+      // Spiral / dizzy eyes
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#1d1e2c';
+      ctx.beginPath();
+      ctx.moveTo(-12, -52); ctx.lineTo(-5, -45);
+      ctx.moveTo(-5, -52); ctx.lineTo(-12, -45);
+      ctx.moveTo(5, -52); ctx.lineTo(12, -45);
+      ctx.moveTo(12, -52); ctx.lineTo(5, -45);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(-8, -48, 3.5, 0, Math.PI * 2);
+      ctx.arc(8, -48, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(-7, -49, 1.3, 0, Math.PI * 2);
+      ctx.arc(9, -49, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Mouth
+    ctx.strokeStyle = '#1d1e2c';
+    ctx.lineWidth = 2.5;
+    if (coachState.mood === 'oops') {
+      ctx.beginPath();
+      ctx.arc(0, -35, 6, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#e63946';
+      ctx.beginPath();
+      ctx.arc(0, -39, 9, 0.1, Math.PI - 0.1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Sporty Baseball Cap (flies up when cheering!)
+    ctx.save();
+    ctx.translate(0, -62 - coachState.capFly * 18);
+    ctx.rotate(coachState.capFly * 0.25);
+    ctx.fillStyle = '#e63946';
+    ctx.beginPath();
+    ctx.arc(0, 0, 22, Math.PI, 0);
+    ctx.fill();
+    // Visor
+    ctx.fillStyle = '#ffbe0b';
+    roundRect(-2, -4, 30, 7, 4);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  // --- DRAW CUTE ANIMAL RUNNERS ---
+  function drawRunner(r, rx, ry, isHovered) {
+    ctx.save();
+    const bob = Math.sin(time * 5 + r.bobPhase) * 4;
+    const shakeX = r.wrongShake > 0 ? Math.sin(r.wrongShake * 35) * 10 : 0;
+    const hoverScale = isHovered ? 1.09 : 1.0;
+
+    ctx.translate(rx + shakeX, ry + bob + r.jumpY);
+    ctx.scale(hoverScale, hoverScale);
+
+    // Ground shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+    ctx.beginPath();
+    ctx.ellipse(0, 56 - r.jumpY, 30, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Highlight aura for Grade 2 reference runner or hover
+    if (r.highlight > 0 || isHovered) {
+      ctx.strokeStyle = r.highlight > 0 ? '#ffbe0b' : '#ffffff';
+      ctx.lineWidth = 4;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.arc(0, 6, 48, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    const a = r.animal;
+
+    // Legs & Running Shoes
+    const legSwing = Math.sin(time * 6 + r.bobPhase) * 6;
+    ctx.fillStyle = a.color;
+    roundRect(-16, 26 + legSwing * 0.4, 11, 22, 5);
+    ctx.fill();
+    roundRect(5, 26 - legSwing * 0.4, 11, 22, 5);
+    ctx.fill();
+
+    // Bright sneakers
+    ctx.fillStyle = '#3a86ff';
+    roundRect(-20, 44 + legSwing * 0.4, 17, 11, 5);
+    ctx.fill();
+    roundRect(3, 44 - legSwing * 0.4, 17, 11, 5);
+    ctx.fill();
+
+    // Torso / Sport Singlet
+    ctx.fillStyle = '#ffffff';
+    roundRect(-22, -6, 44, 36, 12);
+    ctx.fill();
+    ctx.strokeStyle = '#ff006e';
+    ctx.lineWidth = 3;
+    roundRect(-22, -6, 44, 36, 12);
+    ctx.stroke();
+
+    // Bib Number on chest (shown when revealed or in specific modes)
+    if (r.showNumber) {
+      ctx.fillStyle = '#ffbe0b';
+      roundRect(-15, 2, 30, 22, 6);
+      ctx.fill();
+      ctx.fillStyle = '#1d1e2c';
+      ctx.font = '900 15px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(r.jerseyNum), 0, 13);
+    } else {
+      // Sporty star emblem on singlet
+      ctx.fillStyle = '#ffbe0b';
+      drawStar(0, 13, 5, 10, 4.5);
+    }
+
+    // Ears (custom per animal!)
+    if (a.id === 'bunny') {
+      ctx.fillStyle = a.color;
+      roundRect(-15, -62, 10, 32, 5);
+      ctx.fill();
+      roundRect(5, -62, 10, 32, 5);
+      ctx.fill();
+      ctx.fillStyle = a.ear;
+      roundRect(-12, -58, 5, 24, 3);
+      ctx.fill();
+      roundRect(8, -58, 5, 24, 3);
+      ctx.fill();
+    } else if (a.id === 'fox' || a.id === 'tiger' || a.id === 'cheetah') {
+      // Pointy ears
+      ctx.fillStyle = a.color;
+      ctx.beginPath();
+      ctx.moveTo(-22, -26); ctx.lineTo(-16, -48); ctx.lineTo(-4, -32);
+      ctx.moveTo(22, -26); ctx.lineTo(16, -48); ctx.lineTo(4, -32);
+      ctx.fill();
+    } else {
+      // Round ears (bear, panda, koala, frog eyes)
+      ctx.fillStyle = a.ear;
+      ctx.beginPath();
+      ctx.arc(-16, -38, 9, 0, Math.PI * 2);
+      ctx.arc(16, -38, 9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Head
+    ctx.fillStyle = a.color;
+    ctx.beginPath();
+    ctx.arc(0, -22, 22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.15)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Muzzle
+    ctx.fillStyle = a.accent;
+    ctx.beginPath();
+    ctx.ellipse(0, -16, 12, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Eyes
+    ctx.fillStyle = '#1d1e2c';
+    ctx.beginPath();
+    ctx.arc(-8, -25, 3.2, 0, Math.PI * 2);
+    ctx.arc(8, -25, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(-7, -26, 1.2, 0, Math.PI * 2);
+    ctx.arc(9, -26, 1.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Nose & Smile
+    ctx.fillStyle = '#2b2d42';
+    ctx.beginPath();
+    ctx.arc(0, -19, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#2b2d42';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, -16, 5, 0.2, Math.PI - 0.2);
+    ctx.stroke();
+
+    // Sweatband on forehead
+    ctx.fillStyle = '#ff006e';
+    roundRect(-19, -35, 38, 6, 3);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawStar(cx, cy, spikes, outerR, innerR) {
+    let rot = Math.PI / 2 * 3;
+    let step = Math.PI / spikes;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - outerR);
+    for (let i = 0; i < spikes; i++) {
+      ctx.lineTo(cx + Math.cos(rot) * outerR, cy + Math.sin(rot) * outerR);
+      rot += step;
+      ctx.lineTo(cx + Math.cos(rot) * innerR, cy + Math.sin(rot) * innerR);
+      rot += step;
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // --- DRAW STADIUM SCOREBOARD (Task Prompt Panel, NEVER plain white rectangle) ---
+  function drawScoreboard(text) {
+    const bw = Math.min(W * 0.78, 920);
+    const bh = 96;
+    const bx = (W - bw) / 2;
+    const by = 18;
+
+    ctx.save();
+    // Outer metallic frame
+    const frameGrad = ctx.createLinearGradient(bx, by, bx, by + bh);
+    frameGrad.addColorStop(0, '#ffbe0b');
+    frameGrad.addColorStop(1, '#fb5607');
+    ctx.fillStyle = frameGrad;
+    roundRect(bx - 6, by - 6, bw + 12, bh + 12, 24);
+    ctx.fill();
+
+    // Inner dark navy LED board with subtle grid pattern
+    const boardGrad = ctx.createLinearGradient(bx, by, bx + bw, by + bh);
+    boardGrad.addColorStop(0, '#14213d');
+    boardGrad.addColorStop(0.5, '#1d3557');
+    boardGrad.addColorStop(1, '#14213d');
+    ctx.fillStyle = boardGrad;
+    roundRect(bx, by, bw, bh, 19);
+    ctx.fill();
+
+    // Decorative corner bolts
+    ctx.fillStyle = '#ffbe0b';
+    [[bx + 14, by + 14], [bx + bw - 14, by + 14], [bx + 14, by + bh - 14], [bx + bw - 14, by + bh - 14]].forEach(([px, py]) => {
+      ctx.beginPath();
+      ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Prompt text (auto-fit font size)
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    let fontSize = Math.min(28, Math.floor(bw / 28));
+    ctx.font = `800 ${fontSize}px 'Segoe UI', sans-serif`;
+    while (ctx.measureText(text).width > bw - 60 && fontSize > 16) {
+      fontSize--;
+      ctx.font = `800 ${fontSize}px 'Segoe UI', sans-serif`;
+    }
+    ctx.fillText(text, bx + bw / 2, by + bh / 2);
+    ctx.restore();
+  }
+
+  // --- DRAW STORY PROGRESS BAR & FINISH RIBBON ---
+  function drawProgressTrack() {
+    const pw = Math.min(W * 0.56, 620);
+    const px = (W - pw) / 2;
+    const py = H * 0.49;
+
+    // Track bar background
+    ctx.fillStyle = 'rgba(20, 33, 61, 0.72)';
+    roundRect(px, py, pw, 22, 11);
+    ctx.fill();
+    ctx.strokeStyle = '#ffbe0b';
+    ctx.lineWidth = 2.5;
+    roundRect(px, py, pw, 22, 11);
+    ctx.stroke();
+
+    // Filled progress
+    const fillW = Math.max(22, (pw * stageProgress) / MAX_STAGES);
+    if (stageProgress > 0) {
+      const pGrad = ctx.createLinearGradient(px, py, px + fillW, py);
+      pGrad.addColorStop(0, '#06d6a0');
+      pGrad.addColorStop(1, '#ffbe0b');
+      ctx.fillStyle = pGrad;
+      roundRect(px + 2, py + 2, fillW - 4, 18, 9);
+      ctx.fill();
+    }
+
+    // Mini runner icon moving along progress bar
+    const runnerX = px + (pw * stageProgress) / MAX_STAGES;
+    ctx.fillStyle = '#ff006e';
+    ctx.beginPath();
+    ctx.arc(runnerX, py + 11, 13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // Finish Flag at right end of progress bar
+    const fx = px + pw + 18;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(fx, py - 12);
+    ctx.lineTo(fx, py + 24);
+    ctx.stroke();
+    // Checkered flag
+    for (let r = 0; r < 2; r++) {
+      for (let c = 0; c < 3; c++) {
+        ctx.fillStyle = (r + c) % 2 === 0 ? '#ffffff' : '#1d1e2c';
+        ctx.fillRect(fx + 2 + c * 7, py - 12 + r * 7, 7, 7);
+      }
+    }
+  }
+
+  // --- DRAW DIRECTION SIGNPOSTS (LEFT / RIGHT) ---
+  function drawDirectionArrows() {
+    const T = I18N[lang];
+    const y = H * 0.595;
+
+    // Left badge
+    drawArrowBadge(115, y, T.leftSide, '#3a86ff', true);
+    // Right badge
+    drawArrowBadge(W - 115, y, T.rightSide, '#ff006e', false);
+  }
+
+  function drawArrowBadge(cx, cy, label, color, pointRight) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.fillStyle = color;
+    roundRect(-82, -20, 164, 40, 20);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 3;
+    roundRect(-82, -20, 164, 40, 20);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 17px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const arrow = pointRight ? '➔ ' : ' ➔';
+    ctx.fillText(pointRight ? `➔ ${label}` : `${label} ➔`, 0, 1);
+    ctx.restore();
+  }
+
+  // --- DRAW OPTION BUTTONS (For Grades 2–4) ---
+  let optionRects = [];
+  function drawOptionButtons() {
+    optionRects = [];
+    if (!currentTask || currentTask.type !== 'options') return;
+
+    const opts = currentTask.options;
+    const count = opts.length;
+    const btnW = Math.min(210, (W - 140) / count - 20);
+    const btnH = 66;
+    const totalW = count * btnW + (count - 1) * 24;
+    const startX = (W - totalW) / 2;
+    const y = H * 0.885 - btnH / 2;
+
+    const cardThemes = [
+      ['#ff9f1c', '#ffbf69'],
+      ['#2ec4b6', '#80ffdb'],
+      ['#3a86ff', '#8ecae6'],
+      ['#9b5de5', '#f15bb5']
+    ];
+
+    opts.forEach((opt, i) => {
+      const x = startX + i * (btnW + 24);
+      const isHov = hoveredOption === i;
+      optionRects.push({ x, y, w: btnW, h: btnH, index: i, value: opt.value });
+
+      ctx.save();
+      if (isHov) {
+        ctx.translate(x + btnW / 2, y + btnH / 2 - 4);
+        ctx.scale(1.05, 1.05);
+        ctx.translate(-(x + btnW / 2), -(y + btnH / 2));
+      }
+
+      // Shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      roundRect(x, y + 6, btnW, btnH, 18);
+      ctx.fill();
+
+      // Colorful patterned card (no plain white!)
+      const grad = ctx.createLinearGradient(x, y, x + btnW, y + btnH);
+      grad.addColorStop(0, cardThemes[i % 4][0]);
+      grad.addColorStop(1, cardThemes[i % 4][1]);
+      ctx.fillStyle = grad;
+      roundRect(x, y, btnW, btnH, 18);
+      ctx.fill();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3.5;
+      roundRect(x, y, btnW, btnH, 18);
+      ctx.stroke();
+
+      // Optional color circle for flag task
+      if (opt.swatch) {
+        ctx.fillStyle = opt.swatch;
+        ctx.beginPath();
+        ctx.arc(x + 28, y + btnH / 2, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = '#14213d';
+      ctx.font = '900 24px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(opt.label, x + btnW / 2 + (opt.swatch ? 12 : 0), y + btnH / 2 + 1);
+      ctx.restore();
+    });
+  }
+
+  // --- DRAW START MENU (4 GRADE LEVELS) ---
+  let menuCardRects = [];
+  function drawMenu() {
+    drawStadiumBackground();
+    drawCoach(W * 0.5, H * 0.43, 1.35);
+
+    const T = I18N[lang];
+    const cardW = Math.min(230, (W - 140) / 4 - 20);
+    const cardH = 140;
+    const totalW = 4 * cardW + 3 * 24;
+    const startX = (W - totalW) / 2;
+    const startY = H * 0.62;
+
+    const themes = [
+      { c1: '#06d6a0', c2: '#1b9aaa', badge: '1' },
+      { c1: '#ffbe0b', c2: '#fb5607', badge: '2' },
+      { c1: '#3a86ff', c2: '#8338ec', badge: '3' },
+      { c1: '#ff006e', c2: '#ff595e', badge: '4' }
+    ];
+
+    menuCardRects = [];
+    for (let i = 0; i < 4; i++) {
+      const cx = startX + i * (cardW + 24);
+      const cy = startY;
+      const isHov = hoveredMenuCard === i;
+      menuCardRects.push({ x: cx, y: cy, w: cardW, h: cardH, grade: i + 1 });
+
+      ctx.save();
+      if (isHov) {
+        ctx.translate(cx + cardW / 2, cy + cardH / 2 - 8);
+        ctx.scale(1.06, 1.06);
+        ctx.translate(-(cx + cardW / 2), -(cy + cardH / 2));
+      }
+
+      // Drop shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      roundRect(cx, cy + 8, cardW, cardH, 24);
+      ctx.fill();
+
+      // Vibrant gradient card
+      const grad = ctx.createLinearGradient(cx, cy, cx + cardW, cy + cardH);
+      grad.addColorStop(0, themes[i].c1);
+      grad.addColorStop(1, themes[i].c2);
+      ctx.fillStyle = grad;
+      roundRect(cx, cy, cardW, cardH, 24);
+      ctx.fill();
+
+      // Decorative diagonal stripes overlay
+      ctx.save();
+      roundRect(cx, cy, cardW, cardH, 24);
+      ctx.clip();
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      for (let s = -cardH; s < cardW + cardH; s += 36) {
+        ctx.beginPath();
+        ctx.moveTo(cx + s, cy);
+        ctx.lineTo(cx + s + 16, cy);
+        ctx.lineTo(cx + s - 24, cy + cardH);
+        ctx.lineTo(cx + s - 40, cy + cardH);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Border
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 4;
+      roundRect(cx, cy, cardW, cardH, 24);
+      ctx.stroke();
+
+      // Medal circle with grade digit
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(cx + cardW / 2, cy + 48, 28, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = themes[i].c2;
+      ctx.font = '900 32px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(themes[i].badge, cx + cardW / 2, cy + 50);
+
+      // Grade label
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 24px sans-serif';
+      ctx.fillText(T.grades[i], cx + cardW / 2, cy + 106);
+
+      ctx.restore();
+    }
+  }
+
+  // --- DRAW VICTORY PODIUM ---
+  function drawVictory() {
+    drawStadiumBackground();
+
+    // Golden Podium
+    const px = W / 2;
+    const py = H * 0.74;
+
+    // 2nd place step
+    ctx.fillStyle = '#adb5bd';
+    roundRect(px - 190, py - 35, 110, 75, 12);
+    ctx.fill();
+    // 3rd place step
+    ctx.fillStyle = '#cd7f32';
+    roundRect(px + 80, py - 20, 110, 60, 12);
+    ctx.fill();
+    // 1st place center step
+    const goldGrad = ctx.createLinearGradient(px - 75, py - 75, px + 75, py + 40);
+    goldGrad.addColorStop(0, '#ffbe0b');
+    goldGrad.addColorStop(1, '#fb5607');
+    ctx.fillStyle = goldGrad;
+    roundRect(px - 75, py - 75, 150, 115, 16);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 4;
+    roundRect(px - 75, py - 75, 150, 115, 16);
+    ctx.stroke();
+
+    // Podium numbers
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 36px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('1', px, py - 25);
+    ctx.font = '900 26px sans-serif';
+    ctx.fillText('2', px - 135, py + 5);
+    ctx.fillText('3', px + 135, py + 15);
+
+    // Champion runners & Coach celebrating!
+    if (runners[0]) drawRunner(runners[0], px, py - 128, false);
+    if (runners[1]) drawRunner(runners[1], px - 135, py - 88, false);
+    if (runners[2]) drawRunner(runners[2], px + 135, py - 73, false);
+
+    drawCoach(px - 270, py - 30, 1.15);
+
+    // Giant Golden Trophy floating above
+    const cupY = H * 0.24 + Math.sin(time * 4) * 10;
+    drawTrophy(px, cupY);
+  }
+
+  function drawTrophy(cx, cy) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    // Glow
+    ctx.fillStyle = 'rgba(255, 190, 11, 0.28)';
+    ctx.beginPath();
+    ctx.arc(0, 0, 75 + Math.sin(time * 6) * 8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Handles
+    ctx.strokeStyle = '#ffbe0b';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.arc(-32, -12, 18, Math.PI * 0.5, Math.PI * 1.5);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(32, -12, 18, -Math.PI * 0.5, Math.PI * 0.5);
+    ctx.stroke();
+
+    // Cup bowl
+    ctx.fillStyle = '#ffd166';
+    ctx.beginPath();
+    ctx.moveTo(-34, -36);
+    ctx.lineTo(34, -36);
+    ctx.lineTo(22, 14);
+    ctx.lineTo(-22, 14);
+    ctx.closePath();
+    ctx.fill();
+
+    // Stem & Base
+    ctx.fillStyle = '#ffbe0b';
+    ctx.fillRect(-8, 14, 16, 22);
+    ctx.fillStyle = '#3d1c00';
+    roundRect(-28, 36, 56, 16, 6);
+    ctx.fill();
+
+    // Star on trophy
+    ctx.fillStyle = '#ffffff';
+    drawStar(0, -14, 5, 14, 6);
+    ctx.restore();
+  }
+
+  // --- MAIN PLAY SCENE ---
+  let runnerCoords = [];
+  function drawPlayScene() {
+    drawStadiumBackground();
+    drawProgressTrack();
+    drawDirectionArrows();
+
+    if (currentTask) {
+      drawScoreboard(currentTask.getPrompt());
+    }
+
+    // Coach on left side of infield
+    drawCoach(Math.max(85, W * 0.08), H * 0.43, 0.95);
+
+    // Finish Ribbon on the right side of the track
+    const finX = W - Math.max(70, W * 0.06);
+    const trackTop = H * 0.56;
+    const trackBot = H * 0.90;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(finX, trackTop - 15);
+    ctx.lineTo(finX, trackBot);
+    ctx.stroke();
+
+    // Red finish tape
+    if (!ribbonBroken) {
+      ctx.strokeStyle = '#ff006e';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(finX, trackTop + 20);
+      ctx.quadraticCurveTo(finX + Math.sin(time * 5) * 8, (trackTop + trackBot) / 2, finX, trackBot - 20);
+      ctx.stroke();
+    }
+
+    // Position and draw runners in a clear horizontal starting line
+    runnerCoords = [];
+    const count = runners.length;
+    const marginX = Math.max(150, W * 0.14);
+    const usableW = W - marginX * 2;
+    const spacing = count > 1 ? usableW / (count - 1) : 0;
+    const baseY = currentTask && currentTask.type === 'options' ? H * 0.70 : H * 0.74;
+
+    runners.forEach((r, i) => {
+      const rx = count > 1 ? marginX + i * spacing : W / 2;
+      const ry = baseY + (i % 2 === 0 ? -12 : 12);
+      runnerCoords.push({ x: rx, y: ry, radius: 52, index: i });
+      drawRunner(r, rx, ry, hoveredRunner === i);
+    });
+
+    // Option buttons for Grades 2–4
+    drawOptionButtons();
+  }
+
+  // --- UPDATE LOOP ---
+  let lastTime = performance.now();
+  function update(now) {
+    const dt = Math.min((now - lastTime) / 1000, 0.05);
+    lastTime = now;
+    time += dt;
+
+    if (crowdWave > 0) crowdWave = Math.max(0, crowdWave - dt);
+    if (screenShake > 0) screenShake = Math.max(0, screenShake - dt * 35);
+
+    if (coachState.moodTimer > 0) {
+      coachState.moodTimer -= dt;
+      if (coachState.moodTimer <= 0) {
+        coachState.mood = 'happy';
+      }
+    }
+    coachState.jumpOffset *= 0.85;
+    coachState.wobbleAngle *= 0.88;
+    coachState.capFly *= 0.9;
+
+    runners.forEach(r => {
+      r.jumpY *= 0.85;
+      if (r.wrongShake > 0) r.wrongShake = Math.max(0, r.wrongShake - dt * 2.5);
+    });
+
+    // Update particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += 0.35;
+      p.life -= p.decay;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    // Update confetti
+    confetti.forEach(c => {
+      c.x += c.vx + Math.sin(time * 3 + c.rot) * 1.2;
+      c.y += c.vy;
+      c.rot += c.vrot;
+      if (c.y > H + 20) {
+        c.y = -20;
+        c.x = Math.random() * W;
+      }
+    });
+  }
+
+  function render() {
+    ctx.save();
+    if (screenShake > 0) {
+      ctx.translate((Math.random() - 0.5) * screenShake, (Math.random() - 0.5) * screenShake);
+    }
+
+    if (screenMode === 'menu') {
+      drawMenu();
+    } else if (screenMode === 'play') {
+      drawPlayScene();
+    } else if (screenMode === 'victory') {
+      drawVictory();
+    }
+
+    // Draw burst particles
+    particles.forEach(p => {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, p.life);
+      ctx.fillStyle = p.color;
+      ctx.translate(p.x, p.y);
+      if (p.shape === 0) {
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.shape === 1) {
+        drawStar(0, 0, 5, p.size * 1.3, p.size * 0.5);
+      } else {
+        ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
+      }
+      ctx.restore();
+    });
+
+    // Draw confetti
+    confetti.forEach(c => {
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.rotate(c.rot);
+      ctx.fillStyle = c.color;
+      ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
+      ctx.restore();
+    });
+
+    ctx.restore();
+  }
+
+  function loop(now) {
+    update(now);
+    render();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  // --- POINTER INTERACTION ---
+  function getPointerPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    return { x: clientX - rect.left, y: clientY - rect.top };
+  }
+
+  canvas.addEventListener('pointermove', (e) => {
+    const { x, y } = getPointerPos(e);
+    hoveredMenuCard = -1;
+    hoveredRunner = -1;
+    hoveredOption = -1;
+    canvas.style.cursor = 'default';
+
+    if (screenMode === 'menu') {
+      menuCardRects.forEach((r, idx) => {
+        if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
+          hoveredMenuCard = idx;
+          canvas.style.cursor = 'pointer';
+        }
+      });
+    } else if (screenMode === 'play' && currentTask) {
+      if (currentTask.type === 'click_runner') {
+        runnerCoords.forEach(rc => {
+          const dist = Math.hypot(x - rc.x, y - rc.y);
+          if (dist <= rc.radius) {
+            hoveredRunner = rc.index;
+            canvas.style.cursor = 'pointer';
+          }
+        });
+      } else if (currentTask.type === 'options') {
+        optionRects.forEach(or => {
+          if (x >= or.x && x <= or.x + or.w && y >= or.y && y <= or.y + or.h) {
+            hoveredOption = or.index;
+            canvas.style.cursor = 'pointer';
+          }
+        });
+      }
+    }
+  });
+
+  canvas.addEventListener('pointerdown', (e) => {
+    initAudio();
+    const { x, y } = getPointerPos(e);
+
+    if (screenMode === 'menu') {
+      for (const r of menuCardRects) {
+        if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
+          startGrade(r.grade);
+          return;
+        }
+      }
+    } else if (screenMode === 'play' && currentTask) {
+      if (currentTask.type === 'click_runner') {
+        for (const rc of runnerCoords) {
+          if (Math.hypot(x - rc.x, y - rc.y) <= rc.radius) {
+            const isCorrect = rc.index === currentTask.targetIdx;
+            handleAnswer(isCorrect, rc.x, rc.y, rc.index);
+            return;
+          }
+        }
+      } else if (currentTask.type === 'options') {
+        for (const or of optionRects) {
+          if (x >= or.x && x <= or.x + or.w && y >= or.y && y <= or.y + or.h) {
+            const isCorrect = or.value === currentTask.answer;
+            handleAnswer(isCorrect, or.x + or.w / 2, or.y + or.h / 2);
+            return;
+          }
+        }
+      }
+    }
+  });
+
+  // --- UI BUTTONS ---
+  langBtn.addEventListener('click', () => {
+    initAudio();
+    playSoundEffect('click');
+    lang = lang === 'uk' ? 'ru' : 'uk';
+    langBtn.textContent = I18N[lang].langBtn;
+    nextBtn.textContent = I18N[lang].nextBtn;
+  });
+
+  nextBtn.addEventListener('click', () => {
+    initAudio();
+    advanceNext();
+  });
+
+  menuBtn.addEventListener('click', () => {
+    initAudio();
+    playSoundEffect('click');
+    screenMode = 'menu';
+    menuBtn.style.display = 'none';
+  });
+})();
+</script>
+</body>
+</html>
