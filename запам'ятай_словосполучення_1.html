@@ -1,0 +1,1826 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Словосполучення</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: #4e8ab8;
+    font-family: 'Georgia', 'Palatino Linotype', 'Book Antiqua', serif;
+  }
+
+  #gameCanvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .tactile-btn {
+    position: fixed;
+    z-index: 20;
+    border: 2.5px solid #e3b963;
+    border-radius: 999px;
+    color: #fff5d6;
+    font-family: 'Georgia', serif;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    outline: none;
+    text-shadow: 0 2px 3px rgba(15, 25, 20, 0.75);
+    box-shadow:
+      0 7px 18px rgba(18, 24, 22, 0.42),
+      inset 0 2px 3px rgba(255, 232, 168, 0.42),
+      inset 0 -3px 6px rgba(10, 22, 18, 0.55);
+    transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), filter 0.16s ease, box-shadow 0.16s ease;
+  }
+
+  .tactile-btn:hover {
+    transform: translateY(-2px) scale(1.04);
+    filter: brightness(1.08);
+    box-shadow:
+      0 10px 24px rgba(18, 24, 22, 0.48),
+      inset 0 2px 5px rgba(255, 238, 185, 0.58),
+      inset 0 -3px 6px rgba(10, 22, 18, 0.55);
+  }
+
+  .tactile-btn:active {
+    transform: translateY(2px) scale(0.96);
+    box-shadow:
+      0 3px 9px rgba(18, 24, 22, 0.45),
+      inset 0 2px 4px rgba(10, 22, 18, 0.65);
+  }
+
+  /* Перемикач мови у правому верхньому куті */
+  #langBtn {
+    top: 20px;
+    right: 24px;
+    padding: 10px 22px;
+    font-size: clamp(16px, 1.45vw, 21px);
+    min-width: 82px;
+    background: linear-gradient(180deg, #1e6b62 0%, #134a45 55%, #0c3330 100%);
+  }
+
+  /* Мінімалістична кнопка "далі" / "далее" у правому нижньому куті */
+  #nextBtn {
+    bottom: 24px;
+    right: 26px;
+    padding: 13px 28px;
+    font-size: clamp(18px, 1.75vw, 24px);
+    background: linear-gradient(180deg, #b86b28 0%, #8c4814 55%, #632e09 100%);
+    border-color: #f2cb72;
+  }
+
+  #nextBtn svg {
+    width: 21px;
+    height: 21px;
+    fill: #fff5d6;
+    filter: drop-shadow(0 1px 2px rgba(25, 12, 2, 0.7));
+  }
+</style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+
+<button id="langBtn" class="tactile-btn" aria-label="Language">укр</button>
+
+<button id="nextBtn" class="tactile-btn" aria-label="Next">
+  <span id="nextText">далі</span>
+  <svg viewBox="0 0 24 24"><path d="M5 12h12.17l-4.58-4.59L14 6l7 7-7 7-1.41-1.41L17.17 14H5v-2z"/></svg>
+</button>
+
+<script>
+(() => {
+  'use strict';
+
+  /* =========================================================================
+     1. 15 ПІЗНАВАЛЬНИХ СЛОВОСПОЛУЧЕНЬ (УКР / РУС)
+     ========================================================================= */
+  const PHRASES = [
+    { id: 0,  uk: 'Залізна дорога',       ru: 'Железная дорога' },
+    { id: 1,  uk: 'Пішохідний перехід',   ru: 'Пешеходный переход' },
+    { id: 2,  uk: 'Сонячна батарея',      ru: 'Солнечная батарея' },
+    { id: 3,  uk: 'Вітряний млин',        ru: 'Ветряная мельница' },
+    { id: 4,  uk: 'Грозова хмара',        ru: 'Грозовая туча' },
+    { id: 5,  uk: 'Морський маяк',        ru: 'Морской маяк' },
+    { id: 6,  uk: 'Підводний човен',      ru: 'Подводная лодка' },
+    { id: 7,  uk: 'Вуличний ліхтар',      ru: 'Уличный фонарь' },
+    { id: 8,  uk: 'Повітряна куля',       ru: 'Воздушный шар' },
+    { id: 9,  uk: 'Квітковий нектар',     ru: 'Цветочный нектар' },
+    { id: 10, uk: 'Пожежна машина',       ru: 'Пожарная машина' },
+    { id: 11, uk: 'Крижана бурулька',     ru: 'Ледяная сосулька' },
+    { id: 12, uk: 'Пташине гніздо',       ru: 'Птичье гнездо' },
+    { id: 13, uk: 'Гірський водоспад',    ru: 'Горный водопад' },
+    { id: 14, uk: 'Піщаний годинник',     ru: 'Песочные часы' }
+  ];
+
+  /* =========================================================================
+     2. WEB AUDIO API СИНТЕЗАТОР (ЖИВІ ЗВУКИ ДЛЯ ВСІХ 15 СЦЕН + ЕФЕКТИ)
+     ========================================================================= */
+  class SoundEngine {
+    constructor() {
+      this.ctx = null;
+      this.noiseBuf = null;
+    }
+
+    init() {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          this.ctx = new AudioCtx();
+          // Спільний буфер білого шуму для вітру, грому, води, піску, шторки
+          const len = this.ctx.sampleRate * 2;
+          this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+          const d = this.noiseBuf.getChannelData(0);
+          for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+        }
+      }
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume();
+      }
+    }
+
+    playWoodClick() {
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(540, now);
+      osc.frequency.exponentialRampToValueAtTime(190, now + 0.065);
+      g.gain.setValueAtTime(0.16, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+      osc.connect(g); g.connect(this.ctx.destination);
+      osc.start(now); osc.stop(now + 0.08);
+    }
+
+    playNextCard(step) {
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const scale = [293.66, 329.63, 392.00, 440.00, 523.25, 587.33];
+      const base = scale[step % scale.length];
+      [base, base * 1.25].forEach((f, i) => {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        const t = now + i * 0.05;
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.11, t + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+        osc.connect(g); g.connect(this.ctx.destination);
+        osc.start(t); osc.stop(t + 0.35);
+      });
+    }
+
+    playCurtainReveal() {
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      // Шелест тканини
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const flt = this.ctx.createBiquadFilter();
+      flt.type = 'bandpass';
+      flt.frequency.setValueAtTime(900, now);
+      flt.frequency.exponentialRampToValueAtTime(2400, now + 0.28);
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.09, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+      src.connect(flt); flt.connect(ng); ng.connect(this.ctx.destination);
+      src.start(now); src.stop(now + 0.32);
+
+      // Яскравий перебір дзвіночків
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'triangle';
+        const t = now + 0.05 + i * 0.045;
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.12, t + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+        osc.connect(g); g.connect(this.ctx.destination);
+        osc.start(t); osc.stop(t + 0.58);
+      });
+    }
+
+    playCelebration() {
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const notes = [392.00, 493.88, 587.33, 659.25, 783.99, 987.77, 1174.66];
+      notes.forEach((f, i) => {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'triangle';
+        const t = now + i * 0.085;
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.13, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.85);
+        osc.connect(g); g.connect(this.ctx.destination);
+        osc.start(t); osc.stop(t + 0.9);
+      });
+    }
+
+    // Унікальний звук для кожної з 15 сцен при кліку по ілюстрації
+    playSceneSound(id) {
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+
+      const makeNoise = (dur, filterType, fStart, fEnd, vol) => {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuf;
+        const flt = this.ctx.createBiquadFilter();
+        flt.type = filterType;
+        flt.frequency.setValueAtTime(fStart, now);
+        flt.frequency.exponentialRampToValueAtTime(Math.max(40, fEnd), now + dur);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(vol, now + dur * 0.15);
+        g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        src.connect(flt); flt.connect(g); g.connect(this.ctx.destination);
+        src.start(now); src.stop(now + dur + 0.05);
+      };
+
+      switch (id) {
+        case 0: // Залізна дорога — гудок поїзда + пара
+          [349.23, 440.0].forEach(f => {
+            const osc = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            osc.type = 'sawtooth';
+            const flt = this.ctx.createBiquadFilter();
+            flt.type = 'lowpass'; flt.frequency.value = 950;
+            osc.frequency.setValueAtTime(f, now);
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.linearRampToValueAtTime(0.09, now + 0.06);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+            osc.connect(flt); flt.connect(g); g.connect(this.ctx.destination);
+            osc.start(now); osc.stop(now + 0.58);
+          });
+          makeNoise(0.45, 'highpass', 1800, 900, 0.07);
+          break;
+
+        case 1: // Пішохідний перехід — сигнал світлофора
+          [880, 1174.66].forEach((f, i) => {
+            const osc = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            osc.type = 'sine';
+            const t = now + i * 0.14;
+            osc.frequency.setValueAtTime(f, t);
+            g.gain.setValueAtTime(0.11, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+            osc.connect(g); g.connect(this.ctx.destination);
+            osc.start(t); osc.stop(t + 0.24);
+          });
+          break;
+
+        case 2: // Сонячна батарея — тепле електричне мерехтіння
+          [330, 495, 660].forEach((f, i) => {
+            const osc = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(f, now);
+            osc.frequency.linearRampToValueAtTime(f * 1.06, now + 0.45);
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.linearRampToValueAtTime(0.07, now + 0.08 + i * 0.04);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+            osc.connect(g); g.connect(this.ctx.destination);
+            osc.start(now); osc.stop(now + 0.58);
+          });
+          break;
+
+        case 3: // Вітряний млин — порив вітру
+          makeNoise(0.85, 'bandpass', 260, 720, 0.14);
+          break;
+
+        case 4: // Грозова хмара — глибокий грім
+          makeNoise(1.25, 'lowpass', 420, 75, 0.28);
+          break;
+
+        case 5: // Морський маяк — теплий гудок маяка (foghorn)
+          [110, 165].forEach(f => {
+            const osc = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(f, now);
+            osc.frequency.linearRampToValueAtTime(f * 0.96, now + 0.9);
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.linearRampToValueAtTime(0.15, now + 0.12);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+            osc.connect(g); g.connect(this.ctx.destination);
+            osc.start(now); osc.stop(now + 1.0);
+          });
+          break;
+
+        case 6: // Підводний човен — пінг сонара
+          {
+            const osc = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(1320, now);
+            g.gain.setValueAtTime(0.16, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+            osc.connect(g); g.connect(this.ctx.destination);
+            osc.start(now); osc.stop(now + 1.0);
+          }
+          break;
+
+        case 7: // Вуличний ліхтар — м'який вечірній дзвін
+          [587.33, 880, 1174.66].forEach((f, i) => {
+            const osc = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            osc.type = 'sine';
+            const t = now + i * 0.06;
+            osc.frequency.setValueAtTime(f, t);
+            g.gain.setValueAtTime(0.08, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.65);
+            osc.connect(g); g.connect(this.ctx.destination);
+            osc.start(t); osc.stop(t + 0.7);
+          });
+          break;
+
+        case 8: // Повітряна куля — шум пальника
+          makeNoise(0.65, 'lowpass', 900, 320, 0.18);
+          break;
+
+        case 9: // Квітковий нектар — музичне дзижчання джмеля
+          {
+            const osc = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            osc.type = 'sawtooth';
+            const flt = this.ctx.createBiquadFilter();
+            flt.type = 'lowpass'; flt.frequency.value = 520;
+            osc.frequency.setValueAtTime(165, now);
+            osc.frequency.linearRampToValueAtTime(215, now + 0.25);
+            osc.frequency.linearRampToValueAtTime(175, now + 0.5);
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.linearRampToValueAtTime(0.09, now + 0.05);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.52);
+            osc.connect(flt); flt.connect(g); g.connect(this.ctx.destination);
+            osc.start(now); osc.stop(now + 0.55);
+          }
+          break;
+
+        case 10: // Пожежна машина — коротка сирена + струмінь води
+          {
+            const osc = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(520, now);
+            osc.frequency.linearRampToValueAtTime(860, now + 0.22);
+            osc.frequency.linearRampToValueAtTime(520, now + 0.44);
+            g.gain.setValueAtTime(0.11, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+            osc.connect(g); g.connect(this.ctx.destination);
+            osc.start(now); osc.stop(now + 0.5);
+            makeNoise(0.5, 'bandpass', 2200, 1400, 0.08);
+          }
+          break;
+
+        case 11: // Крижана бурулька — кришталевий передзвін
+          [1567.98, 2093.0, 2637.02].forEach((f, i) => {
+            const osc = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            osc.type = 'sine';
+            const t = now + i * 0.07;
+            osc.frequency.setValueAtTime(f, t);
+            g.gain.setValueAtTime(0.09, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+            osc.connect(g); g.connect(this.ctx.destination);
+            osc.start(t); osc.stop(t + 0.55);
+          });
+          break;
+
+        case 12: // Пташине гніздо — веселий спів пташки
+          [1480, 1975, 1760, 2349].forEach((f, i) => {
+            const osc = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            osc.type = 'sine';
+            const t = now + i * 0.085;
+            osc.frequency.setValueAtTime(f, t);
+            osc.frequency.exponentialRampToValueAtTime(f * 1.18, t + 0.07);
+            g.gain.setValueAtTime(0.001, t);
+            g.gain.linearRampToValueAtTime(0.11, t + 0.015);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+            osc.connect(g); g.connect(this.ctx.destination);
+            osc.start(t); osc.stop(t + 0.1);
+          });
+          break;
+
+        case 13: // Гірський водоспад — шум каскаду води
+          makeNoise(0.9, 'bandpass', 1200, 650, 0.15);
+          break;
+
+        case 14: // Піщаний годинник — м'який шелест піску
+          makeNoise(0.65, 'highpass', 3200, 2400, 0.09);
+          break;
+      }
+    }
+  }
+
+  const sound = new SoundEngine();
+
+  /* =========================================================================
+     3. СТАН ГРИ, ЧАСТИНКИ ТА АТМОСФЕРА
+     ========================================================================= */
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  const langBtn = document.getElementById('langBtn');
+  const nextBtn = document.getElementById('nextBtn');
+  const nextText = document.getElementById('nextText');
+
+  let W = window.innerWidth;
+  let H = window.innerHeight;
+  let DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+  const state = {
+    lang: 'uk',
+    phase: 1,           // 1 = знайомство, 2 = згадування (зі шторкою)
+    order: [],
+    index: 0,
+    curtainOpen: 1,     // 1 = відкрито, 0 = закрито
+    curtainTarget: 1,
+    cardBounce: 0,
+    fadeAlpha: 1,
+    sceneBoost: 0,      // 0..1 сплеск інтерактивної дії всередині сцени
+    hourglassFlip: 0,   // кут повороту піщаного годинника
+    hourglassTarget: 0,
+    celebrating: false,
+    celebrationTimer: 0
+  };
+
+  // Атмосферні хмари та птахи на фоні гірської долини
+  const bgClouds = Array.from({ length: 6 }, (_, i) => ({
+    x: Math.random() * 1.4 - 0.2,
+    y: 0.05 + (i % 3) * 0.08 + Math.random() * 0.03,
+    s: 0.75 + Math.random() * 0.7,
+    v: 0.004 + Math.random() * 0.004
+  }));
+
+  const bgBirds = Array.from({ length: 5 }, (_, i) => ({
+    x: Math.random(),
+    y: 0.12 + Math.random() * 0.2,
+    v: 0.018 + Math.random() * 0.014,
+    phase: i * 1.3
+  }));
+
+  const particles = [];
+  const ripples = [];
+
+  function spawnParticles(x, y, count = 28, palette = ['#ffe57f', '#ff8a65', '#80deea', '#aed581', '#fff59d']) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 75 + Math.random() * 240;
+      particles.push({
+        x, y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - 55,
+        size: 4 + Math.random() * 7,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 8,
+        life: 1,
+        decay: 0.65 + Math.random() * 0.7,
+        color: palette[Math.floor(Math.random() * palette.length)],
+        kind: i % 3 === 0 ? 'star' : (i % 3 === 1 ? 'ribbon' : 'petal')
+      });
+    }
+    ripples.push({ x, y, r: 12, maxR: Math.min(W, H) * 0.25, life: 1 });
+  }
+
+  function shuffle(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function startPhase1() {
+    state.phase = 1;
+    state.order = PHRASES.map((_, i) => i);
+    state.index = 0;
+    state.curtainOpen = 1;
+    state.curtainTarget = 1;
+    state.cardBounce = 1;
+    state.fadeAlpha = 0.2;
+    state.sceneBoost = 0;
+  }
+
+  function startPhase2() {
+    state.phase = 2;
+    state.order = shuffle(PHRASES.map((_, i) => i));
+    state.index = 0;
+    state.curtainOpen = 0;
+    state.curtainTarget = 0;
+    state.cardBounce = 1;
+    state.fadeAlpha = 0.2;
+    state.sceneBoost = 0;
+  }
+
+  function triggerCelebration(nextPhaseFn) {
+    state.celebrating = true;
+    state.celebrationTimer = 2.0;
+    sound.playCelebration();
+    for (let i = 0; i < 4; i++) {
+      setTimeout(() => {
+        spawnParticles(W * (0.2 + i * 0.2), H * (0.3 + (i % 2) * 0.16), 30);
+      }, i * 220);
+    }
+    setTimeout(() => {
+      state.celebrating = false;
+      nextPhaseFn();
+    }, 1850);
+  }
+
+  function goNextCard() {
+    if (state.celebrating) return;
+    if (state.index < state.order.length - 1) {
+      state.index++;
+      state.cardBounce = 1;
+      state.fadeAlpha = 0.15;
+      state.sceneBoost = 0;
+      if (state.phase === 2) {
+        state.curtainOpen = 0;
+        state.curtainTarget = 0;
+      }
+      sound.playNextCard(state.index);
+    } else if (state.phase === 1) {
+      triggerCelebration(startPhase2);
+    } else {
+      triggerCelebration(startPhase1);
+    }
+  }
+
+  /* =========================================================================
+     4. ГЕОМЕТРІЯ ТА ДОПОМІЖНІ ФУНКЦІЇ
+     ========================================================================= */
+  function getLayout() {
+    const picW = Math.min(W * 0.68, H * 0.94);
+    const picH = picW * 0.60;
+    const picX = (W - picW) / 2;
+    const picY = Math.max(H * 0.065, (H - picH - H * 0.19) / 2);
+
+    const plaqueW = Math.min(picW * 0.90, W * 0.72);
+    const plaqueH = Math.max(66, Math.min(92, H * 0.115));
+    const plaqueX = (W - plaqueW) / 2;
+    const plaqueY = picY + picH + Math.max(20, H * 0.032);
+
+    return { picX, picY, picW, picH, plaqueX, plaqueY, plaqueW, plaqueH };
+  }
+
+  function roundRect(c, x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    c.beginPath();
+    c.moveTo(x + rad, y);
+    c.arcTo(x + w, y, x + w, y + h, rad);
+    c.arcTo(x + w, y + h, x, y + h, rad);
+    c.arcTo(x, y + h, x, y, rad);
+    c.arcTo(x, y, x + w, y, rad);
+    c.closePath();
+  }
+
+  function drawStar(c, x, y, r, rot) {
+    c.save();
+    c.translate(x, y);
+    c.rotate(rot);
+    c.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      const rad = i % 2 === 0 ? r : r * 0.38;
+      if (i === 0) c.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      else c.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+    }
+    c.closePath();
+    c.fill();
+    c.restore();
+  }
+
+  /* =========================================================================
+     5. ЖИВИЙ ПАНОРАМНИЙ ФОН: СОНЯЧНА ГІРСЬКА ДОЛИНА, ОЗЕРО ТА ВЕРАНДА
+     ========================================================================= */
+  function drawBackground(t) {
+    // Небо
+    const sky = ctx.createLinearGradient(0, 0, 0, H * 0.62);
+    sky.addColorStop(0, '#4c98d4');
+    sky.addColorStop(0.55, '#9ad0f0');
+    sky.addColorStop(1, '#fbe6bd');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, H);
+
+    // Сонце
+    const sunX = W * 0.18, sunY = H * 0.16;
+    const sunGlow = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, Math.max(W, H) * 0.45);
+    sunGlow.addColorStop(0, 'rgba(255, 250, 210, 0.9)');
+    sunGlow.addColorStop(0.25, 'rgba(255, 232, 165, 0.35)');
+    sunGlow.addColorStop(1, 'rgba(255, 232, 165, 0)');
+    ctx.fillStyle = sunGlow;
+    ctx.fillRect(0, 0, W, H);
+
+    // М'які об'ємні хмари
+    bgClouds.forEach(cl => {
+      cl.x += cl.v * 0.016;
+      if (cl.x > 1.25) cl.x = -0.25;
+      const cx = cl.x * W, cy = cl.y * H;
+      const s = cl.s * Math.min(W, H) * 0.09;
+      ctx.fillStyle = 'rgba(255, 252, 242, 0.78)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, s * 0.6, 0, Math.PI * 2);
+      ctx.arc(cx + s * 0.55, cy - s * 0.14, s * 0.54, 0, Math.PI * 2);
+      ctx.arc(cx + s * 1.05, cy + s * 0.05, s * 0.46, 0, Math.PI * 2);
+      ctx.arc(cx - s * 0.46, cy + s * 0.08, s * 0.42, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Крихітні птахи в небі
+    ctx.strokeStyle = 'rgba(45, 70, 95, 0.65)';
+    ctx.lineWidth = 2;
+    bgBirds.forEach(b => {
+      b.x += b.v * 0.016;
+      if (b.x > 1.1) b.x = -0.1;
+      const bx = b.x * W, by = b.y * H + Math.sin(t * 2 + b.phase) * 6;
+      const fl = Math.sin(t * 6 + b.phase) * 4;
+      ctx.beginPath();
+      ctx.moveTo(bx - 8, by + fl);
+      ctx.quadraticCurveTo(bx - 3, by - 4, bx, by);
+      ctx.quadraticCurveTo(bx + 3, by - 4, bx + 8, by + fl);
+      ctx.stroke();
+    });
+
+    // Дальні синьо-зелені гірські хребти
+    ctx.fillStyle = '#6f9cb8';
+    ctx.beginPath();
+    ctx.moveTo(0, H * 0.56);
+    ctx.lineTo(W * 0.16, H * 0.36);
+    ctx.lineTo(W * 0.36, H * 0.50);
+    ctx.lineTo(W * 0.58, H * 0.32);
+    ctx.lineTo(W * 0.80, H * 0.48);
+    ctx.lineTo(W, H * 0.38);
+    ctx.lineTo(W, H);
+    ctx.lineTo(0, H);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#4e877c';
+    ctx.beginPath();
+    ctx.moveTo(0, H * 0.64);
+    ctx.quadraticCurveTo(W * 0.25, H * 0.46, W * 0.52, H * 0.60);
+    ctx.quadraticCurveTo(W * 0.78, H * 0.48, W, H * 0.62);
+    ctx.lineTo(W, H);
+    ctx.lineTo(0, H);
+    ctx.closePath();
+    ctx.fill();
+
+    // Гірське озеро із сонячними відблисками
+    const lake = ctx.createLinearGradient(0, H * 0.60, 0, H * 0.82);
+    lake.addColorStop(0, '#4ca1b8');
+    lake.addColorStop(1, '#266d85');
+    ctx.fillStyle = lake;
+    ctx.fillRect(0, H * 0.60, W, H * 0.24);
+
+    ctx.fillStyle = 'rgba(255, 245, 195, 0.35)';
+    for (let i = 0; i < 12; i++) {
+      const rx = W * (0.08 + i * 0.08) + Math.sin(t * 1.5 + i) * 14;
+      const ry = H * (0.64 + (i % 4) * 0.038);
+      ctx.fillRect(rx, ry, 34 + (i % 3) * 16, 2.5);
+    }
+
+    // Дерева біля озера, що гойдаються
+    [0.05, 0.11, 0.89, 0.95].forEach((px, i) => {
+      const sway = Math.sin(t * 1.3 + i) * 5;
+      const tx = W * px, ty = H * 0.82;
+      ctx.fillStyle = '#2d5c38';
+      ctx.beginPath();
+      ctx.moveTo(tx + sway, ty - H * 0.24);
+      ctx.lineTo(tx - 34, ty);
+      ctx.lineTo(tx + 34, ty);
+      ctx.closePath();
+      ctx.fill();
+    });
+
+    // Дерев'яна веранда внизу
+    const deckY = H * 0.81;
+    const deck = ctx.createLinearGradient(0, deckY, 0, H);
+    deck.addColorStop(0, '#9e6638');
+    deck.addColorStop(0.35, '#7d4c24');
+    deck.addColorStop(1, '#4f2b10');
+    ctx.fillStyle = deck;
+    ctx.fillRect(0, deckY, W, H - deckY);
+
+    ctx.strokeStyle = 'rgba(42, 20, 6, 0.38)';
+    ctx.lineWidth = 2;
+    for (let i = 1; i <= 4; i++) {
+      const y = deckY + ((H - deckY) * i) / 4;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    }
+  }
+
+  /* =========================================================================
+     6. ДУБОВА РАМА З ЛАТУННЮ ТА СМАРАГДОВА ТАБЛИЧКА ЗІ ШТОРКОЮ
+     ========================================================================= */
+  function drawDisplayBoard(L, scale) {
+    const cx = L.picX + L.picW / 2;
+    const cy = L.picY + L.picH / 2;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+    ctx.translate(-cx, -cy);
+
+    // Опори стенду
+    ctx.strokeStyle = '#5c3214';
+    ctx.lineWidth = 18;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(L.picX + L.picW * 0.18, L.picY + L.picH);
+    ctx.lineTo(L.picX + L.picW * 0.12, H);
+    ctx.moveTo(L.picX + L.picW * 0.82, L.picY + L.picH);
+    ctx.lineTo(L.picX + L.picW * 0.88, H);
+    ctx.stroke();
+
+    // Тінь та різьблена дубова рама
+    ctx.save();
+    ctx.shadowColor = 'rgba(18, 22, 18, 0.48)';
+    ctx.shadowBlur = 32;
+    ctx.shadowOffsetY = 14;
+    const pad = 18;
+    const oak = ctx.createLinearGradient(L.picX - pad, L.picY - pad, L.picX + L.picW + pad, L.picY + L.picH + pad);
+    oak.addColorStop(0, '#9c6230');
+    oak.addColorStop(0.4, '#6e3e18');
+    oak.addColorStop(0.75, '#8a5224');
+    oak.addColorStop(1, '#4a250b');
+    ctx.fillStyle = oak;
+    roundRect(ctx, L.picX - pad, L.picY - pad, L.picW + pad * 2, L.picH + pad * 2, 22);
+    ctx.fill();
+    ctx.restore();
+
+    // Внутрішня латунна рамка
+    ctx.strokeStyle = '#e0b75e';
+    ctx.lineWidth = 4;
+    roundRect(ctx, L.picX - 6, L.picY - 6, L.picW + 12, L.picH + 12, 13);
+    ctx.stroke();
+
+    // Орнаментальні латунні куточки
+    [
+      [L.picX - 9, L.picY - 9],
+      [L.picX + L.picW + 9, L.picY - 9],
+      [L.picX - 9, L.picY + L.picH + 9],
+      [L.picX + L.picW + 9, L.picY + L.picH + 9]
+    ].forEach(([rx, ry]) => {
+      const rg = ctx.createRadialGradient(rx - 2, ry - 2, 1, rx, ry, 6.5);
+      rg.addColorStop(0, '#fff2b8');
+      rg.addColorStop(0.6, '#d9a43b');
+      rg.addColorStop(1, '#78500f');
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.arc(rx, ry, 6, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    ctx.restore();
+  }
+
+  function drawPlaqueAndCurtain(L, phrase, t) {
+    const { plaqueX: x, plaqueY: y, plaqueW: w, plaqueH: h } = L;
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(15, 22, 20, 0.45)';
+    ctx.shadowBlur = 20;
+    ctx.shadowOffsetY = 8;
+    // Золота оправа таблички
+    const rim = ctx.createLinearGradient(x, y, x, y + h);
+    rim.addColorStop(0, '#e8c166');
+    rim.addColorStop(1, '#8c5c19');
+    ctx.fillStyle = rim;
+    roundRect(ctx, x - 5, y - 5, w + 10, h + 10, 20);
+    ctx.fill();
+    ctx.restore();
+
+    // Смарагдово-бірюзова емаль (ніколи не білий прямокутник!)
+    const enamel = ctx.createLinearGradient(x, y, x, y + h);
+    enamel.addColorStop(0, '#185c54');
+    enamel.addColorStop(0.5, '#114540');
+    enamel.addColorStop(1, '#0b2e2b');
+    ctx.fillStyle = enamel;
+    roundRect(ctx, x, y, w, h, 16);
+    ctx.fill();
+
+    // Внутрішній золотий візерунок
+    ctx.strokeStyle = 'rgba(235, 198, 112, 0.42)';
+    ctx.lineWidth = 2;
+    roundRect(ctx, x + 7, y + 7, w - 14, h - 14, 11);
+    ctx.stroke();
+
+    // Текст словосполучення (кремово-золотий)
+    const text = state.lang === 'uk' ? phrase.uk : phrase.ru;
+    const fontSize = Math.min(h * 0.48, w / (text.length * 0.62));
+    ctx.save();
+    ctx.font = `700 ${Math.round(fontSize)}px 'Georgia', serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff1cc';
+    ctx.shadowColor = 'rgba(6, 18, 16, 0.85)';
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 2;
+    ctx.fillText(text, x + w / 2, y + h / 2 + 1);
+    ctx.restore();
+
+    // Етап 2: Оксамитова шторка з вишитою каймою та золотими китицями
+    if (state.phase === 2 && state.curtainOpen < 0.995) {
+      const open = state.curtainOpen;
+      const halfW = (w / 2) * (1 - open);
+
+      ctx.save();
+      roundRect(ctx, x - 2, y - 2, w + 4, h + 4, 17);
+      ctx.clip();
+
+      [0, 1].forEach(side => {
+        const sx = side === 0 ? x - 2 : x + w + 2 - halfW;
+        const velvet = ctx.createLinearGradient(sx, y, sx + halfW, y);
+        velvet.addColorStop(0, '#5e1124');
+        velvet.addColorStop(0.35, '#8f1d38');
+        velvet.addColorStop(0.7, '#6b1328');
+        velvet.addColorStop(1, '#450918');
+        ctx.fillStyle = velvet;
+        ctx.fillRect(sx, y - 2, halfW + 2, h + 4);
+
+        // Складки оксамиту
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
+        for (let f = 0; f < 5; f++) {
+          ctx.fillRect(sx + (halfW * f) / 5, y - 2, halfW / 13, h + 4);
+        }
+
+        // Золота вишита кайма
+        ctx.strokeStyle = '#f2cc70';
+        ctx.lineWidth = 3;
+        const edgeX = side === 0 ? sx + halfW - 3 : sx + 3;
+        ctx.beginPath();
+        ctx.moveTo(edgeX, y);
+        ctx.lineTo(edgeX, y + h);
+        ctx.stroke();
+      });
+
+      // Золота китиця, що плавно гойдається й дихає
+      if (open < 0.45) {
+        const a = Math.max(0, 1 - open * 2.3);
+        const sway = Math.sin(t * 2.6) * 3.5;
+        const pulse = 1 + Math.sin(t * 3.2) * 0.06;
+        ctx.globalAlpha = a;
+        ctx.save();
+        ctx.translate(x + w / 2 + sway, y + h * 0.5);
+        ctx.scale(pulse, pulse);
+        const tg = ctx.createRadialGradient(-3, -3, 2, 0, 0, 16);
+        tg.addColorStop(0, '#fff5c2');
+        tg.addColorStop(0.6, '#e3ae42');
+        tg.addColorStop(1, '#8c5a10');
+        ctx.fillStyle = tg;
+        ctx.beginPath();
+        ctx.arc(0, 0, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffe89c';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+  }
+
+  /* =========================================================================
+     7. 15 РЕАЛІСТИЧНИХ АНІМОВАНИХ ІЛЮСТРАЦІЙ НА CANVAS
+     ========================================================================= */
+  const SCENES = [
+    // 0: Залізна дорога / Железная дорога
+    (c, w, h, t, boost) => {
+      const sky = c.createLinearGradient(0, 0, 0, h * 0.55);
+      sky.addColorStop(0, '#5ba7e0'); sky.addColorStop(1, '#d8eefc');
+      c.fillStyle = sky; c.fillRect(0, 0, w, h);
+
+      // Зелені луки
+      const grass = c.createLinearGradient(0, h * 0.48, 0, h);
+      grass.addColorStop(0, '#7ab858'); grass.addColorStop(1, '#3d702a');
+      c.fillStyle = grass; c.fillRect(0, h * 0.48, w, h * 0.52);
+
+      // Насип щебеню в перспективі
+      c.fillStyle = '#87827b';
+      c.beginPath();
+      c.moveTo(w * 0.44, h * 0.5); c.lineTo(w * 0.56, h * 0.5);
+      c.lineTo(w * 0.92, h); c.lineTo(w * 0.08, h);
+      c.closePath(); c.fill();
+
+      // Дерев'яні шпали
+      c.strokeStyle = '#4a311e';
+      for (let i = 0; i < 14; i++) {
+        const p = Math.pow(i / 13, 1.8);
+        const y = h * (0.51 + p * 0.48);
+        const half = w * (0.04 + p * 0.34);
+        c.lineWidth = 2 + p * 10;
+        c.beginPath(); c.moveTo(w * 0.5 - half, y); c.lineTo(w * 0.5 + half, y); c.stroke();
+      }
+
+      // Блискучі сталеві рейки
+      c.strokeStyle = '#dfe8f0';
+      c.lineWidth = 5;
+      c.beginPath();
+      c.moveTo(w * 0.47, h * 0.5); c.lineTo(w * 0.24, h);
+      c.moveTo(w * 0.53, h * 0.5); c.lineTo(w * 0.76, h);
+      c.stroke();
+
+      // Локомотив, що рухається рейками
+      const speed = 0.22 + boost * 0.55;
+      const prog = (t * speed) % 1;
+      const sc = 0.32 + prog * 0.65;
+      const lx = w * 0.5;
+      const ly = h * (0.52 + prog * 0.24);
+
+      c.save();
+      c.translate(lx, ly);
+      c.scale(sc, sc);
+      // Клуби пари
+      for (let i = 0; i < 5; i++) {
+        const sp = (t * (1.2 + boost * 2) + i * 0.2) % 1;
+        c.fillStyle = `rgba(245, 250, 255, ${(1 - sp) * 0.75})`;
+        c.beginPath();
+        c.arc(Math.sin(t * 2 + i) * 18, -95 - sp * 95, 14 + sp * 28, 0, Math.PI * 2);
+        c.fill();
+      }
+      // Корпус локомотива
+      c.fillStyle = '#24303c';
+      roundRect(c, -58, -75, 116, 95, 14); c.fill();
+      c.fillStyle = '#b83228';
+      roundRect(c, -64, -10, 128, 36, 6); c.fill();
+      // Світло прожектора
+      c.fillStyle = '#fff5b8';
+      c.beginPath(); c.arc(0, -45, 14, 0, Math.PI * 2); c.fill();
+      c.restore();
+    },
+
+    // 1: Пішохідний перехід / Пешеходный переход
+    (c, w, h, t, boost) => {
+      const sky = c.createLinearGradient(0, 0, 0, h * 0.45);
+      sky.addColorStop(0, '#72b6e6'); sky.addColorStop(1, '#dceefa');
+      c.fillStyle = sky; c.fillRect(0, 0, w, h);
+
+      // Паркові дерева
+      c.fillStyle = '#4c8f43';
+      for (let i = 0; i < 6; i++) {
+        c.beginPath(); c.arc(w * (0.1 + i * 0.16), h * 0.42, 48, 0, Math.PI * 2); c.fill();
+      }
+
+      // Асфальтована дорога
+      const road = c.createLinearGradient(0, h * 0.5, 0, h);
+      road.addColorStop(0, '#545b63'); road.addColorStop(1, '#31363b');
+      c.fillStyle = road; c.fillRect(0, h * 0.52, w, h * 0.48);
+
+      // Бордюр
+      c.fillStyle = '#b8b5ad';
+      c.fillRect(0, h * 0.49, w, h * 0.045);
+
+      // Чіткі смуги "зебри" в перспективі
+      c.fillStyle = '#f2efe6';
+      for (let i = 0; i < 6; i++) {
+        const x1 = w * (0.14 + i * 0.125);
+        const x2 = w * (0.06 + i * 0.155);
+        c.beginPath();
+        c.moveTo(x1, h * 0.56); c.lineTo(x1 + w * 0.075, h * 0.56);
+        c.lineTo(x2 + w * 0.1, h * 0.94); c.lineTo(x2, h * 0.94);
+        c.closePath(); c.fill();
+      }
+
+      // Пішохідний світлофор
+      const tx = w * 0.82, ty = h * 0.22;
+      c.fillStyle = '#2d3338';
+      c.fillRect(tx - 6, ty + 45, 12, h * 0.35);
+      roundRect(c, tx - 22, ty - 28, 44, 82, 10); c.fill();
+      // Червоне (тьмяне) і зелене (яскраве) світло
+      c.fillStyle = '#4a1b1b';
+      c.beginPath(); c.arc(tx, ty - 8, 12, 0, Math.PI * 2); c.fill();
+      const glow = 12 + boost * 16 + Math.sin(t * 4) * 3;
+      c.save();
+      c.shadowColor = '#2ecc71'; c.shadowBlur = glow;
+      c.fillStyle = '#2ecc71';
+      c.beginPath(); c.arc(tx, ty + 28, 13, 0, Math.PI * 2); c.fill();
+      c.restore();
+
+      // Пішохід, що крокує по переходу
+      const walkX = w * (0.18 + ((t * 0.14 + boost * 0.06) % 0.64));
+      const step = Math.sin(t * 7) * 14;
+      c.save();
+      c.translate(walkX, h * 0.68);
+      c.fillStyle = '#263849';
+      c.beginPath(); c.arc(0, -56, 14, 0, Math.PI * 2); c.fill();
+      roundRect(c, -14, -40, 28, 42, 8); c.fill();
+      c.strokeStyle = '#263849'; c.lineWidth = 9; c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(-5, 0); c.lineTo(-5 + step, 38);
+      c.moveTo(5, 0); c.lineTo(5 - step, 38);
+      c.stroke();
+      c.restore();
+    },
+
+    // 2: Сонячна батарея / Солнечная батарея
+    (c, w, h, t, boost) => {
+      const sky = c.createLinearGradient(0, 0, 0, h * 0.65);
+      sky.addColorStop(0, '#3d90d9'); sky.addColorStop(1, '#bce3fa');
+      c.fillStyle = sky; c.fillRect(0, 0, w, h);
+
+      // Яскраве сонце та промені
+      const sx = w * 0.82, sy = h * 0.2;
+      const sg = c.createRadialGradient(sx, sy, 8, sx, sy, 110 + boost * 40);
+      sg.addColorStop(0, '#fffbe0'); sg.addColorStop(0.35, '#ffd54f'); sg.addColorStop(1, 'rgba(255,213,79,0)');
+      c.fillStyle = sg; c.beginPath(); c.arc(sx, sy, 120 + boost * 40, 0, Math.PI * 2); c.fill();
+
+      // Сонячні промені на панель
+      c.strokeStyle = `rgba(255, 240, 160, ${0.28 + boost * 0.4})`;
+      c.lineWidth = 10;
+      for (let i = 0; i < 4; i++) {
+        c.beginPath();
+        c.moveTo(sx - 20, sy + 15);
+        c.lineTo(w * (0.25 + i * 0.14), h * 0.58);
+        c.stroke();
+      }
+
+      // Зелений пагорб
+      const hill = c.createLinearGradient(0, h * 0.62, 0, h);
+      hill.addColorStop(0, '#6db553'); hill.addColorStop(1, '#3b7329');
+      c.fillStyle = hill;
+      c.beginPath();
+      c.moveTo(0, h * 0.72); c.quadraticCurveTo(w * 0.5, h * 0.56, w, h * 0.72);
+      c.lineTo(w, h); c.lineTo(0, h); c.closePath(); c.fill();
+
+      // Опора та синя фотоелектрична панель
+      c.fillStyle = '#5c6670';
+      c.fillRect(w * 0.45, h * 0.66, 16, h * 0.22);
+
+      c.save();
+      c.translate(w * 0.46, h * 0.56);
+      c.transform(1, -0.18, -0.25, 1, 0, 0);
+      const pg = c.createLinearGradient(-120, -60, 120, 60);
+      pg.addColorStop(0, '#10316b'); pg.addColorStop(0.5, '#1d53a8'); pg.addColorStop(1, '#0b224d');
+      c.fillStyle = pg;
+      c.strokeStyle = '#cfd8dc'; c.lineWidth = 6;
+      roundRect(c, -135, -62, 270, 124, 6); c.fill(); c.stroke();
+
+      // Сітка елементів
+      c.strokeStyle = 'rgba(180, 220, 255, 0.55)'; c.lineWidth = 2;
+      for (let x = -90; x <= 90; x += 45) { c.beginPath(); c.moveTo(x, -62); c.lineTo(x, 62); c.stroke(); }
+      for (let y = -31; y <= 31; y += 31) { c.beginPath(); c.moveTo(-135, y); c.lineTo(135, y); c.stroke(); }
+      c.restore();
+
+      // Імпульси енергії по кабелю
+      c.strokeStyle = '#2e353b'; c.lineWidth = 5;
+      c.beginPath(); c.moveTo(w * 0.46, h * 0.84); c.quadraticCurveTo(w * 0.62, h * 0.88, w * 0.82, h * 0.82); c.stroke();
+      const ep = (t * (0.9 + boost * 1.5)) % 1;
+      const ex = w * (0.46 + ep * 0.36);
+      const ey = h * 0.84 + Math.sin(ep * Math.PI) * 14;
+      c.fillStyle = '#ffca28';
+      c.beginPath(); c.arc(ex, ey, 7 + boost * 4, 0, Math.PI * 2); c.fill();
+    },
+
+    // 3: Вітряний млин / Ветряная мельница
+    (c, w, h, t, boost) => {
+      const sky = c.createLinearGradient(0, 0, 0, h * 0.65);
+      sky.addColorStop(0, '#6bb2e6'); sky.addColorStop(1, '#f7e5bc');
+      c.fillStyle = sky; c.fillRect(0, 0, w, h);
+
+      // Золоте пшеничне поле
+      const field = c.createLinearGradient(0, h * 0.62, 0, h);
+      field.addColorStop(0, '#e6bd57'); field.addColorStop(1, '#b88324');
+      c.fillStyle = field;
+      c.beginPath();
+      c.moveTo(0, h * 0.72); c.quadraticCurveTo(w * 0.5, h * 0.56, w, h * 0.74);
+      c.lineTo(w, h); c.lineTo(0, h); c.closePath(); c.fill();
+
+      // Вежа млина
+      const mx = w * 0.5, my = h * 0.44;
+      const tower = c.createLinearGradient(mx - 65, my, mx + 65, my);
+      tower.addColorStop(0, '#8f5e34'); tower.addColorStop(0.5, '#b88252'); tower.addColorStop(1, '#663f1e');
+      c.fillStyle = tower;
+      c.beginPath();
+      c.moveTo(mx - 38, my - 10); c.lineTo(mx + 38, my - 10);
+      c.lineTo(mx + 68, h * 0.84); c.lineTo(mx - 68, h * 0.84);
+      c.closePath(); c.fill();
+
+      // Дах млина
+      c.fillStyle = '#5c3318';
+      c.beginPath(); c.arc(mx, my - 10, 40, Math.PI, 0); c.fill();
+
+      // Обертові крила з полотняними вітрилами
+      c.save();
+      c.translate(mx, my);
+      c.rotate(t * (1.1 + boost * 3.2));
+      for (let i = 0; i < 4; i++) {
+        c.rotate(Math.PI / 2);
+        c.strokeStyle = '#47260f'; c.lineWidth = 7;
+        c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -h * 0.34); c.stroke();
+        c.fillStyle = 'rgba(245, 236, 214, 0.88)';
+        c.fillRect(4, -h * 0.32, 28, h * 0.24);
+        c.strokeStyle = '#8c6239'; c.lineWidth = 2;
+        c.strokeRect(4, -h * 0.32, 28, h * 0.24);
+      }
+      c.fillStyle = '#3b1e0a';
+      c.beginPath(); c.arc(0, 0, 11, 0, Math.PI * 2); c.fill();
+      c.restore();
+
+      // Легкі потоки вітру
+      c.strokeStyle = `rgba(255, 255, 255, ${0.28 + boost * 0.45})`;
+      c.lineWidth = 3;
+      for (let i = 0; i < 4; i++) {
+        const wx = ((t * (140 + boost * 220) + i * 160) % (w + 120)) - 60;
+        const wy = h * (0.2 + i * 0.14);
+        c.beginPath(); c.moveTo(wx, wy); c.quadraticCurveTo(wx + 40, wy - 10, wx + 80, wy); c.stroke();
+      }
+    },
+
+    // 4: Грозова хмара / Грозовая туча
+    (c, w, h, t, boost) => {
+      const flash = boost > 0.35 ? boost : (Math.sin(t * 2.1) > 0.97 ? 0.8 : 0);
+      const sky = c.createLinearGradient(0, 0, 0, h);
+      sky.addColorStop(0, flash > 0.3 ? '#465878' : '#1b263b');
+      sky.addColorStop(1, '#394b63');
+      c.fillStyle = sky; c.fillRect(0, 0, w, h);
+
+      // Темний пейзаж внизу
+      c.fillStyle = '#1b3826';
+      c.fillRect(0, h * 0.78, w, h * 0.22);
+
+      // Косі срібні струмені дощу
+      c.strokeStyle = 'rgba(185, 215, 240, 0.55)';
+      c.lineWidth = 2;
+      for (let i = 0; i < 42; i++) {
+        const rx = ((i * 37 + t * 120) % (w + 80)) - 40;
+        const ry = ((i * 53 + t * 380) % (h * 0.8)) + h * 0.22;
+        c.beginPath(); c.moveTo(rx, ry); c.lineTo(rx - 10, ry + 26); c.stroke();
+      }
+
+      // Блискавка
+      if (flash > 0.2) {
+        c.save();
+        c.strokeStyle = '#fff9c4';
+        c.shadowColor = '#80d8ff'; c.shadowBlur = 22;
+        c.lineWidth = 5;
+        c.beginPath();
+        c.moveTo(w * 0.52, h * 0.36);
+        c.lineTo(w * 0.46, h * 0.52);
+        c.lineTo(w * 0.53, h * 0.56);
+        c.lineTo(w * 0.44, h * 0.78);
+        c.stroke();
+        c.restore();
+      }
+
+      // Об'ємна темна грозова хмара
+      const cg = c.createRadialGradient(w * 0.5, h * 0.3, 15, w * 0.5, h * 0.3, w * 0.36);
+      cg.addColorStop(0, flash > 0.2 ? '#8ca0bd' : '#4a576b');
+      cg.addColorStop(1, '#1e2736');
+      c.fillStyle = cg;
+      [
+        [0.32, 0.3, 62], [0.46, 0.24, 78], [0.62, 0.28, 70], [0.72, 0.34, 52], [0.24, 0.35, 48]
+      ].forEach(([cx, cy, r]) => {
+        c.beginPath(); c.arc(w * cx, h * cy, r, 0, Math.PI * 2); c.fill();
+      });
+    },
+
+    // 5: Морський маяк / Морской маяк
+    (c, w, h, t, boost) => {
+      const sky = c.createLinearGradient(0, 0, 0, h * 0.65);
+      sky.addColorStop(0, '#0f203d'); sky.addColorStop(1, '#2d4b73');
+      c.fillStyle = sky; c.fillRect(0, 0, w, h);
+
+      // Море в сутінках
+      const sea = c.createLinearGradient(0, h * 0.64, 0, h);
+      sea.addColorStop(0, '#133b5c'); sea.addColorStop(1, '#081e33');
+      c.fillStyle = sea; c.fillRect(0, h * 0.64, w, h * 0.36);
+
+      // Об'ємний промінь маяка, що обертається
+      const lx = w * 0.5, ly = h * 0.24;
+      const beamSpan = Math.sin(t * 1.4) * w * 0.46;
+      const bg = c.createLinearGradient(lx, ly, lx + beamSpan, ly + 40);
+      bg.addColorStop(0, `rgba(255, 244, 170, ${0.75 + boost * 0.25})`);
+      bg.addColorStop(1, 'rgba(255, 244, 170, 0)');
+      c.fillStyle = bg;
+      c.beginPath();
+      c.moveTo(lx, ly);
+      c.lineTo(lx + beamSpan, ly - 58);
+      c.lineTo(lx + beamSpan, ly + 72);
+      c.closePath(); c.fill();
+
+      // Скеля
+      c.fillStyle = '#333b42';
+      c.beginPath();
+      c.moveTo(w * 0.28, h * 0.88); c.lineTo(w * 0.4, h * 0.7);
+      c.lineTo(w * 0.6, h * 0.7); c.lineTo(w * 0.72, h * 0.88);
+      c.closePath(); c.fill();
+
+      // Смугаста вежа маяка
+      for (let i = 0; i < 5; i++) {
+        c.fillStyle = i % 2 === 0 ? '#c9382e' : '#ebe6dc';
+        const y1 = h * (0.28 + i * 0.088);
+        const w1 = 24 + i * 4.5;
+        c.fillRect(lx - w1, y1, w1 * 2, h * 0.09);
+      }
+      // Ліхтарна кабіна
+      c.fillStyle = '#fff5b8';
+      c.fillRect(lx - 18, ly - 16, 36, 26);
+      c.fillStyle = '#222a33';
+      c.beginPath(); c.arc(lx, ly - 16, 22, Math.PI, 0); c.fill();
+
+      // Хвилі з піною
+      c.strokeStyle = 'rgba(220, 245, 255, 0.55)';
+      c.lineWidth = 4;
+      for (let i = 0; i < 3; i++) {
+        c.beginPath();
+        for (let x = 0; x <= w; x += 24) {
+          const wy = h * (0.76 + i * 0.07) + Math.sin(x * 0.03 + t * 3 + i) * 7;
+          if (x === 0) c.moveTo(x, wy); else c.lineTo(x, wy);
+        }
+        c.stroke();
+      }
+    },
+
+    // 6: Підводний човен / Подводная лодка
+    (c, w, h, t, boost) => {
+      const sea = c.createLinearGradient(0, 0, 0, h);
+      sea.addColorStop(0, '#1687a7'); sea.addColorStop(0.55, '#0c4f6e'); sea.addColorStop(1, '#062638');
+      c.fillStyle = sea; c.fillRect(0, 0, w, h);
+
+      // Сонячні промені зверху
+      for (let i = 0; i < 4; i++) {
+        const rx = w * (0.18 + i * 0.22);
+        const rg = c.createLinearGradient(rx, 0, rx + 30, h * 0.8);
+        rg.addColorStop(0, 'rgba(180, 245, 255, 0.2)'); rg.addColorStop(1, 'rgba(180, 245, 255, 0)');
+        c.fillStyle = rg;
+        c.beginPath(); c.moveTo(rx, 0); c.lineTo(rx + 45, 0); c.lineTo(rx + 100, h); c.lineTo(rx + 10, h); c.fill();
+      }
+
+      // Зграйка рибок
+      c.fillStyle = 'rgba(255, 196, 87, 0.78)';
+      for (let i = 0; i < 5; i++) {
+        const fx = ((t * 50 + i * 110) % (w + 60)) - 30;
+        const fy = h * (0.2 + (i % 3) * 0.26);
+        c.beginPath(); c.ellipse(fx, fy, 12, 6, 0, 0, Math.PI * 2); c.fill();
+      }
+
+      // Підводний човен
+      const sx = w * 0.5 + Math.sin(t * 1.1) * 24;
+      const sy = h * 0.54 + Math.cos(t * 1.5) * 10;
+      c.save();
+      c.translate(sx, sy);
+
+      // Кільце сонара при кліку
+      if (boost > 0.05) {
+        c.strokeStyle = `rgba(128, 255, 219, ${boost})`;
+        c.lineWidth = 3;
+        c.beginPath(); c.arc(70, 0, (1 - boost) * 180 + 20, 0, Math.PI * 2); c.stroke();
+      }
+
+      // Перископ
+      c.strokeStyle = '#90a4ae'; c.lineWidth = 7; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(10, -45); c.lineTo(10, -90 - boost * 18); c.lineTo(28, -90 - boost * 18); c.stroke();
+
+      // Рубка
+      c.fillStyle = '#37474f';
+      roundRect(c, -22, -62, 64, 38, 10); c.fill();
+
+      // Корпус
+      const hull = c.createLinearGradient(0, -35, 0, 35);
+      hull.addColorStop(0, '#607d8b'); hull.addColorStop(0.5, '#37474f'); hull.addColorStop(1, '#1c262b');
+      c.fillStyle = hull;
+      c.beginPath(); c.ellipse(0, 0, 128, 40, 0, 0, Math.PI * 2); c.fill();
+
+      // Ілюмінатори
+      c.fillStyle = '#ffe57f';
+      [-45, 0, 45].forEach(px => {
+        c.beginPath(); c.arc(px, -2, 11, 0, Math.PI * 2); c.fill();
+      });
+
+      // Гвинт
+      c.fillStyle = '#cfd8dc';
+      const propH = 12 + Math.abs(Math.sin(t * 18)) * 18;
+      c.fillRect(-138, -propH, 9, propH * 2);
+      c.restore();
+
+      // Бульбашки
+      c.strokeStyle = 'rgba(210, 248, 255, 0.72)'; c.lineWidth = 2;
+      for (let i = 0; i < 10; i++) {
+        const bp = (t * (0.4 + boost * 0.6) + i * 0.11) % 1;
+        c.beginPath();
+        c.arc(sx - 140 - bp * 70, sy - bp * 120 + Math.sin(t * 3 + i) * 8, 4 + (i % 4) * 2, 0, Math.PI * 2);
+        c.stroke();
+      }
+    },
+
+    // 7: Вуличний ліхтар / Уличный фонарь
+    (c, w, h, t, boost) => {
+      const dusk = c.createLinearGradient(0, 0, 0, h);
+      dusk.addColorStop(0, '#182442'); dusk.addColorStop(0.65, '#354569'); dusk.addColorStop(1, '#1f232e');
+      c.fillStyle = dusk; c.fillRect(0, 0, w, h);
+
+      // Бруківка
+      c.fillStyle = '#2b2e38';
+      c.fillRect(0, h * 0.74, w, h * 0.26);
+
+      // Тепле відбиття світла на вологій бруківці
+      const lx = w * 0.5, ly = h * 0.34;
+      const refl = c.createRadialGradient(lx, h * 0.84, 10, lx, h * 0.84, w * 0.35);
+      refl.addColorStop(0, `rgba(255, 214, 110, ${0.42 + boost * 0.3})`);
+      refl.addColorStop(1, 'rgba(255, 214, 110, 0)');
+      c.fillStyle = refl; c.fillRect(0, h * 0.74, w, h * 0.26);
+
+      // Ореол ліхтаря
+      const halo = c.createRadialGradient(lx, ly, 10, lx, ly, 165 + boost * 55);
+      halo.addColorStop(0, 'rgba(255, 248, 196, 0.95)');
+      halo.addColorStop(0.35, `rgba(255, 206, 92, ${0.42 + boost * 0.28})`);
+      halo.addColorStop(1, 'rgba(255, 190, 70, 0)');
+      c.fillStyle = halo; c.beginPath(); c.arc(lx, ly, 175 + boost * 55, 0, Math.PI * 2); c.fill();
+
+      // Чавунний стовп
+      c.fillStyle = '#181c22';
+      c.fillRect(lx - 8, ly + 36, 16, h * 0.5);
+      roundRect(c, lx - 24, h * 0.78, 48, 22, 6); c.fill();
+
+      // Скляний ліхтар
+      c.fillStyle = '#fff3b0';
+      c.beginPath();
+      c.moveTo(lx - 26, ly - 18); c.lineTo(lx + 26, ly - 18);
+      c.lineTo(lx + 18, ly + 36); c.lineTo(lx - 18, ly + 36);
+      c.closePath(); c.fill();
+      c.strokeStyle = '#181c22'; c.lineWidth = 4; c.stroke();
+      // Дашок ліхтаря
+      c.fillStyle = '#181c22';
+      c.beginPath(); c.moveTo(lx - 34, ly - 18); c.lineTo(lx, ly - 48); c.lineTo(lx + 34, ly - 18); c.closePath(); c.fill();
+
+      // Нічні метелики біля світла
+      c.fillStyle = '#ffe9a8';
+      for (let i = 0; i < 4; i++) {
+        const a = t * 2.5 + i * 1.6;
+        const mx = lx + Math.cos(a) * (46 + i * 10);
+        const my = ly + Math.sin(a * 1.4) * 28;
+        c.beginPath(); c.arc(mx, my, 3.2, 0, Math.PI * 2); c.fill();
+      }
+    },
+
+    // 8: Повітряна куля / Воздушный шар
+    (c, w, h, t, boost) => {
+      const sky = c.createLinearGradient(0, 0, 0, h);
+      sky.addColorStop(0, '#5aa8e3'); sky.addColorStop(0.65, '#b8e1fa'); sky.addColorStop(1, '#fce5bc');
+      c.fillStyle = sky; c.fillRect(0, 0, w, h);
+
+      // Далекі пагорби
+      c.fillStyle = '#6da868';
+      c.beginPath();
+      c.moveTo(0, h * 0.82); c.quadraticCurveTo(w * 0.35, h * 0.70, w * 0.7, h * 0.82);
+      c.quadraticCurveTo(w * 0.88, h * 0.76, w, h * 0.84);
+      c.lineTo(w, h); c.lineTo(0, h); c.closePath(); c.fill();
+
+      const bx = w * 0.5;
+      const by = h * 0.42 + Math.sin(t * 1.5) * 10 - boost * 28;
+
+      // Стропи й плетений кошик
+      c.strokeStyle = '#6e4a2b'; c.lineWidth = 2.5;
+      c.beginPath();
+      c.moveTo(bx - 18, by + 64); c.lineTo(bx - 14, by + 104);
+      c.moveTo(bx + 18, by + 64); c.lineTo(bx + 14, by + 104);
+      c.stroke();
+
+      // Полум'я пальника
+      const fl = 10 + Math.sin(t * 16) * 3 + boost * 16;
+      c.fillStyle = '#ff9100';
+      c.beginPath(); c.ellipse(bx, by + 72, 8 + boost * 5, fl, 0, 0, Math.PI * 2); c.fill();
+
+      c.fillStyle = '#9c622d';
+      roundRect(c, bx - 22, by + 102, 44, 32, 6); c.fill();
+
+      // Барвиста смугаста куля
+      const colors = ['#e64a35', '#f5b82e', '#2d8ac9', '#43a047'];
+      c.save();
+      c.beginPath();
+      c.arc(bx, by - 14, 78, 0, Math.PI * 2);
+      c.moveTo(bx - 68, by + 22); c.lineTo(bx - 22, by + 68);
+      c.lineTo(bx + 22, by + 68); c.lineTo(bx + 68, by + 22);
+      c.clip();
+      for (let i = -2; i <= 2; i++) {
+        c.fillStyle = colors[(i + 4) % colors.length];
+        c.fillRect(bx + i * 32 - 16, by - 95, 32, 170);
+      }
+      c.restore();
+    },
+
+    // 9: Квітковий нектар / Цветочный нектар
+    (c, w, h, t, boost) => {
+      const bg = c.createRadialGradient(w * 0.5, h * 0.5, 20, w * 0.5, h * 0.5, w * 0.65);
+      bg.addColorStop(0, '#529c4b'); bg.addColorStop(1, '#1e4a23');
+      c.fillStyle = bg; c.fillRect(0, 0, w, h);
+
+      const cx = w * 0.5, cy = h * 0.56;
+      // Оксамитові пелюстки великої квітки
+      for (let i = 0; i < 6; i++) {
+        c.save();
+        c.translate(cx, cy);
+        c.rotate((i * Math.PI) / 3);
+        const pg = c.createLinearGradient(0, 0, 0, -135);
+        pg.addColorStop(0, '#f5b82e'); pg.addColorStop(0.35, '#e85d75'); pg.addColorStop(1, '#b8254c');
+        c.fillStyle = pg;
+        c.beginPath(); c.ellipse(0, -78, 44, 76, 0, 0, Math.PI * 2); c.fill();
+        c.restore();
+      }
+
+      // Золота серединка з краплями нектару
+      const cg = c.createRadialGradient(cx, cy, 5, cx, cy, 44);
+      cg.addColorStop(0, '#fff3a1'); cg.addColorStop(1, '#d98a16');
+      c.fillStyle = cg; c.beginPath(); c.arc(cx, cy, 42, 0, Math.PI * 2); c.fill();
+
+      // Блискучі краплі нектару
+      [[-12, -6], [10, 8], [4, -14]].forEach(([dx, dy]) => {
+        c.fillStyle = 'rgba(255, 248, 195, 0.9)';
+        c.beginPath(); c.arc(cx + dx, cy + dy, 6, 0, Math.PI * 2); c.fill();
+      });
+
+      // Пухнастий джміль, що летить до нектару
+      const bx = cx + Math.cos(t * 2.2) * (58 * (1 - boost * 0.7));
+      const by = cy - 42 + Math.sin(t * 4.4) * 14 + boost * 28;
+      c.save();
+      c.translate(bx, by);
+      // Крила
+      const wf = Math.sin(t * 36) * 8;
+      c.fillStyle = 'rgba(235, 248, 255, 0.75)';
+      c.beginPath();
+      c.ellipse(-6, -18 + wf * 0.4, 22, 10, -0.4, 0, Math.PI * 2);
+      c.ellipse(8, -18 - wf * 0.4, 22, 10, 0.4, 0, Math.PI * 2);
+      c.fill();
+      // Смугасте тільце
+      c.fillStyle = '#f5be2e';
+      c.beginPath(); c.ellipse(0, 0, 26, 17, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#211c17';
+      c.fillRect(-10, -16, 8, 32); c.fillRect(6, -15, 8, 30);
+      c.restore();
+    },
+
+    // 10: Пожежна машина / Пожарная машина
+    (c, w, h, t, boost) => {
+      const sky = c.createLinearGradient(0, 0, 0, h * 0.65);
+      sky.addColorStop(0, '#6db3e8'); sky.addColorStop(1, '#dceefa');
+      c.fillStyle = sky; c.fillRect(0, 0, w, h);
+
+      c.fillStyle = '#4f565e'; c.fillRect(0, h * 0.72, w, h * 0.28);
+
+      const fx = w * 0.36, fy = h * 0.66;
+      // Струмінь води під тиском
+      c.strokeStyle = 'rgba(180, 238, 255, 0.85)';
+      c.lineWidth = 8 + boost * 8;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(fx + 95, fy - 58);
+      c.quadraticCurveTo(w * 0.68, h * (0.28 - boost * 0.08), w * 0.92, h * 0.64);
+      c.stroke();
+
+      // Кузов пожежної машини
+      c.fillStyle = '#d62828';
+      roundRect(c, fx - 125, fy - 72, 230, 82, 10); c.fill();
+      // Вікно кабіни
+      c.fillStyle = '#a8dadc';
+      roundRect(c, fx + 42, fy - 62, 52, 34, 6); c.fill();
+      // Хромована драбина
+      c.strokeStyle = '#dce3e8'; c.lineWidth = 6;
+      c.beginPath(); c.moveTo(fx - 110, fy - 76); c.lineTo(fx + 35, fy - 76); c.stroke();
+      // Мигалка
+      const flash = Math.sin(t * 14) > 0;
+      c.fillStyle = flash ? '#2979ff' : '#ff1744';
+      c.beginPath(); c.arc(fx + 62, fy - 80, 10 + boost * 4, 0, Math.PI * 2); c.fill();
+      // Колеса
+      [-78, 62].forEach(wx => {
+        c.fillStyle = '#1f2326'; c.beginPath(); c.arc(fx + wx, fy + 14, 24, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#cfd8dc'; c.beginPath(); c.arc(fx + wx, fy + 14, 11, 0, Math.PI * 2); c.fill();
+      });
+    },
+
+    // 11: Крижана бурулька / Ледяная сосулька
+    (c, w, h, t, boost) => {
+      const sky = c.createLinearGradient(0, 0, 0, h);
+      sky.addColorStop(0, '#4688c7'); sky.addColorStop(1, '#c8e6f7');
+      c.fillStyle = sky; c.fillRect(0, 0, w, h);
+
+      // Карниз даху та снігова шапка
+      c.fillStyle = '#63432b'; c.fillRect(0, 0, w, h * 0.22);
+      c.fillStyle = '#eef7fc';
+      c.beginPath();
+      c.moveTo(0, 0); c.lineTo(w, 0); c.lineTo(w, h * 0.24);
+      c.quadraticCurveTo(w * 0.5, h * 0.30, 0, h * 0.22);
+      c.closePath(); c.fill();
+
+      // Прозорі грановані бурульки
+      [
+        [0.24, 0.36], [0.38, 0.52], [0.52, 0.62], [0.66, 0.46], [0.78, 0.34]
+      ].forEach(([px, len], i) => {
+        const ix = w * px, iy = h * 0.23, ih = h * len;
+        const ig = c.createLinearGradient(ix - 18, iy, ix + 18, iy + ih);
+        ig.addColorStop(0, 'rgba(240, 252, 255, 0.92)');
+        ig.addColorStop(0.5, 'rgba(155, 222, 248, 0.78)');
+        ig.addColorStop(1, 'rgba(255, 255, 255, 0.95)');
+        c.fillStyle = ig;
+        c.beginPath();
+        c.moveTo(ix - 20, iy); c.lineTo(ix + 20, iy); c.lineTo(ix, iy + ih);
+        c.closePath(); c.fill();
+
+        // Падаюча крапля води
+        const dp = (t * (0.45 + boost * 0.8) + i * 0.23) % 1;
+        const dy = iy + ih + dp * (h * 0.25);
+        c.fillStyle = 'rgba(220, 248, 255, 0.9)';
+        c.beginPath(); c.arc(ix, dy, 5, 0, Math.PI * 2); c.fill();
+      });
+    },
+
+    // 12: Пташине гніздо / Птичье гнездо
+    (c, w, h, t, boost) => {
+      const bg = c.createRadialGradient(w * 0.5, h * 0.4, 20, w * 0.5, h * 0.5, w * 0.65);
+      bg.addColorStop(0, '#9bd48e'); bg.addColorStop(1, '#3d7338');
+      c.fillStyle = bg; c.fillRect(0, 0, w, h);
+
+      // Дубова гілка
+      c.strokeStyle = '#5c3a1e'; c.lineWidth = 24; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(0, h * 0.76); c.quadraticCurveTo(w * 0.5, h * 0.66, w, h * 0.78); c.stroke();
+
+      const nx = w * 0.5, ny = h * 0.66;
+      // Яйця небесно-блакитного кольору
+      [[-24, -14], [0, -18], [22, -12]].forEach(([dx, dy]) => {
+        c.fillStyle = '#8fd3e8';
+        c.beginPath(); c.ellipse(nx + dx, ny + dy, 16, 21, 0, 0, Math.PI * 2); c.fill();
+      });
+
+      // Сплетене з гілочок гніздо
+      const ng = c.createRadialGradient(nx, ny, 10, nx, ny + 10, 95);
+      ng.addColorStop(0, '#9c6c3b'); ng.addColorStop(1, '#543416');
+      c.fillStyle = ng;
+      c.beginPath(); c.ellipse(nx, ny + 8, 92, 44, 0, 0, Math.PI); c.fill();
+      c.strokeStyle = '#3d220c'; c.lineWidth = 3;
+      for (let i = 0; i < 12; i++) {
+        c.beginPath();
+        c.arc(nx + (i - 6) * 12, ny + 6, 28, 0.2, 2.8);
+        c.stroke();
+      }
+
+      // Пташка на краю гнізда
+      const hop = Math.abs(Math.sin(t * (3 + boost * 8))) * (4 + boost * 10);
+      c.save();
+      c.translate(nx + 72, ny - 26 - hop);
+      c.fillStyle = '#6e472b';
+      c.beginPath(); c.ellipse(0, 0, 28, 20, -0.2, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#e06438';
+      c.beginPath(); c.arc(-10, 2, 13, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#6e472b';
+      c.beginPath(); c.arc(-16, -16, 14, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#f2b705';
+      c.beginPath(); c.moveTo(-28, -16); c.lineTo(-42, -12); c.lineTo(-28, -8); c.closePath(); c.fill();
+      c.restore();
+    },
+
+    // 13: Гірський водоспад / Горный водопад
+    (c, w, h, t, boost) => {
+      const sky = c.createLinearGradient(0, 0, 0, h * 0.45);
+      sky.addColorStop(0, '#5ca8e0'); sky.addColorStop(1, '#d2eefc');
+      c.fillStyle = sky; c.fillRect(0, 0, w, h);
+
+      // Скелі обабіч
+      c.fillStyle = '#5c666e';
+      c.beginPath(); c.moveTo(0, h * 0.2); c.lineTo(w * 0.38, h * 0.26); c.lineTo(w * 0.34, h); c.lineTo(0, h); c.fill();
+      c.beginPath(); c.moveTo(w, h * 0.18); c.lineTo(w * 0.62, h * 0.26); c.lineTo(w * 0.66, h); c.lineTo(w, h); c.fill();
+
+      // Смарагдове озерце внизу
+      const pool = c.createLinearGradient(0, h * 0.76, 0, h);
+      pool.addColorStop(0, '#26a69a'); pool.addColorStop(1, '#0d5954');
+      c.fillStyle = pool; c.fillRect(0, h * 0.76, w, h * 0.24);
+
+      // Каскад водоспаду
+      const wf = c.createLinearGradient(0, h * 0.24, 0, h * 0.8);
+      wf.addColorStop(0, '#e0f7fa'); wf.addColorStop(0.5, '#80deea'); wf.addColorStop(1, '#ffffff');
+      c.fillStyle = wf;
+      c.fillRect(w * 0.38, h * 0.25, w * 0.24, h * 0.54);
+
+      // Рухомі білі струмені води
+      c.strokeStyle = 'rgba(255, 255, 255, 0.75)'; c.lineWidth = 5;
+      for (let i = 0; i < 8; i++) {
+        const sx = w * (0.40 + i * 0.028);
+        const sy = h * 0.26 + ((t * (220 + boost * 180) + i * 45) % (h * 0.45));
+        c.beginPath(); c.moveTo(sx, sy); c.lineTo(sx, sy + 36); c.stroke();
+      }
+
+      // Веселка в серпанку бризок
+      const rAlpha = 0.28 + boost * 0.45;
+      ['#ff5252', '#ffca28', '#66bb6a', '#42a5f5'].forEach((col, i) => {
+        c.strokeStyle = col; c.globalAlpha = rAlpha; c.lineWidth = 4;
+        c.beginPath(); c.arc(w * 0.5, h * 0.8, 95 - i * 6, Math.PI * 1.15, Math.PI * 1.85); c.stroke();
+      });
+      c.globalAlpha = 1;
+    },
+
+    // 14: Піщаний годинник / Песочные часы
+    (c, w, h, t, boost) => {
+      const bg = c.createRadialGradient(w * 0.5, h * 0.5, 20, w * 0.5, h * 0.5, w * 0.65);
+      bg.addColorStop(0, '#6e482b'); bg.addColorStop(1, '#2b170a');
+      c.fillStyle = bg; c.fillRect(0, 0, w, h);
+
+      // Дерев'яна поверхня столу
+      c.fillStyle = '#8c562c'; c.fillRect(0, h * 0.78, w, h * 0.22);
+
+      const cx = w * 0.5, cy = h * 0.48;
+      c.save();
+      c.translate(cx, cy);
+      c.rotate(state.hourglassFlip);
+
+      // Верхня й нижня латунно-дерев'яні кришки
+      c.fillStyle = '#c99332';
+      roundRect(c, -74, -124, 148, 18, 6); c.fill();
+      roundRect(c, -74, 106, 148, 18, 6); c.fill();
+      // Стійки
+      c.fillStyle = '#b07b22';
+      c.fillRect(-62, -108, 8, 216); c.fillRect(54, -108, 8, 216);
+
+      // Скляні колби
+      c.fillStyle = 'rgba(220, 245, 255, 0.24)';
+      c.strokeStyle = 'rgba(255, 255, 255, 0.65)'; c.lineWidth = 3;
+      c.beginPath();
+      c.moveTo(-48, -106); c.quadraticCurveTo(-48, -12, -5, 0);
+      c.quadraticCurveTo(-48, 12, -48, 106);
+      c.lineTo(48, 106);
+      c.quadraticCurveTo(48, 12, 5, 0);
+      c.quadraticCurveTo(48, -12, 48, -106);
+      c.closePath(); c.fill(); c.stroke();
+
+      // Золотий пісок, що пересипається
+      const p = (t * 0.12) % 1;
+      c.fillStyle = '#f2c15a';
+      // Верхній пісок
+      c.beginPath();
+      c.moveTo(-36 * (1 - p), -12 - 70 * (1 - p));
+      c.lineTo(36 * (1 - p), -12 - 70 * (1 - p));
+      c.lineTo(0, -4); c.closePath(); c.fill();
+      // Нижній конус піску
+      c.beginPath();
+      c.moveTo(-42, 104); c.lineTo(42, 104); c.lineTo(0, 104 - 75 * p);
+      c.closePath(); c.fill();
+      // Тонка цівка
+      c.strokeStyle = '#ffd56b'; c.lineWidth = 2.5;
+      c.beginPath(); c.moveTo(0, -2); c.lineTo(0, 102); c.stroke();
+
+      c.restore();
+    }
+  ];
+
+  /* =========================================================================
+     8. ГОЛОВНИЙ ЦИКЛ АНІМАЦІЇ (60 FPS)
+     ========================================================================= */
+  let lastTime = performance.now();
+
+  function render(now) {
+    const dt = Math.min((now - lastTime) / 1000, 0.05);
+    lastTime = now;
+    const t = now / 1000;
+
+    state.curtainOpen += (state.curtainTarget - state.curtainOpen) * dt * 7.5;
+    state.cardBounce = Math.max(0, state.cardBounce - dt * 3.8);
+    state.fadeAlpha = Math.min(1, state.fadeAlpha + dt * 4.5);
+    state.sceneBoost = Math.max(0, state.sceneBoost - dt * 1.15);
+    state.hourglassFlip += (state.hourglassTarget - state.hourglassFlip) * dt * 7;
+
+    ctx.clearRect(0, 0, W, H);
+    drawBackground(t);
+
+    const L = getLayout();
+    const scale = 1 + Math.sin(state.cardBounce * Math.PI) * 0.024;
+    const phraseIdx = state.order[state.index];
+    const phrase = PHRASES[phraseIdx];
+
+    drawDisplayBoard(L, scale);
+
+    // Малюємо поточну реалістичну сцену
+    ctx.save();
+    const cx = L.picX + L.picW / 2, cy = L.picY + L.picH / 2;
+    ctx.translate(cx, cy); ctx.scale(scale, scale); ctx.translate(-cx, -cy);
+    roundRect(ctx, L.picX, L.picY, L.picW, L.picH, 10);
+    ctx.clip();
+    ctx.globalAlpha = state.fadeAlpha;
+    ctx.translate(L.picX, L.picY);
+    SCENES[phraseIdx](ctx, L.picW, L.picH, t, state.sceneBoost);
+    ctx.restore();
+
+    drawPlaqueAndCurtain(L, phrase, t);
+
+    // Світлові хвилі
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      const rp = ripples[i];
+      rp.r += (rp.maxR - rp.r) * dt * 4.5;
+      rp.life -= dt * 1.8;
+      if (rp.life <= 0) ripples.splice(i, 1);
+      else {
+        ctx.strokeStyle = `rgba(255, 244, 185, ${rp.life * 0.65})`;
+        ctx.lineWidth = 4 * rp.life;
+        ctx.beginPath(); ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+
+    // Частинки (зірочки, пелюстки, стрічки)
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 240 * dt;
+      p.rot += p.vrot * dt; p.life -= p.decay * dt;
+      if (p.life <= 0) particles.splice(i, 1);
+      else {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, p.life);
+        ctx.fillStyle = p.color;
+        if (p.kind === 'star') drawStar(ctx, p.x, p.y, p.size, p.rot);
+        else {
+          ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, p.size, p.size * (p.kind === 'ribbon' ? 0.35 : 0.6), 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+
+    requestAnimationFrame(render);
+  }
+
+  /* =========================================================================
+     9. ОБРОБНИКИ ПОДІЙ
+     ========================================================================= */
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.floor(W * DPR);
+    canvas.height = Math.floor(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (state.celebrating) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const L = getLayout();
+
+    const inPlaque = x >= L.plaqueX - 10 && x <= L.plaqueX + L.plaqueW + 10 &&
+                     y >= L.plaqueY - 10 && y <= L.plaqueY + L.plaqueH + 10;
+
+    // У 2-му етапі клік по закритій шторці відкриває словосполучення
+    if (state.phase === 2 && inPlaque && state.curtainTarget < 0.5) {
+      state.curtainTarget = 1;
+      sound.playCurtainReveal();
+      spawnParticles(x, y, 34);
+      return;
+    }
+
+    // Клік по ілюстрації запускає унікальну дію та звук сцени
+    const phraseIdx = state.order[state.index];
+    state.sceneBoost = 1;
+    if (phraseIdx === 14) state.hourglassTarget += Math.PI;
+    sound.playSceneSound(phraseIdx);
+    spawnParticles(x, y, 22);
+  });
+
+  langBtn.addEventListener('click', () => {
+    sound.playWoodClick();
+    state.lang = state.lang === 'uk' ? 'ru' : 'uk';
+    langBtn.textContent = state.lang === 'uk' ? 'укр' : 'рус';
+    nextText.textContent = state.lang === 'uk' ? 'далі' : 'далее';
+  });
+
+  nextBtn.addEventListener('click', () => {
+    goNextCard();
+  });
+
+  window.addEventListener('resize', resize);
+
+  window.onload = () => {
+    resize();
+    startPhase1();
+    requestAnimationFrame(render);
+  };
+})();
+</script>
+</body>
+</html>
