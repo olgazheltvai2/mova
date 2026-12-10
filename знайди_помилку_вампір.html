@@ -1,0 +1,1366 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Охоронці ночі</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #090814;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  }
+
+  #stage {
+    position: relative;
+    width: 100vw; height: 100vh;
+    overflow: hidden;
+    background: radial-gradient(circle at 72% 24%, #26204a 0%, #131029 45%, #070611 100%);
+    will-change: transform;
+  }
+
+  #bgCanvas, #fxCanvas {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+  }
+  #fxCanvas { z-index: 30; }
+
+  /* Сцена з персонажами */
+  #arena {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding: 0 7vw 4.5vh 7vw;
+    z-index: 10;
+    pointer-events: none;
+  }
+
+  .char-wrap {
+    position: relative;
+    width: 31vw;
+    max-width: 460px;
+    height: 66vh;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    will-change: transform, filter, opacity;
+  }
+
+  #heroWrap {
+    transform-origin: bottom center;
+    z-index: 14;
+  }
+  #heroWrap.powerup {
+    animation: heroPower 0.65s cubic-bezier(.22,1.3,.36,1);
+    filter: drop-shadow(0 0 28px rgba(255, 206, 84, 0.9));
+  }
+
+  #vampireWrap {
+    transform-origin: bottom center;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 12;
+  }
+  #vampireWrap.active {
+    pointer-events: auto;
+    cursor: crosshair;
+  }
+
+  @keyframes heroPower {
+    0% { transform: scale(1); }
+    40% { transform: translateY(-16px) scale(1.08); }
+    100% { transform: translateY(0) scale(1); }
+  }
+
+  /* Прогрес-смуга бою (без тексту) */
+  #vampHpBar {
+    position: absolute;
+    top: -18px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 210px;
+    height: 15px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #1b0b18, #320f24);
+    border: 2px solid #9f2b4b;
+    box-shadow: 0 0 18px rgba(255, 45, 95, 0.5);
+    overflow: hidden;
+    opacity: 0;
+    transition: opacity 0.4s;
+  }
+  #vampHpBar.show { opacity: 1; }
+  #vampHpFill {
+    width: 100%; height: 100%;
+    background: linear-gradient(90deg, #ff1e56, #ff6b6b, #ffd166);
+    transition: width 0.3s cubic-bezier(.22,1,.36,1);
+  }
+
+  /* Кам'яна рунічна панель для речення */
+  #taskDock {
+    position: absolute;
+    top: 6.5vh;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(86vw, 1080px);
+    z-index: 20;
+    transition: opacity 0.5s ease, transform 0.5s ease;
+  }
+  #taskDock.hidden {
+    opacity: 0;
+    transform: translate(-50%, -40px) scale(0.95);
+    pointer-events: none;
+  }
+
+  .stone-tablet {
+    position: relative;
+    padding: 32px 42px;
+    border-radius: 26px;
+    background:
+      radial-gradient(circle at 18% 20%, rgba(118, 88, 196, 0.28), transparent 55%),
+      radial-gradient(circle at 82% 80%, rgba(214, 146, 58, 0.2), transparent 55%),
+      linear-gradient(145deg, #241d3d 0%, #17132a 55%, #1d1633 100%);
+    border: 3px solid #7d62b8;
+    box-shadow:
+      0 22px 55px rgba(0, 0, 0, 0.65),
+      inset 0 0 0 2px rgba(255, 215, 130, 0.22),
+      inset 0 0 38px rgba(105, 68, 196, 0.25);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 12px 14px;
+  }
+  .stone-tablet::before, .stone-tablet::after {
+    content: "";
+    position: absolute;
+    width: 24px; height: 24px;
+    border: 3px solid #f0c065;
+    opacity: 0.75;
+    pointer-events: none;
+  }
+  .stone-tablet::before { top: 10px; left: 10px; border-right: none; border-bottom: none; border-radius: 8px 0 0 0; }
+  .stone-tablet::after { bottom: 10px; right: 10px; border-left: none; border-top: none; border-radius: 0 0 8px 0; }
+
+  .word-chip {
+    font-size: clamp(24px, 2.7vw, 38px);
+    font-weight: 700;
+    color: #f4ecff;
+    padding: 8px 16px;
+    border-radius: 14px;
+    background: linear-gradient(180deg, rgba(66, 52, 114, 0.65), rgba(37, 29, 68, 0.85));
+    border: 2px solid rgba(164, 134, 232, 0.35);
+    cursor: pointer;
+    transition: transform 0.16s ease, background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    text-shadow: 0 2px 8px rgba(0,0,0,0.6);
+  }
+  .word-chip:hover {
+    transform: translateY(-3px) scale(1.04);
+    background: linear-gradient(180deg, rgba(103, 76, 179, 0.85), rgba(59, 43, 109, 0.95));
+    border-color: #f4c86a;
+    box-shadow: 0 8px 20px rgba(244, 200, 106, 0.28);
+  }
+  .word-chip.wrong-pick {
+    animation: shakeWord 0.42s ease;
+    border-color: #ff4d6d;
+    background: linear-gradient(180deg, rgba(138, 30, 56, 0.85), rgba(74, 16, 32, 0.92));
+  }
+  .word-chip.found {
+    border-color: #ffd166;
+    background: linear-gradient(180deg, rgba(199, 136, 34, 0.85), rgba(122, 74, 15, 0.95));
+    box-shadow: 0 0 24px rgba(255, 209, 102, 0.55);
+  }
+  .word-chip.solved {
+    border-color: #4be39b;
+    background: linear-gradient(180deg, rgba(31, 138, 92, 0.88), rgba(18, 84, 57, 0.95));
+    box-shadow: 0 0 26px rgba(75, 227, 155, 0.6);
+  }
+
+  @keyframes shakeWord {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-8px) rotate(-2deg); }
+    40% { transform: translateX(8px) rotate(2deg); }
+    60% { transform: translateX(-6px); }
+    80% { transform: translateX(6px); }
+  }
+
+  /* Панель виправлення слова */
+  #editBar {
+    margin-top: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    opacity: 0;
+    transform: translateY(-10px) scale(0.95);
+    pointer-events: none;
+    transition: all 0.28s cubic-bezier(.22,1.2,.36,1);
+  }
+  #editBar.open {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    pointer-events: auto;
+  }
+
+  #fixInput {
+    width: min(56vw, 420px);
+    padding: 14px 22px;
+    font-size: clamp(24px, 2.4vw, 34px);
+    font-weight: 700;
+    color: #fff6dc;
+    text-align: center;
+    border-radius: 18px;
+    border: 3px solid #f0b954;
+    background: linear-gradient(180deg, #2b1f48, #19122e);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55), 0 0 22px rgba(240, 185, 84, 0.3);
+    outline: none;
+  }
+  #fixInput.bad {
+    animation: shakeWord 0.4s ease;
+    border-color: #ff4769;
+    box-shadow: 0 0 24px rgba(255, 71, 105, 0.6);
+  }
+
+  #confirmBtn {
+    width: 64px; height: 64px;
+    border-radius: 18px;
+    border: 3px solid #59f0a7;
+    background: linear-gradient(145deg, #22a86b, #146943);
+    box-shadow: 0 10px 25px rgba(24, 184, 112, 0.45);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    transition: transform 0.16s ease, box-shadow 0.2s ease;
+  }
+  #confirmBtn:hover { transform: scale(1.08); box-shadow: 0 0 28px rgba(89, 240, 167, 0.7); }
+  #confirmBtn:active { transform: scale(0.94); }
+
+  /* Мінімалістична кнопка "далі" */
+  #nextBtn {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    width: 58px;
+    height: 58px;
+    border-radius: 50%;
+    border: 2px solid rgba(240, 192, 101, 0.65);
+    background: radial-gradient(circle at 35% 30%, #3a2d63, #1a1430);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.55);
+    cursor: pointer;
+    z-index: 40;
+    display: grid;
+    place-items: center;
+    transition: transform 0.18s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  #nextBtn:hover { transform: scale(1.1); border-color: #ffd166; box-shadow: 0 0 24px rgba(255, 209, 102, 0.45); }
+  #nextBtn:active { transform: scale(0.94); }
+
+  /* Кнопка атаки в бою з вампіром */
+  #strikeBtn {
+    position: fixed;
+    left: 50%;
+    bottom: 8vh;
+    transform: translateX(-50%) scale(0.6);
+    width: 112px;
+    height: 112px;
+    border-radius: 50%;
+    border: 4px solid #ffd166;
+    background: radial-gradient(circle at 35% 30%, #ff9f1c, #c1121f 75%, #590d22 100%);
+    box-shadow: 0 0 38px rgba(255, 160, 28, 0.75), inset 0 0 18px rgba(255, 240, 180, 0.55);
+    cursor: pointer;
+    z-index: 35;
+    display: grid;
+    place-items: center;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.35s ease, transform 0.2s cubic-bezier(.22,1.3,.36,1);
+  }
+  #strikeBtn.show {
+    opacity: 1;
+    transform: translateX(-50%) scale(1);
+    pointer-events: auto;
+    animation: pulseStrike 1.15s ease-in-out infinite;
+  }
+  #strikeBtn.busy {
+    opacity: 0.45;
+    pointer-events: none;
+    animation: none;
+  }
+  #strikeBtn:active { transform: translateX(-50%) scale(0.88); }
+
+  @keyframes pulseStrike {
+    0%, 100% { box-shadow: 0 0 28px rgba(255, 175, 40, 0.75); }
+    50% { box-shadow: 0 0 54px rgba(255, 220, 100, 1); }
+  }
+
+  /* Кнопка повтору після перемоги */
+  #replayBtn {
+    position: fixed;
+    left: 50%;
+    top: 46%;
+    transform: translate(-50%, -50%) scale(0.5);
+    width: 116px; height: 116px;
+    border-radius: 50%;
+    border: 4px solid #ffd166;
+    background: radial-gradient(circle at 30% 30%, #48cae4, #1d3557);
+    box-shadow: 0 0 44px rgba(72, 202, 228, 0.7);
+    cursor: pointer;
+    z-index: 45;
+    display: grid;
+    place-items: center;
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.45s cubic-bezier(.22,1.3,.36,1);
+  }
+  #replayBtn.show {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+    pointer-events: auto;
+  }
+  #replayBtn:hover { transform: translate(-50%, -50%) scale(1.08); }
+
+  /* Елементи спорядження */
+  .gear {
+    opacity: 0;
+    transition: opacity 0.4s ease;
+  }
+  .gear.on {
+    opacity: 1;
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="bgCanvas"></canvas>
+  <canvas id="fxCanvas"></canvas>
+
+  <div id="taskDock">
+    <div class="stone-tablet" id="sentenceBox"></div>
+    <div id="editBar">
+      <input id="fixInput" type="text" autocomplete="off" spellcheck="false" />
+      <button id="confirmBtn" aria-label="OK">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#eafff5" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="20 6 9 17 4 12"></polyline>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <div id="arena">
+    <!-- ГЕРОЙ (шарнірна анімація: плащ позаду, потім ноги, потім корпус і руки) -->
+    <div class="char-wrap" id="heroWrap">
+      <svg id="heroSvg" viewBox="0 0 380 440" width="100%" height="100%" style="overflow:visible;">
+        <defs>
+          <linearGradient id="steel" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#edf3fb"/>
+            <stop offset="50%" stop-color="#8b9bb4"/>
+            <stop offset="100%" stop-color="#455066"/>
+          </linearGradient>
+          <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#fff0a6"/>
+            <stop offset="50%" stop-color="#f2b84b"/>
+            <stop offset="100%" stop-color="#9e6215"/>
+          </linearGradient>
+          <linearGradient id="crimson" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#c9184a"/>
+            <stop offset="100%" stop-color="#590d22"/>
+          </linearGradient>
+          <linearGradient id="leather" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#7f4f24"/>
+            <stop offset="100%" stop-color="#3d2310"/>
+          </linearGradient>
+          <linearGradient id="sunBlade" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#ffffff"/>
+            <stop offset="45%" stop-color="#ffe680"/>
+            <stop offset="100%" stop-color="#ff8c00"/>
+          </linearGradient>
+          <filter id="glowGold" x="-45%" y="-45%" width="190%" height="190%">
+            <feGaussianBlur stdDeviation="5.5" result="b"/>
+            <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+        </defs>
+
+        <!-- Тінь під ногами -->
+        <ellipse id="heroShadow" cx="160" cy="414" rx="82" ry="13" fill="rgba(0,0,0,0.5)"/>
+
+        <!-- 7. Багряний плащ (НАЙНИЖЧИЙ ШАР — позаду ніг і тіла) -->
+        <g id="heroCloakGroup">
+          <g id="gear-6" class="gear">
+            <path d="M110 158 Q68 275 46 388 Q155 408 258 384 Q236 275 206 158 Z" fill="url(#crimson)" stroke="#380615" stroke-width="3"/>
+            <path d="M115 164 Q92 275 76 380" stroke="rgba(255,130,160,0.3)" stroke-width="5" fill="none"/>
+          </g>
+        </g>
+
+        <!-- Ноги (ШАРОМ ВИЩЕ ПЛАЩА!) -->
+        <g id="heroLegs">
+          <rect x="126" y="280" width="26" height="112" rx="10" fill="#2b2d42"/>
+          <rect x="168" y="280" width="26" height="112" rx="10" fill="#2b2d42"/>
+          <!-- 1. Шкіряні чоботи -->
+          <g id="gear-0" class="gear">
+            <path d="M122 342 L155 342 L156 404 L112 404 Q112 388 122 384 Z" fill="url(#leather)" stroke="#241308" stroke-width="2.5"/>
+            <path d="M165 342 L198 342 L208 404 L164 404 Z" fill="url(#leather)" stroke="#241308" stroke-width="2.5"/>
+            <rect x="128" y="356" width="18" height="9" rx="2" fill="url(#steel)"/>
+            <rect x="174" y="356" width="18" height="9" rx="2" fill="url(#steel)"/>
+          </g>
+          <!-- 2. Сталеві поножі -->
+          <g id="gear-1" class="gear">
+            <path d="M123 292 L154 292 L152 346 L125 346 Z" fill="url(#steel)" stroke="#2c3547" stroke-width="2"/>
+            <path d="M166 292 L197 292 L195 346 L168 346 Z" fill="url(#steel)" stroke="#2c3547" stroke-width="2"/>
+            <circle cx="139" cy="306" r="6" fill="url(#gold)"/>
+            <circle cx="181" cy="306" r="6" fill="url(#gold)"/>
+          </g>
+        </g>
+
+        <!-- Верхня частина тіла (нахиляється в ударі) -->
+        <g id="heroUpperBody">
+          <!-- Туніка + голова -->
+          <path d="M114 160 L206 160 L214 292 L106 292 Z" fill="#3a405a" stroke="#1e2233" stroke-width="3"/>
+          <rect x="148" y="138" width="24" height="26" rx="8" fill="#e0ab82"/>
+          <ellipse cx="160" cy="106" rx="34" ry="38" fill="#f4c7a1" stroke="#c9946b" stroke-width="2"/>
+          <path d="M126 102 Q128 64 162 62 Q196 64 194 102 Q184 82 160 82 Q138 82 126 102 Z" fill="#2f1e14"/>
+          <circle cx="147" cy="106" r="4.2" fill="#1b1b26"/>
+          <circle cx="173" cy="106" r="4.2" fill="#1b1b26"/>
+          <circle cx="148.5" cy="104.5" r="1.4" fill="#fff"/>
+          <circle cx="174.5" cy="104.5" r="1.4" fill="#fff"/>
+          <path d="M138 97 L154 100" stroke="#2f1e14" stroke-width="3" stroke-linecap="round"/>
+          <path d="M182 97 L166 100" stroke="#2f1e14" stroke-width="3" stroke-linecap="round"/>
+          <path d="M150 123 Q160 129 170 123" stroke="#8f5438" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+
+          <!-- 3. Пояс із часниковими капсулами -->
+          <g id="gear-2" class="gear">
+            <rect x="106" y="262" width="108" height="18" rx="5" fill="url(#leather)" stroke="#241308" stroke-width="2.5"/>
+            <rect x="148" y="258" width="24" height="26" rx="4" fill="url(#gold)" stroke="#6e4108" stroke-width="2"/>
+            <circle cx="122" cy="276" r="8" fill="#f7f1e3" stroke="#b8a88a" stroke-width="2"/>
+            <circle cx="198" cy="276" r="8" fill="#f7f1e3" stroke="#b8a88a" stroke-width="2"/>
+          </g>
+
+          <!-- 4. Кольчуга -->
+          <g id="gear-3" class="gear">
+            <path d="M114 166 L206 166 L210 262 L110 262 Z" fill="#6f7c91" stroke="#31394a" stroke-width="2"/>
+            <path d="M116 184 H204 M115 204 H205 M114 224 H206 M113 244 H207" stroke="#9aa8bf" stroke-width="2" stroke-dasharray="6 5"/>
+          </g>
+
+          <!-- 5. Сталевий нагрудник -->
+          <g id="gear-4" class="gear">
+            <path d="M116 164 L204 164 L198 254 L160 266 L122 254 Z" fill="url(#steel)" stroke="#283040" stroke-width="3"/>
+            <path d="M160 172 L160 256" stroke="rgba(255,255,255,0.45)" stroke-width="3"/>
+            <path d="M132 192 Q160 208 188 192" stroke="url(#gold)" stroke-width="3.5" fill="none"/>
+          </g>
+
+          <!-- 9. Сонячний медальйон -->
+          <g id="gear-8" class="gear">
+            <path d="M136 162 Q160 204 184 162" stroke="url(#gold)" stroke-width="3" fill="none"/>
+            <circle cx="160" cy="196" r="14" fill="url(#gold)" stroke="#fff7c2" stroke-width="2" filter="url(#glowGold)"/>
+            <circle cx="160" cy="196" r="6" fill="#ff5400"/>
+          </g>
+
+          <!-- 10. Шолом мисливця -->
+          <g id="gear-9" class="gear">
+            <path d="M120 98 Q122 52 160 50 Q198 52 200 98 L194 104 Q160 86 126 104 Z" fill="url(#steel)" stroke="#252d3d" stroke-width="3"/>
+            <path d="M154 32 L166 32 L164 78 L156 78 Z" fill="url(#gold)"/>
+            <path d="M122 96 Q160 82 198 96" stroke="url(#gold)" stroke-width="4" fill="none"/>
+          </g>
+
+          <!-- ЛІВА РУКА + ЩИТ (шарнір в плечі 114, 170) -->
+          <g id="heroShieldArm">
+            <path d="M114 166 L80 246 L98 254 L126 190 Z" fill="#3a405a" stroke="#1e2233" stroke-width="2.5"/>
+            <circle cx="88" cy="254" r="12" fill="#f1c29b"/>
+            <!-- Ліва рукавиця (частина 8) -->
+            <g class="gear gear-7-part">
+              <path d="M74 242 L98 232 L106 260 L80 270 Z" fill="url(#steel)" stroke="url(#gold)" stroke-width="2.5"/>
+            </g>
+            <!-- 11. Дубовий щит -->
+            <g id="gear-10" class="gear">
+              <path d="M40 212 L104 212 L100 278 L72 306 L44 278 Z" fill="url(#leather)" stroke="url(#steel)" stroke-width="6"/>
+              <polygon points="72,228 82,254 72,282 62,254" fill="url(#gold)"/>
+              <circle cx="72" cy="254" r="7" fill="#e5edf7"/>
+            </g>
+          </g>
+
+          <!-- ПРАВА РУКА + ВИГНУТА ШАБЛЯ (шарнір в плечі 204, 170) -->
+          <g id="heroSwordArm">
+            <path d="M204 166 L244 238 L226 248 L192 190 Z" fill="#3a405a" stroke="#1e2233" stroke-width="2.5"/>
+            <circle cx="236" cy="246" r="12" fill="#f1c29b"/>
+            <!-- Права рукавиця (частина 8) -->
+            <g class="gear gear-7-part">
+              <path d="M248 238 L224 228 L216 256 L242 266 Z" fill="url(#steel)" stroke="url(#gold)" stroke-width="2.5"/>
+            </g>
+
+            <!-- 12. Вигнута срібна шабля -->
+            <g id="gear-11" class="gear">
+              <path d="M236 238 Q272 170 296 72 Q284 78 274 96 Q256 168 228 234 Z" fill="url(#steel)" stroke="#ffffff" stroke-width="1.6"/>
+              <path d="M238 224 Q266 168 286 92" stroke="rgba(255,255,255,0.8)" stroke-width="2" fill="none"/>
+              <path d="M214 236 Q238 232 256 246" stroke="url(#gold)" stroke-width="6.5" stroke-linecap="round" fill="none"/>
+              <path d="M248 242 Q262 258 244 274" stroke="url(#gold)" stroke-width="3.5" fill="none"/>
+              <path d="M232 242 L226 270 L238 272 L244 244 Z" fill="#4a1d1f" stroke="#240b0c" stroke-width="1.5"/>
+              <circle cx="231" cy="274" r="6" fill="url(#gold)"/>
+            </g>
+
+            <!-- 13. Сонячне полум'я шаблі -->
+            <g id="gear-12" class="gear" filter="url(#glowGold)">
+              <path d="M236 238 Q274 168 298 68 Q284 76 272 96 Q254 168 228 234 Z" fill="url(#sunBlade)"/>
+              <path d="M246 210 Q276 155 294 80" stroke="#ffffff" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+            </g>
+          </g>
+
+          <!-- 6. Наплічники (поверх плечових шарнірів для реалізму) -->
+          <g id="gear-5" class="gear">
+            <path d="M88 178 Q94 144 128 154 L124 186 Q104 192 88 178 Z" fill="url(#steel)" stroke="url(#gold)" stroke-width="3"/>
+            <path d="M232 178 Q226 144 192 154 L196 186 Q216 192 232 178 Z" fill="url(#steel)" stroke="url(#gold)" stroke-width="3"/>
+          </g>
+        </g>
+      </svg>
+    </div>
+
+    <!-- ВАМПІР (з рухомими крилами і кігтистими руками) -->
+    <div class="char-wrap" id="vampireWrap">
+      <div id="vampHpBar"><div id="vampHpFill"></div></div>
+      <svg id="vampireSvg" viewBox="0 0 360 440" width="100%" height="100%" style="overflow:visible;">
+        <defs>
+          <linearGradient id="vampCloak" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#2b0a22"/>
+            <stop offset="100%" stop-color="#0b0510"/>
+          </linearGradient>
+          <linearGradient id="vampRed" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#9b082c"/>
+            <stop offset="100%" stop-color="#3b0211"/>
+          </linearGradient>
+        </defs>
+
+        <!-- Крила кажана -->
+        <g id="vampWingL">
+          <path d="M175 182 Q98 92 16 138 Q48 192 28 248 Q86 222 114 256 Q138 216 175 234 Z" fill="#1a091f" stroke="#6b1540" stroke-width="3"/>
+        </g>
+        <g id="vampWingR">
+          <path d="M185 182 Q262 92 344 138 Q312 192 332 248 Q274 222 246 256 Q222 216 185 234 Z" fill="#1a091f" stroke="#6b1540" stroke-width="3"/>
+        </g>
+
+        <!-- Плащ з високим коміром -->
+        <path d="M122 110 L180 156 L238 110 L260 370 Q180 408 100 370 Z" fill="url(#vampCloak)" stroke="#7a1134" stroke-width="3"/>
+        <path d="M134 122 L180 164 L226 122 L216 230 L144 230 Z" fill="url(#vampRed)"/>
+
+        <!-- Тіло -->
+        <path d="M148 166 L212 166 L204 328 L156 328 Z" fill="#161321"/>
+        <polygon points="180,170 192,204 180,230 168,204" fill="#d90429"/>
+
+        <!-- Ліва рука вампіра -->
+        <g id="vampArmL">
+          <path d="M148 176 L92 218 L104 236 L154 202 Z" fill="#1d162b" stroke="#5c1338" stroke-width="2"/>
+          <circle cx="92" cy="226" r="11" fill="#d8d6e8"/>
+          <path d="M84 220 L68 214 M82 228 L64 228 M86 236 L70 244" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round"/>
+        </g>
+
+        <!-- Права рука вампіра -->
+        <g id="vampArmR">
+          <path d="M212 176 L266 226 L252 242 L206 202 Z" fill="#1d162b" stroke="#5c1338" stroke-width="2"/>
+          <circle cx="262" cy="234" r="11" fill="#d8d6e8"/>
+        </g>
+
+        <!-- Голова -->
+        <ellipse cx="180" cy="118" rx="34" ry="40" fill="#d8d6e8" stroke="#8f8ca8" stroke-width="2"/>
+        <polygon points="146,114 126,100 144,128" fill="#d8d6e8"/>
+        <polygon points="214,114 234,100 216,128" fill="#d8d6e8"/>
+        <path d="M144 108 Q146 68 180 70 Q214 68 216 108 Q198 84 180 100 Q162 84 144 108 Z" fill="#0d0a14"/>
+        <!-- Червоні очі -->
+        <ellipse cx="166" cy="116" rx="6.5" ry="3.8" fill="#ff0a3c"/>
+        <ellipse cx="194" cy="116" rx="6.5" ry="3.8" fill="#ff0a3c"/>
+        <path d="M154 106 L174 112 M206 106 L186 112" stroke="#150d1c" stroke-width="3.5" stroke-linecap="round"/>
+        <!-- Усмішка з іклами -->
+        <path d="M163 136 Q180 146 197 136" stroke="#3b0211" stroke-width="3" fill="none"/>
+        <polygon points="168,138 172,150 176,140" fill="#ffffff"/>
+        <polygon points="184,140 188,150 192,138" fill="#ffffff"/>
+      </svg>
+    </div>
+  </div>
+
+  <!-- Кнопка атаки під час бою (іконка шаблі) -->
+  <button id="strikeBtn" aria-label="Strike">
+    <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#fff7d6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M19 3C15 5 11 9 8 14L6 16"/>
+      <path d="M5 13l6 6"/>
+      <path d="M3 21l4-4"/>
+    </svg>
+  </button>
+
+  <!-- Кнопка повтору після перемоги -->
+  <button id="replayBtn" aria-label="Replay">
+    <svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="#fff7d6" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+      <polyline points="23 4 23 10 17 10"></polyline>
+      <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+    </svg>
+  </button>
+
+  <!-- Мінімалістична кнопка "далі" -->
+  <button id="nextBtn" aria-label="Next">
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#f8d47c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="5" y1="12" x2="19" y2="12"></line>
+      <polyline points="12 5 19 12 12 19"></polyline>
+    </svg>
+  </button>
+</div>
+
+<script>
+(() => {
+  // 13 кумедних речень — 13 різних тем 4 класу НУШ з української мови
+  const LEVELS = [
+    { words: ["Веселий", "зилений", "кенгуру", "грав", "у", "футбол."], wrongIdx: 1, correct: "зелений" },
+    { words: ["Пухнастий", "хомяк", "сховав", "у", "щоках", "три", "пиріжки."], wrongIdx: 1, correct: "хом'як" },
+    { words: ["Сонний", "їжак", "вигадав", "дивне", "завданя", "для", "лисиці."], wrongIdx: 4, correct: "завдання" },
+    { words: ["Кіт", "Васько", "роспустив", "клубок", "ниток", "на", "всю", "кухню."], wrongIdx: 2, correct: "розпустив" },
+    { words: ["Ведмідь", "зпік", "гігантський", "торт", "із", "малини."], wrongIdx: 1, correct: "спік" },
+    { words: ["Усім", "стало", "дуже", "радістно,", "коли", "пінгвін", "затанцював."], wrongIdx: 3, correct: "радісно" },
+    { words: ["Кумедна", "жаба", "сиділа", "на", "лугі", "в", "окулярах."], wrongIdx: 4, correct: "лузі" },
+    { words: ["Впертий", "ослик", "нехотів", "ділитися", "смачною", "морквиною."], wrongIdx: 2, correct: "не хотів" },
+    { words: ["Мавпочка", "смішно", "кривляєця", "перед", "старим", "дзеркалом."], wrongIdx: 2, correct: "кривляється" },
+    { words: ["Черепаха", "поїхала", "на", "велосипеді", "аж", "до", "києва."], wrongIdx: 6, correct: "Києва", caseSensitive: true },
+    { words: ["Хитрий", "заєц", "обігнав", "спортивну", "машину", "на", "скейті."], wrongIdx: 1, correct: "заєць" },
+    { words: ["Голодний", "єнот", "з'їв", "шістьнадцять", "бубликів", "за", "хвилину."], wrongIdx: 3, correct: "шістнадцять" },
+    { words: ["Слон", "купив", "собі", "дуже", "лехкий", "рожевий", "парашут."], wrongIdx: 4, correct: "легкий" }
+  ];
+
+  // Web Audio API
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  let actx = null;
+  function ensureAudio() {
+    if (!actx) actx = new AudioCtx();
+    if (actx.state === 'suspended') actx.resume();
+  }
+
+  function playTone(freq, type, dur, vol = 0.16, slideTo = null, delay = 0) {
+    ensureAudio();
+    const t = actx.currentTime + delay;
+    const o = actx.createOscillator();
+    const g = actx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g); g.connect(actx.destination);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+
+  function playNoise(dur, filterFreqStart, filterFreqEnd, vol = 0.18, delay = 0) {
+    ensureAudio();
+    const t = actx.currentTime + delay;
+    const len = Math.floor(actx.sampleRate * dur);
+    const buf = actx.createBuffer(1, len, actx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    const src = actx.createBufferSource();
+    src.buffer = buf;
+    const flt = actx.createBiquadFilter();
+    flt.type = 'bandpass';
+    flt.Q.value = 2.2;
+    flt.frequency.setValueAtTime(filterFreqStart, t);
+    flt.frequency.exponentialRampToValueAtTime(filterFreqEnd, t + dur);
+    const g = actx.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(vol, t + dur * 0.25);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(flt); flt.connect(g); g.connect(actx.destination);
+    src.start(t);
+  }
+
+  const sfx = {
+    wrong: () => { playTone(180, 'sawtooth', 0.18, 0.13, 110); playTone(140, 'triangle', 0.2, 0.12, 95, 0.06); },
+    found: () => { playTone(440, 'triangle', 0.14, 0.14, 660); playTone(660, 'sine', 0.18, 0.12, 880, 0.08); },
+    equip: () => {
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => playTone(f, 'triangle', 0.24, 0.15, f * 1.04, i * 0.07));
+    },
+    whoosh: () => {
+      playNoise(0.22, 1800, 320, 0.22);
+      playTone(420, 'sine', 0.14, 0.08, 130);
+    },
+    hit: () => {
+      playNoise(0.14, 2400, 600, 0.24);
+      playTone(190, 'sawtooth', 0.16, 0.16, 55);
+      playTone(980, 'triangle', 0.12, 0.12, 420);
+    },
+    shieldBlock: () => {
+      playTone(620, 'square', 0.12, 0.13, 280);
+      playTone(1240, 'triangle', 0.25, 0.15, 880);
+      playNoise(0.12, 3200, 900, 0.18);
+    },
+    vampHiss: () => {
+      playNoise(0.32, 3000, 900, 0.16);
+      playTone(150, 'sawtooth', 0.3, 0.12, 75);
+    },
+    victory: () => {
+      const notes = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5, 1318.5];
+      notes.forEach((f, i) => playTone(f, 'triangle', 0.34, 0.18, null, i * 0.11));
+    }
+  };
+
+  // DOM
+  const stage = document.getElementById('stage');
+  const sentenceBox = document.getElementById('sentenceBox');
+  const editBar = document.getElementById('editBar');
+  const fixInput = document.getElementById('fixInput');
+  const confirmBtn = document.getElementById('confirmBtn');
+  const nextBtn = document.getElementById('nextBtn');
+  const taskDock = document.getElementById('taskDock');
+  const heroWrap = document.getElementById('heroWrap');
+  const vampireWrap = document.getElementById('vampireWrap');
+  const vampHpBar = document.getElementById('vampHpBar');
+  const vampHpFill = document.getElementById('vampHpFill');
+  const strikeBtn = document.getElementById('strikeBtn');
+  const replayBtn = document.getElementById('replayBtn');
+
+  // Шарніри SVG
+  const heroUpperBody = document.getElementById('heroUpperBody');
+  const heroSwordArm = document.getElementById('heroSwordArm');
+  const heroShieldArm = document.getElementById('heroShieldArm');
+  const heroCloakGroup = document.getElementById('heroCloakGroup');
+  const heroShadow = document.getElementById('heroShadow');
+  const vampWingL = document.getElementById('vampWingL');
+  const vampWingR = document.getElementById('vampWingR');
+  const vampArmL = document.getElementById('vampArmL');
+  const vampArmR = document.getElementById('vampArmR');
+
+  let levelIdx = 0;
+  let unlockedGear = 0;
+  let selectedChip = null;
+  let locked = false;
+  let inBossFight = false;
+  let vampHp = 5;
+  let combatBusy = false;
+  let bossDefeated = false;
+
+  const heroPose = { x: 0, y: 0, tilt: 0, sword: 0, shield: 0, cloak: 0 };
+  const vampPose = { x: 260, y: 0, tilt: 0, armL: 0, armR: 0, opacity: 0, scale: 0.92, flash: 0 };
+  let shakeAmp = 0;
+
+  function setGearVisible(idx, visible) {
+    if (idx === 7) {
+      document.querySelectorAll('.gear-7-part').forEach(el => el.classList.toggle('on', visible));
+    } else {
+      const g = document.getElementById(`gear-${idx}`);
+      if (g) g.classList.toggle('on', visible);
+    }
+  }
+
+  function cleanPunct(str) { return str.replace(/[.,!?;:]+$/g, ''); }
+  function getPunct(str) { const m = str.match(/[.,!?;:]+$/); return m ? m[0] : ''; }
+  function normalizeWord(str, caseSensitive = false) {
+    let s = str.trim().replace(/[’`ʼ']/g, "'").replace(/\s+/g, ' ');
+    s = cleanPunct(s);
+    return caseSensitive ? s : s.toLowerCase();
+  }
+
+  function renderLevel() {
+    locked = false;
+    selectedChip = null;
+    editBar.classList.remove('open');
+    sentenceBox.innerHTML = '';
+
+    if (levelIdx >= LEVELS.length) {
+      startBossFight();
+      return;
+    }
+
+    const lvl = LEVELS[levelIdx];
+    lvl.words.forEach((w, idx) => {
+      const span = document.createElement('button');
+      span.className = 'word-chip';
+      span.textContent = w;
+      span.addEventListener('click', () => onWordClick(idx, span));
+      sentenceBox.appendChild(span);
+    });
+  }
+
+  function onWordClick(idx, el) {
+    if (locked) return;
+    const lvl = LEVELS[levelIdx];
+    if (idx === lvl.wrongIdx) {
+      sfx.found();
+      document.querySelectorAll('.word-chip').forEach(c => c.classList.remove('found'));
+      el.classList.add('found');
+      selectedChip = el;
+      fixInput.value = cleanPunct(lvl.words[idx]);
+      editBar.classList.add('open');
+      setTimeout(() => { fixInput.focus(); fixInput.select(); }, 60);
+      const r = el.getBoundingClientRect();
+      spawnBurst(r.left + r.width / 2, r.top + r.height / 2, '#ffd166', 18);
+    } else {
+      sfx.wrong();
+      el.classList.remove('wrong-pick');
+      void el.offsetWidth;
+      el.classList.add('wrong-pick');
+    }
+  }
+
+  function checkCorrection() {
+    if (locked || !selectedChip) return;
+    const lvl = LEVELS[levelIdx];
+    const userVal = normalizeWord(fixInput.value, lvl.caseSensitive);
+    const targetVal = normalizeWord(lvl.correct, lvl.caseSensitive);
+
+    if (userVal === targetVal) {
+      locked = true;
+      const punct = getPunct(lvl.words[lvl.wrongIdx]);
+      selectedChip.textContent = lvl.correct + punct;
+      selectedChip.classList.remove('found');
+      selectedChip.classList.add('solved');
+      editBar.classList.remove('open');
+
+      equipNextGear();
+      setTimeout(() => {
+        levelIdx++;
+        renderLevel();
+      }, 1150);
+    } else {
+      sfx.wrong();
+      fixInput.classList.remove('bad');
+      void fixInput.offsetWidth;
+      fixInput.classList.add('bad');
+      fixInput.focus();
+    }
+  }
+
+  function equipNextGear() {
+    if (unlockedGear < 13) {
+      setGearVisible(unlockedGear, true);
+      unlockedGear++;
+    }
+    sfx.equip();
+    heroWrap.classList.remove('powerup');
+    void heroWrap.offsetWidth;
+    heroWrap.classList.add('powerup');
+    const hr = heroWrap.getBoundingClientRect();
+    spawnBurst(hr.left + hr.width * 0.5, hr.top + hr.height * 0.48, '#ffd166', 38);
+    spawnBurst(hr.left + hr.width * 0.5, hr.top + hr.height * 0.48, '#59f0a7', 22);
+  }
+
+  confirmBtn.addEventListener('click', checkCorrection);
+  fixInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') checkCorrection(); });
+
+  nextBtn.addEventListener('click', () => {
+    if (inBossFight) {
+      if (vampHp > 0 && !combatBusy) executeCombatTurn();
+      return;
+    }
+    equipNextGear();
+    levelIdx++;
+    renderLevel();
+  });
+
+  // ===== РЕАЛІСТИЧНА БОЙОВА ХОРЕОГРАФІЯ =====
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+  function easeInOutQuad(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+
+  function tween(obj, targets, dur, ease = easeOutCubic) {
+    return new Promise(resolve => {
+      const start = {};
+      for (const k in targets) start[k] = obj[k];
+      const t0 = performance.now();
+      function step(now) {
+        const p = Math.min(1, (now - t0) / dur);
+        const e = ease(p);
+        for (const k in targets) obj[k] = lerp(start[k], targets[k], e);
+        if (p < 1) requestAnimationFrame(step);
+        else resolve();
+      }
+      requestAnimationFrame(step);
+    });
+  }
+
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  function getArenaCenters() {
+    const hr = heroWrap.getBoundingClientRect();
+    const vr = vampireWrap.getBoundingClientRect();
+    return {
+      hx: hr.left + hr.width * 0.52,
+      hy: hr.top + hr.height * 0.48,
+      vx: vr.left + vr.width * 0.48,
+      vy: vr.top + vr.height * 0.44,
+      dashDist: Math.max(180, (vr.left - hr.left) - hr.width * 0.48)
+    };
+  }
+
+  async function startBossFight() {
+    inBossFight = true;
+    bossDefeated = false;
+    combatBusy = true;
+    vampHp = 5;
+    vampHpFill.style.width = '100%';
+    taskDock.classList.add('hidden');
+    for (let i = 0; i < 13; i++) setGearVisible(i, true);
+
+    vampPose.x = 240; vampPose.y = -40; vampPose.opacity = 0; vampPose.scale = 0.85; vampPose.tilt = 0;
+    vampireWrap.classList.add('active');
+
+    sfx.vampHiss();
+    await Promise.all([
+      tween(vampPose, { x: 0, y: 0, opacity: 1, scale: 1 }, 650, easeOutCubic),
+      tween(heroPose, { tilt: 6, sword: -28, shield: -18, cloak: 10 }, 450, easeOutCubic)
+    ]);
+
+    vampHpBar.classList.add('show');
+    strikeBtn.classList.add('show');
+    strikeBtn.classList.remove('busy');
+    combatBusy = false;
+  }
+
+  function applyVampireHit(slashType) {
+    vampHp = Math.max(0, vampHp - 1);
+    vampHpFill.style.width = `${(vampHp / 5) * 100}%`;
+    const c = getArenaCenters();
+    sfx.hit();
+    shakeAmp = slashType === 'finisher' ? 18 : 11;
+
+    if (slashType === 'overhead') {
+      spawnSlash(c.vx - 25, c.vy, 135, -1.9, 1.0, '#ffd166', '#fff9db');
+    } else if (slashType === 'uppercut') {
+      spawnSlash(c.vx - 20, c.vy + 15, 140, 1.6, -1.3, '#ff9f1c', '#ffffff');
+    } else if (slashType === 'cross') {
+      spawnSlash(c.vx - 15, c.vy - 10, 145, -2.1, 0.8, '#ffe066', '#ffffff');
+      setTimeout(() => spawnSlash(c.vx - 15, c.vy + 15, 140, 1.9, -0.9, '#ff6b35', '#fff8d6'), 130);
+    } else if (slashType === 'finisher') {
+      spawnSlash(c.vx - 10, c.vy, 185, -2.3, 1.3, '#ffb703', '#ffffff');
+      spawnRing(c.vx, c.vy, '#ffd166', 230);
+    }
+
+    spawnBurst(c.vx, c.vy, '#ffd166', slashType === 'finisher' ? 55 : 32);
+    spawnBurst(c.vx, c.vy, '#ff2a5f', slashType === 'finisher' ? 42 : 22);
+    spawnRing(c.vx, c.vy, '#ff4d6d', 120);
+  }
+
+  async function executeCombatTurn() {
+    if (!inBossFight || combatBusy || vampHp <= 0) return;
+    combatBusy = true;
+    strikeBtn.classList.add('busy');
+
+    const moveIdx = 5 - vampHp;
+    const c = getArenaCenters();
+
+    if (moveIdx === 0) {
+      await tween(heroPose, { x: c.dashDist * 0.35, y: -14, tilt: -10, sword: -105, shield: -10, cloak: 22 }, 190, easeOutCubic);
+      sfx.whoosh();
+      await Promise.all([
+        tween(heroPose, { x: c.dashDist, y: 0, tilt: 18, sword: 62, shield: -28, cloak: -12 }, 150, easeOutCubic),
+        (async () => {
+          await sleep(75);
+          applyVampireHit('overhead');
+          vampPose.flash = 1;
+          await tween(vampPose, { x: 48, tilt: 16, armL: 25 }, 160, easeOutCubic);
+        })()
+      ]);
+      await Promise.all([
+        tween(heroPose, { x: 0, y: 0, tilt: 6, sword: -28, shield: -18, cloak: 10 }, 340, easeInOutQuad),
+        tween(vampPose, { x: 0, tilt: 0, armL: 0 }, 340, easeOutCubic)
+      ]);
+      await vampireCounterAttack();
+
+    } else if (moveIdx === 1) {
+      await tween(heroPose, { x: c.dashDist * 0.5, y: 20, tilt: 16, sword: 76, shield: -25, cloak: 18 }, 190, easeOutCubic);
+      sfx.whoosh();
+      await Promise.all([
+        tween(heroPose, { x: c.dashDist, y: -22, tilt: -8, sword: -108, shield: -12, cloak: -18 }, 160, easeOutCubic),
+        (async () => {
+          await sleep(80);
+          applyVampireHit('uppercut');
+          vampPose.flash = 1;
+          await tween(vampPose, { x: 42, y: -26, tilt: -14 }, 170, easeOutCubic);
+        })()
+      ]);
+      await Promise.all([
+        tween(heroPose, { x: 0, y: 0, tilt: 6, sword: -28, shield: -18, cloak: 10 }, 350, easeInOutQuad),
+        tween(vampPose, { x: 0, y: 0, tilt: 0 }, 350, easeOutCubic)
+      ]);
+
+    } else if (moveIdx === 2) {
+      await tween(heroPose, { x: c.dashDist * 0.92, y: -6, tilt: 15, shield: -58, sword: -85, cloak: 24 }, 210, easeOutCubic);
+      sfx.shieldBlock();
+      shakeAmp = 8;
+      spawnRing(c.vx - 40, c.vy, '#90e0ef', 95);
+      spawnBurst(c.vx - 40, c.vy, '#caf0f8', 18);
+      await tween(vampPose, { x: 35, tilt: 14 }, 120, easeOutCubic);
+
+      sfx.whoosh();
+      await Promise.all([
+        tween(heroPose, { x: c.dashDist * 1.04, y: 0, tilt: 22, sword: 68, shield: -15, cloak: -10 }, 140, easeOutCubic),
+        (async () => {
+          await sleep(60);
+          applyVampireHit('overhead');
+          vampPose.flash = 1;
+          await tween(vampPose, { x: 64, tilt: 22 }, 180, easeOutCubic);
+        })()
+      ]);
+      await Promise.all([
+        tween(heroPose, { x: 0, y: 0, tilt: 6, sword: -28, shield: -18, cloak: 10 }, 360, easeInOutQuad),
+        tween(vampPose, { x: 0, tilt: 0 }, 360, easeOutCubic)
+      ]);
+      await vampireCounterAttack();
+
+    } else if (moveIdx === 3) {
+      await tween(heroPose, { x: c.dashDist * 0.96, y: -10, tilt: -6, sword: -106, shield: -20, cloak: 22 }, 180, easeOutCubic);
+      sfx.whoosh();
+      await tween(heroPose, { x: c.dashDist * 1.03, y: 8, tilt: 18, sword: 68, cloak: -12 }, 135, easeOutCubic);
+      sfx.whoosh();
+      await Promise.all([
+        tween(heroPose, { x: c.dashDist * 1.06, y: -16, tilt: -6, sword: -96, cloak: 18 }, 145, easeOutCubic),
+        (async () => {
+          applyVampireHit('cross');
+          vampPose.flash = 1;
+          await tween(vampPose, { x: 56, tilt: 20 }, 190, easeOutCubic);
+        })()
+      ]);
+      await Promise.all([
+        tween(heroPose, { x: 0, y: 0, tilt: 6, sword: -28, shield: -18, cloak: 10 }, 360, easeInOutQuad),
+        tween(vampPose, { x: 0, tilt: 0 }, 360, easeOutCubic)
+      ]);
+
+    } else {
+      await tween(heroPose, { x: c.dashDist * 0.2, y: 18, tilt: 14, sword: -50, shield: -10, cloak: 16 }, 160, easeOutCubic);
+      sfx.whoosh();
+      await tween(heroPose, { x: c.dashDist * 0.72, y: -135, tilt: -14, sword: -128, shield: -35, cloak: 32 }, 270, easeOutCubic);
+      sfx.whoosh();
+      await Promise.all([
+        tween(heroPose, { x: c.dashDist * 1.06, y: 0, tilt: 24, sword: 74, shield: -22, cloak: -20 }, 160, easeOutCubic),
+        (async () => {
+          await sleep(75);
+          applyVampireHit('finisher');
+          vampPose.flash = 1.4;
+          await tween(vampPose, { x: 75, y: -20, tilt: 28 }, 220, easeOutCubic);
+        })()
+      ]);
+      await finishBossDefeat();
+      return;
+    }
+
+    combatBusy = false;
+    strikeBtn.classList.remove('busy');
+  }
+
+  async function vampireCounterAttack() {
+    const c = getArenaCenters();
+    sfx.vampHiss();
+    await tween(vampPose, { x: -45, tilt: -14, armL: -55 }, 200, easeOutCubic);
+    spawnDarkBolt(c.vx - 55, c.vy - 10, c.hx + 55, c.hy);
+    await tween(heroPose, { tilt: -8, shield: -66, sword: -12, cloak: -14 }, 170, easeOutCubic);
+    await sleep(160);
+    sfx.shieldBlock();
+    shakeAmp = 7;
+    spawnRing(c.hx + 55, c.hy, '#ffd166', 110);
+    spawnBurst(c.hx + 55, c.hy, '#ffd166', 24);
+    spawnBurst(c.hx + 55, c.hy, '#ff2a5f', 16);
+    await tween(heroPose, { x: -18, tilt: -12 }, 90, easeOutCubic);
+    await Promise.all([
+      tween(heroPose, { x: 0, tilt: 6, sword: -28, shield: -18, cloak: 10 }, 260, easeOutCubic),
+      tween(vampPose, { x: 0, tilt: 0, armL: 0 }, 280, easeOutCubic)
+    ]);
+  }
+
+  async function finishBossDefeat() {
+    bossDefeated = true;
+    strikeBtn.classList.remove('show', 'busy');
+    vampHpBar.classList.remove('show');
+    vampireWrap.classList.remove('active');
+    sfx.victory();
+
+    const c = getArenaCenters();
+    spawnRing(c.vx, c.vy, '#ffd166', 280);
+    spawnBurst(c.vx, c.vy, '#ff2a5f', 50);
+    spawnBurst(c.vx, c.vy, '#ffd166', 50);
+
+    await Promise.all([
+      tween(vampPose, { y: -110, opacity: 0, scale: 0.15, tilt: 45 }, 900, easeInOutQuad),
+      (async () => {
+        await sleep(220);
+        await tween(heroPose, { x: 0, y: 0, tilt: -4, sword: -115, shield: -14, cloak: 18 }, 520, easeOutCubic);
+      })()
+    ]);
+
+    for (let i = 0; i < 6; i++) {
+      setTimeout(() => {
+        spawnBurst(
+          window.innerWidth * (0.25 + Math.random() * 0.5),
+          window.innerHeight * (0.18 + Math.random() * 0.45),
+          ['#ffd166', '#4be39b', '#ff6b9d', '#48cae4'][i % 4],
+          42
+        );
+      }, i * 190);
+    }
+    setTimeout(() => replayBtn.classList.add('show'), 1200);
+  }
+
+  strikeBtn.addEventListener('click', executeCombatTurn);
+  vampireWrap.addEventListener('click', executeCombatTurn);
+
+  replayBtn.addEventListener('click', () => {
+    inBossFight = false;
+    bossDefeated = false;
+    combatBusy = false;
+    levelIdx = 0;
+    unlockedGear = 0;
+    for (let i = 0; i < 13; i++) setGearVisible(i, false);
+    Object.assign(heroPose, { x: 0, y: 0, tilt: 0, sword: 0, shield: 0, cloak: 0 });
+    Object.assign(vampPose, { x: 260, y: 0, tilt: 0, armL: 0, armR: 0, opacity: 0, scale: 0.92, flash: 0 });
+    replayBtn.classList.remove('show');
+    vampireWrap.classList.remove('active');
+    taskDock.classList.remove('hidden');
+    renderLevel();
+  });
+
+  // ===== CANVAS ФОН ТА БОЙОВІ ЕФЕКТИ =====
+  const bg = document.getElementById('bgCanvas');
+  const bctx = bg.getContext('2d');
+  const fx = document.getElementById('fxCanvas');
+  const fctx = fx.getContext('2d');
+
+  let W = 0, H = 0;
+  function resize() {
+    W = bg.width = fx.width = window.innerWidth;
+    H = bg.height = fx.height = window.innerHeight;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  const stars = Array.from({ length: 85 }, () => ({
+    x: Math.random(), y: Math.random() * 0.6,
+    r: 0.8 + Math.random() * 1.8, p: Math.random() * Math.PI * 2
+  }));
+
+  const bats = Array.from({ length: 7 }, () => ({
+    x: Math.random() * W,
+    y: H * (0.12 + Math.random() * 0.35),
+    vx: 0.7 + Math.random() * 1.4,
+    flap: Math.random() * Math.PI * 2,
+    s: 0.55 + Math.random() * 0.65
+  }));
+
+  const particles = [];
+  const slashes = [];
+  const rings = [];
+  const bolts = [];
+
+  function spawnBurst(x, y, color, count) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 2.5 + Math.random() * 8;
+      particles.push({
+        x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 1.5,
+        life: 1, decay: 0.018 + Math.random() * 0.022,
+        r: 2.5 + Math.random() * 4.5, color
+      });
+    }
+  }
+
+  function spawnSlash(x, y, radius, startAngle, endAngle, colorOuter, colorInner) {
+    slashes.push({ x, y, radius, startAngle, endAngle, colorOuter, colorInner, life: 1 });
+  }
+
+  function spawnRing(x, y, color, maxR) {
+    rings.push({ x, y, color, r: 16, maxR, life: 1 });
+  }
+
+  function spawnDarkBolt(x1, y1, x2, y2) {
+    bolts.push({ x1, y1, x2, y2, p: 0 });
+  }
+
+  function drawCastle(ctx) {
+    ctx.fillStyle = '#0e0b1f';
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    ctx.lineTo(0, H * 0.78);
+    ctx.quadraticCurveTo(W * 0.25, H * 0.7, W * 0.5, H * 0.77);
+    ctx.quadraticCurveTo(W * 0.78, H * 0.68, W, H * 0.79);
+    ctx.lineTo(W, H);
+    ctx.closePath();
+    ctx.fill();
+
+    const cx = W * 0.76, cy = H * 0.72;
+    ctx.fillStyle = '#120e28';
+    ctx.fillRect(cx - 85, cy - 110, 42, 120);
+    ctx.fillRect(cx - 35, cy - 150, 70, 160);
+    ctx.fillRect(cx + 42, cy - 100, 38, 110);
+
+    ctx.beginPath();
+    ctx.moveTo(cx - 90, cy - 110); ctx.lineTo(cx - 64, cy - 165); ctx.lineTo(cx - 38, cy - 110);
+    ctx.moveTo(cx - 42, cy - 150); ctx.lineTo(cx, cy - 225); ctx.lineTo(cx + 42, cy - 150);
+    ctx.moveTo(cx + 38, cy - 100); ctx.lineTo(cx + 61, cy - 152); ctx.lineTo(cx + 84, cy - 100);
+    ctx.fill();
+
+    ctx.fillStyle = '#f4b942';
+    [[cx - 68, cy - 78], [cx - 8, cy - 115], [cx + 8, cy - 115], [cx + 56, cy - 70]].forEach(([wx, wy]) => {
+      ctx.fillRect(wx, wy, 9, 16);
+    });
+
+    const grd = ctx.createLinearGradient(0, H * 0.85, 0, H);
+    grd.addColorStop(0, '#16112b');
+    grd.addColorStop(1, '#090714');
+    ctx.fillStyle = grd;
+    ctx.fillRect(0, H * 0.86, W, H * 0.14);
+  }
+
+  let tick = 0;
+  function loop() {
+    tick += 0.025;
+
+    // 1. Застосовуємо живі шарнірні пози до SVG
+    const breath = Math.sin(tick * 1.8) * 3.5;
+    const idleSword = inBossFight ? Math.sin(tick * 2.4) * 3.5 : Math.sin(tick * 1.4) * 2;
+    const cloakWave = Math.sin(tick * 2.2) * 3.5 + heroPose.cloak;
+
+    heroWrap.style.transform = `translate(${heroPose.x}px, ${heroPose.y}px)`;
+    heroUpperBody.setAttribute('transform', `translate(0, ${breath.toFixed(1)}) rotate(${heroPose.tilt.toFixed(1)}, 160, 280)`);
+    heroCloakGroup.setAttribute('transform', `translate(0, ${breath.toFixed(1)}) rotate(${heroPose.tilt.toFixed(1)}, 160, 280) rotate(${cloakWave.toFixed(1)}, 160, 160)`);
+    heroSwordArm.setAttribute('transform', `rotate(${(heroPose.sword + idleSword).toFixed(1)}, 204, 170)`);
+    heroShieldArm.setAttribute('transform', `rotate(${heroPose.shield.toFixed(1)}, 114, 170)`);
+    const shadowScale = Math.max(0.45, 1 + heroPose.y / 220);
+    heroShadow.setAttribute('rx', (82 * shadowScale).toFixed(1));
+
+    // Поза вампіра + змахи крил
+    const vFloat = (!bossDefeated && inBossFight) ? Math.sin(tick * 2.3) * 14 : 0;
+    const wFlap = Math.sin(tick * 4.5) * 14;
+    vampireWrap.style.opacity = vampPose.opacity;
+    vampireWrap.style.transform = `translate(${vampPose.x}px, ${(vampPose.y + vFloat).toFixed(1)}px) rotate(${vampPose.tilt.toFixed(1)}deg) scale(${vampPose.scale.toFixed(2)})`;
+    if (vampPose.flash > 0.02) {
+      vampireWrap.style.filter = `brightness(${1 + vampPose.flash * 1.8}) drop-shadow(0 0 28px #ff2a5f)`;
+      vampPose.flash *= 0.85;
+    } else {
+      vampireWrap.style.filter = 'none';
+    }
+    vampWingL.setAttribute('transform', `rotate(${wFlap.toFixed(1)}, 175, 195)`);
+    vampWingR.setAttribute('transform', `rotate(${(-wFlap).toFixed(1)}, 185, 195)`);
+    vampArmL.setAttribute('transform', `rotate(${vampPose.armL.toFixed(1)}, 148, 180)`);
+    vampArmR.setAttribute('transform', `rotate(${vampPose.armR.toFixed(1)}, 212, 180)`);
+
+    // Тремтіння камери при сильних ударах
+    if (shakeAmp > 0.3) {
+      const sx = (Math.random() - 0.5) * shakeAmp * 2;
+      const sy = (Math.random() - 0.5) * shakeAmp * 2;
+      stage.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
+      shakeAmp *= 0.84;
+    } else if (stage.style.transform) {
+      stage.style.transform = '';
+      shakeAmp = 0;
+    }
+
+    // 2. Фон
+    bctx.clearRect(0, 0, W, H);
+    const mx = W * 0.76, my = H * 0.22;
+    const mg = bctx.createRadialGradient(mx, my, 18, mx, my, 150);
+    mg.addColorStop(0, 'rgba(255, 245, 200, 0.95)');
+    mg.addColorStop(0.32, 'rgba(240, 215, 150, 0.38)');
+    mg.addColorStop(1, 'rgba(240, 215, 150, 0)');
+    bctx.fillStyle = mg;
+    bctx.beginPath(); bctx.arc(mx, my, 150, 0, Math.PI * 2); bctx.fill();
+
+    bctx.fillStyle = '#fff5cc';
+    bctx.beginPath(); bctx.arc(mx, my, 50, 0, Math.PI * 2); bctx.fill();
+
+    stars.forEach(s => {
+      const a = 0.35 + 0.65 * Math.abs(Math.sin(tick * 1.2 + s.p));
+      bctx.fillStyle = `rgba(235, 225, 255, ${a})`;
+      bctx.beginPath(); bctx.arc(s.x * W, s.y * H, s.r, 0, Math.PI * 2); bctx.fill();
+    });
+
+    bctx.strokeStyle = '#1b112e';
+    bctx.lineWidth = 3;
+    bats.forEach(b => {
+      b.x += b.vx;
+      if (b.x > W + 40) { b.x = -40; b.y = H * (0.1 + Math.random() * 0.36); }
+      b.flap += 0.22;
+      const wy = Math.sin(b.flap) * 9 * b.s;
+      bctx.beginPath();
+      bctx.moveTo(b.x - 16 * b.s, b.y + wy);
+      bctx.quadraticCurveTo(b.x - 7 * b.s, b.y - 8 * b.s, b.x, b.y);
+      bctx.quadraticCurveTo(b.x + 7 * b.s, b.y - 8 * b.s, b.x + 16 * b.s, b.y + wy);
+      bctx.stroke();
+    });
+
+    drawCastle(bctx);
+
+    const fogY = H * 0.86;
+    const fg = bctx.createLinearGradient(0, fogY - 60, 0, fogY + 40);
+    fg.addColorStop(0, 'rgba(130, 100, 210, 0)');
+    fg.addColorStop(0.5, 'rgba(130, 100, 210, 0.14)');
+    fg.addColorStop(1, 'rgba(130, 100, 210, 0)');
+    bctx.fillStyle = fg;
+    bctx.fillRect(0, fogY - 60, W, 100);
+
+    // 3. Бойові ефекти FX
+    fctx.clearRect(0, 0, W, H);
+
+    for (let i = slashes.length - 1; i >= 0; i--) {
+      const s = slashes[i];
+      s.life -= 0.055;
+      if (s.life <= 0) { slashes.splice(i, 1); continue; }
+      const ccw = s.endAngle < s.startAngle;
+      fctx.save();
+      fctx.globalAlpha = s.life;
+      fctx.lineCap = 'round';
+      fctx.shadowBlur = 24;
+      fctx.shadowColor = s.colorOuter;
+      fctx.strokeStyle = s.colorOuter;
+      fctx.lineWidth = 22 * s.life;
+      fctx.beginPath();
+      fctx.arc(s.x, s.y, s.radius, s.startAngle, s.endAngle, ccw);
+      fctx.stroke();
+
+      fctx.strokeStyle = s.colorInner;
+      fctx.lineWidth = 8 * s.life;
+      fctx.beginPath();
+      fctx.arc(s.x, s.y, s.radius, s.startAngle, s.endAngle, ccw);
+      fctx.stroke();
+      fctx.restore();
+    }
+
+    for (let i = rings.length - 1; i >= 0; i--) {
+      const r = rings[i];
+      r.r += (r.maxR - r.r) * 0.18;
+      r.life -= 0.045;
+      if (r.life <= 0) { rings.splice(i, 1); continue; }
+      fctx.save();
+      fctx.globalAlpha = r.life;
+      fctx.strokeStyle = r.color;
+      fctx.lineWidth = 6 * r.life;
+      fctx.beginPath();
+      fctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
+      fctx.stroke();
+      fctx.restore();
+    }
+
+    for (let i = bolts.length - 1; i >= 0; i--) {
+      const b = bolts[i];
+      b.p += 0.075;
+      if (b.p >= 1) { bolts.splice(i, 1); continue; }
+      const bx = lerp(b.x1, b.x2, b.p);
+      const by = lerp(b.y1, b.y2, b.p) - Math.sin(b.p * Math.PI) * 35;
+      fctx.save();
+      const g = fctx.createRadialGradient(bx, by, 4, bx, by, 28);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.35, '#ff1e56');
+      g.addColorStop(1, 'rgba(130,0,40,0)');
+      fctx.fillStyle = g;
+      fctx.beginPath(); fctx.arc(bx, by, 28, 0, Math.PI * 2); fctx.fill();
+      fctx.restore();
+    }
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx; p.y += p.vy; p.vy += 0.14; p.life -= p.decay;
+      if (p.life <= 0) { particles.splice(i, 1); continue; }
+      fctx.globalAlpha = p.life;
+      fctx.fillStyle = p.color;
+      fctx.beginPath(); fctx.arc(p.x, p.y, p.r * p.life, 0, Math.PI * 2); fctx.fill();
+    }
+    fctx.globalAlpha = 1;
+
+    requestAnimationFrame(loop);
+  }
+
+  renderLevel();
+  loop();
+})();
+</script>
+</body>
+</html>
