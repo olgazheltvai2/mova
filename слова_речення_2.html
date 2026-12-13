@@ -1,0 +1,2845 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Бульк</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #1a5c52;
+    font-family: 'Trebuchet MS', 'Arial Rounded MT Bold', Arial, sans-serif;
+  }
+
+  #stage {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  #scene {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: pointer;
+    touch-action: none;
+  }
+
+  /* Стилізований желейний візор для слова / речення (без білих прямокутників) */
+  #visor-wrap {
+    position: absolute;
+    top: 2.2vh;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10;
+    pointer-events: none;
+    max-width: 72vw;
+    min-width: 24vw;
+    display: flex;
+    justify-content: center;
+  }
+
+  #visor {
+    position: relative;
+    padding: clamp(12px, 1.8vh, 22px) clamp(28px, 3.8vw, 56px);
+    border-radius: 44px 52px 48px 40px / 38px 46px 40px 44px;
+    background:
+      radial-gradient(circle at 18% 22%, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0) 34%),
+      radial-gradient(circle at 86% 78%, rgba(120,255,214,0.24) 0%, rgba(120,255,214,0) 40%),
+      repeating-radial-gradient(circle at 12px 12px, rgba(255,255,255,0.07) 0 2px, transparent 2px 16px),
+      linear-gradient(135deg, #0d5c63 0%, #147a73 48%, #1d4e68 100%);
+    border: 4px solid #6bf1c5;
+    box-shadow:
+      0 12px 30px rgba(9, 44, 48, 0.38),
+      0 0 0 6px rgba(107, 241, 197, 0.22),
+      inset 0 6px 14px rgba(190, 255, 236, 0.35),
+      inset 0 -8px 16px rgba(6, 36, 44, 0.42);
+    transition: transform 0.35s cubic-bezier(.34,1.56,.64,1), border-color 0.3s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+  }
+
+  #visor.mode-sentence {
+    background:
+      radial-gradient(circle at 16% 24%, rgba(255,230,150,0.22) 0%, rgba(255,230,150,0) 36%),
+      radial-gradient(circle at 85% 75%, rgba(255,120,190,0.22) 0%, rgba(255,120,190,0) 42%),
+      repeating-linear-gradient(-45deg, rgba(255,255,255,0.045) 0 8px, transparent 8px 18px),
+      linear-gradient(135deg, #3b1d6a 0%, #572782 50%, #2a3276 100%);
+    border-color: #ffcf56;
+    box-shadow:
+      0 12px 32px rgba(28, 12, 56, 0.44),
+      0 0 0 6px rgba(255, 207, 86, 0.22),
+      inset 0 6px 14px rgba(255, 235, 170, 0.28),
+      inset 0 -8px 16px rgba(20, 8, 42, 0.48);
+    padding: clamp(14px, 2vh, 24px) clamp(26px, 3vw, 44px);
+  }
+
+  #visor.pop {
+    transform: scale(1.06);
+  }
+
+  #visor::before {
+    content: "";
+    position: absolute;
+    top: 7px;
+    left: 22px;
+    width: 34%;
+    height: 10px;
+    border-radius: 99px;
+    background: linear-gradient(90deg, rgba(255,255,255,0.48), rgba(255,255,255,0));
+    pointer-events: none;
+  }
+
+  #battery-badge {
+    display: none;
+    flex-shrink: 0;
+    width: clamp(28px, 2.5vw, 38px);
+    height: clamp(28px, 2.5vw, 38px);
+    animation: batBlink 1.1s ease-in-out infinite;
+  }
+
+  #visor.mode-sentence #battery-badge {
+    display: block;
+  }
+
+  @keyframes batBlink {
+    0%, 100% { transform: scale(1) rotate(-4deg); opacity: 1; }
+    50% { transform: scale(1.1) rotate(4deg); opacity: 0.72; }
+  }
+
+  #task-text {
+    color: #fffef5;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    line-height: 1.28;
+    text-align: center;
+    text-shadow:
+      0 3px 0 rgba(7, 36, 40, 0.65),
+      0 6px 14px rgba(0, 0, 0, 0.28);
+  }
+
+  #visor:not(.mode-sentence) #task-text {
+    font-size: clamp(36px, 4.6vw, 66px);
+    text-transform: lowercase;
+  }
+
+  #visor.mode-sentence #task-text {
+    font-size: clamp(21px, 2.45vw, 35px);
+    letter-spacing: 0.025em;
+    max-width: 60vw;
+  }
+
+  .k-word {
+    display: inline-block;
+    white-space: nowrap;
+    margin-right: 0.28em;
+  }
+
+  .k-char {
+    display: inline-block;
+    will-change: transform;
+    transform-origin: center center;
+  }
+
+  /* Мінімалістична панель керування */
+  #controls {
+    position: absolute;
+    top: 2.2vh;
+    right: 1.8vw;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .jelly-btn {
+    position: relative;
+    height: clamp(44px, 5.4vh, 56px);
+    min-width: clamp(44px, 5.4vh, 56px);
+    padding: 0 12px;
+    border: 3px solid rgba(255,255,255,0.58);
+    border-radius: 22px 26px 24px 20px / 24px 20px 26px 22px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    font-weight: 900;
+    font-size: clamp(15px, 1.4vw, 20px);
+    letter-spacing: 0.03em;
+    box-shadow:
+      0 6px 14px rgba(10, 40, 38, 0.34),
+      inset 0 4px 8px rgba(255,255,255,0.36),
+      inset 0 -4px 8px rgba(0,0,0,0.2);
+    transition: transform 0.16s cubic-bezier(.34,1.56,.64,1), filter 0.2s, border-color 0.2s;
+    outline: none;
+  }
+
+  .jelly-btn:hover {
+    transform: translateY(-2px) scale(1.06);
+    filter: brightness(1.08);
+  }
+
+  .jelly-btn:active {
+    transform: translateY(2px) scale(0.94);
+  }
+
+  .jelly-btn svg {
+    width: 24px;
+    height: 24px;
+    display: block;
+    pointer-events: none;
+  }
+
+  .btn-mode {
+    background: linear-gradient(145deg, #279989, #156d69);
+    opacity: 0.72;
+  }
+
+  .btn-mode.active {
+    opacity: 1;
+    border-color: #ffe36e;
+    background: linear-gradient(145deg, #ff993b, #e85d3f);
+    box-shadow:
+      0 6px 18px rgba(232, 93, 63, 0.45),
+      0 0 0 3px rgba(255, 227, 110, 0.32),
+      inset 0 4px 8px rgba(255,255,255,0.42);
+  }
+
+  #btn-lang {
+    background: linear-gradient(145deg, #4b6ee8, #3047b5);
+    min-width: clamp(56px, 6.2vh, 68px);
+    text-transform: lowercase;
+  }
+
+  #btn-sound {
+    background: linear-gradient(145deg, #8755d6, #5c32a8);
+  }
+
+  #btn-sound.muted {
+    background: linear-gradient(145deg, #687382, #47515e);
+    opacity: 0.78;
+  }
+
+  #btn-next {
+    background: linear-gradient(145deg, #35c977, #169454);
+    border-color: #c2ffda;
+  }
+
+  @media (max-width: 900px) {
+    #visor-wrap {
+      top: 8.5vh;
+      max-width: 90vw;
+    }
+    #controls {
+      top: 1.4vh;
+      right: 2vw;
+      gap: 7px;
+    }
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="scene"></canvas>
+
+  <div id="visor-wrap">
+    <div id="visor">
+      <svg id="battery-badge" viewBox="0 0 36 36" aria-hidden="true">
+        <rect x="4" y="10" width="24" height="16" rx="4" fill="#2c164d" stroke="#ffcf56" stroke-width="2.5"/>
+        <rect x="28" y="14" width="4" height="8" rx="1.8" fill="#ffcf56"/>
+        <rect x="7.5" y="13.5" width="6.5" height="9" rx="1.8" fill="#ff5470"/>
+        <path d="M18 11 L15 18 L19 18 L16.5 25 L22.5 16.5 L18.5 16.5 Z" fill="#ffe66d"/>
+      </svg>
+      <div id="task-text"></div>
+    </div>
+  </div>
+
+  <div id="controls">
+    <button id="btn-mode-1" class="jelly-btn btn-mode active" type="button" aria-label="1">
+      <svg viewBox="0 0 28 28" fill="none">
+        <rect x="4" y="8" width="20" height="12" rx="6" fill="rgba(255,255,255,0.22)" stroke="#fff" stroke-width="2.4"/>
+        <circle cx="10" cy="14" r="2.2" fill="#fff"/>
+        <circle cx="18" cy="14" r="2.2" fill="#fff"/>
+      </svg>
+    </button>
+    <button id="btn-mode-2" class="jelly-btn btn-mode" type="button" aria-label="2">
+      <svg viewBox="0 0 28 28" fill="none">
+        <path d="M4 11 C7 6, 11 16, 14 11 C17 6, 21 16, 24 11" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>
+        <path d="M4 19 C7 14, 11 24, 14 19 C17 14, 21 24, 24 19" stroke="#ffe66d" stroke-width="2.6" stroke-linecap="round"/>
+      </svg>
+    </button>
+    <button id="btn-lang" class="jelly-btn" type="button">укр</button>
+    <button id="btn-sound" class="jelly-btn" type="button" aria-label="sound">
+      <svg id="icon-sound-on" viewBox="0 0 28 28" fill="none">
+        <path d="M5 11 H9.5 L15 6.5 V21.5 L9.5 17 H5 Z" fill="#fff"/>
+        <path d="M18.5 10.2 C20.4 12.1, 20.4 15.9, 18.5 17.8" stroke="#fff" stroke-width="2.3" stroke-linecap="round"/>
+        <path d="M21.5 7.5 C24.8 11, 24.8 17, 21.5 20.5" stroke="#c8b6ff" stroke-width="2.3" stroke-linecap="round"/>
+      </svg>
+      <svg id="icon-sound-off" viewBox="0 0 28 28" fill="none" style="display:none">
+        <path d="M5 11 H9.5 L15 6.5 V21.5 L9.5 17 H5 Z" fill="#fff"/>
+        <path d="M19 10.5 L24.5 17.5 M24.5 10.5 L19 17.5" stroke="#ff9494" stroke-width="2.5" stroke-linecap="round"/>
+      </svg>
+    </button>
+    <button id="btn-next" class="jelly-btn" type="button" aria-label="next">
+      <svg viewBox="0 0 28 28" fill="none">
+        <path d="M7 6.5 L19.5 14 L7 21.5 Z" fill="#fff" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/>
+        <rect x="20.5" y="6.8" width="2.8" height="14.4" rx="1.4" fill="#fff"/>
+      </svg>
+    </button>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* =========================================================
+     1. ЗВУКОВИЙ РУШІЙ (Web Audio API — без слів, різноманітні)
+     ========================================================= */
+  const SFX = (() => {
+    let ctx = null;
+    let muted = false;
+    let winIndex = 0;
+
+    function ensure() {
+      if (muted) return null;
+      if (!ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        ctx = new AC();
+      }
+      if (ctx.state === 'suspended') ctx.resume();
+      return ctx;
+    }
+
+    function tone(freq, start, dur, type = 'sine', vol = 0.16, slideTo = null) {
+      const c = ensure();
+      if (!c) return;
+      const t = c.currentTime + start;
+      const osc = c.createOscillator();
+      const g = c.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t);
+      if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(30, slideTo), t + dur);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(vol, t + Math.min(0.025, dur * 0.25));
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(g);
+      g.connect(c.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.03);
+    }
+
+    return {
+      setMuted(m) { muted = m; },
+      isMuted() { return muted; },
+      pop() {
+        tone(340, 0, 0.09, 'sine', 0.12, 680);
+      },
+      leap() {
+        tone(210, 0, 0.22, 'sine', 0.16, 620);
+        tone(315, 0.04, 0.18, 'triangle', 0.1, 780);
+      },
+      morph() {
+        tone(520, 0, 0.12, 'sine', 0.15, 240);
+        tone(280, 0.08, 0.18, 'triangle', 0.16, 640);
+        tone(440, 0.14, 0.14, 'sine', 0.12, 880);
+      },
+      celebrate() {
+        const style = winIndex++ % 4;
+        if (style === 0) {
+          // Сонячна маримба
+          [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((n, i) => {
+            tone(n, i * 0.075, 0.28, 'triangle', 0.16);
+            tone(n * 2, i * 0.075, 0.14, 'sine', 0.05);
+          });
+        } else if (style === 1) {
+          // Желейний бульбашковий перебір
+          [392, 493.88, 587.33, 783.99, 987.77, 1174.66].forEach((n, i) => {
+            tone(n * 0.92, i * 0.06, 0.2, 'sine', 0.14, n * 1.04);
+          });
+        } else if (style === 2) {
+          // Веселий ксилофонний стрибок
+          const seq = [[587.33, 0], [739.99, 0.08], [880, 0.16], [1174.66, 0.26], [880, 0.36], [1174.66, 0.44]];
+          seq.forEach(([n, dt]) => tone(n, dt, 0.24, 'triangle', 0.15));
+        } else {
+          // Святкова арфа + дзвін
+          [523.25, 587.33, 659.25, 783.99, 880, 1046.5].forEach((n, i) => {
+            tone(n, i * 0.055, 0.36, 'sine', 0.13);
+          });
+          tone(1567.98, 0.34, 0.42, 'triangle', 0.12);
+        }
+      },
+      wrong() {
+        // Комічний желейний "плюх-боінг"
+        tone(310, 0, 0.18, 'sawtooth', 0.08, 130);
+        tone(175, 0.11, 0.22, 'triangle', 0.16, 240);
+        tone(220, 0.24, 0.24, 'sine', 0.14, 115);
+      },
+      catPurr() {
+        tone(420, 0, 0.12, 'sine', 0.08, 580);
+        tone(580, 0.11, 0.16, 'sine', 0.07, 510);
+      },
+      giggle() {
+        [460, 580, 520, 680, 620, 790].forEach((n, i) => {
+          tone(n, i * 0.055, 0.1, 'sine', 0.11, n * 1.15);
+        });
+      },
+      mode() {
+        tone(380, 0, 0.12, 'triangle', 0.12, 620);
+        tone(620, 0.09, 0.14, 'sine', 0.11, 820);
+      }
+    };
+  })();
+
+  /* =========================================================
+     2. БАНК ПРЕДМЕТІВ (Режим 1: суворо д,к,л,м,н,п,р,с + а,о,у,и/ы,е,і/и)
+     ========================================================= */
+  const ITEMS = [
+    { id: 'slon',    uk: 'слон',   ru: 'слон',   g: 'm' },
+    { id: 'lys',     uk: 'лис',    ru: 'лис',    g: 'm' },
+    { id: 'som',     uk: 'сом',    ru: 'сом',    g: 'm' },
+    { id: 'rak',     uk: 'рак',    ru: 'рак',    g: 'm' },
+    { id: 'osa',     uk: 'оса',    ru: 'оса',    g: 'f' },
+    { id: 'panda',   uk: 'панда',  ru: 'панда',  g: 'f' },
+    { id: 'koala',   uk: 'коала',  ru: 'коала',  g: 'f' },
+    { id: 'poni',    uk: 'поні',   ru: 'пони',   g: 'm' },
+    { id: 'lampa',   uk: 'лампа',  ru: 'лампа',  g: 'f' },
+    { id: 'korona',  uk: 'корона', ru: 'корона', g: 'f' },
+    { id: 'lupa',    uk: 'лупа',   ru: 'лупа',   g: 'f' },
+    { id: 'sumka',   uk: 'сумка',  ru: 'сумка',  g: 'f' },
+    { id: 'sanky',   uk: 'санки',  ru: 'санки',  g: 'pl' },
+    { id: 'parus',   uk: 'парус',  ru: 'парус',  g: 'm' },
+    { id: 'lymon',   uk: 'лимон',  ru: 'лимон',  g: 'm' },
+    { id: 'ananas',  uk: 'ананас', ru: 'ананас', g: 'm' },
+    { id: 'kokos',   uk: 'кокос',  ru: 'кокос',  g: 'm' },
+    { id: 'malyna',  uk: 'малина', ru: 'малина', g: 'f' },
+    { id: 'syr',     uk: 'сир',    ru: 'сыр',    g: 'm' },
+    { id: 'sup',     uk: 'суп',    ru: 'суп',    g: 'm' },
+    { id: 'sik',     uk: 'сік',    ru: 'сок',    g: 'm' },
+    { id: 'keks',    uk: 'кекс',   ru: 'кекс',   g: 'm' },
+    { id: 'mak',     uk: 'мак',    ru: 'мак',    g: 'm' },
+    { id: 'mylo',    uk: 'мило',   ru: 'мыло',   g: 'n' }
+  ];
+
+  const ITEM_MAP = Object.fromEntries(ITEMS.map(it => [it.id, it]));
+
+  const CUSHION_COLORS = [
+    {
+      id: 'red',
+      ukLoc: 'червоній',
+      ruLoc: 'красной',
+      base: '#e84a5f',
+      light: '#ff7b8d',
+      dark: '#a92238',
+      trim: '#ffd166',
+      dot: 'rgba(255,235,180,0.45)'
+    },
+    {
+      id: 'blue',
+      ukLoc: 'синій',
+      ruLoc: 'синей',
+      base: '#2b7de9',
+      light: '#64adff',
+      dark: '#19499e',
+      trim: '#8ef9f3',
+      dot: 'rgba(215,245,255,0.45)'
+    },
+    {
+      id: 'yellow',
+      ukLoc: 'жовтій',
+      ruLoc: 'жёлтой',
+      base: '#f4b41a',
+      light: '#ffe066',
+      dark: '#b87a08',
+      trim: '#fff5c0',
+      dot: 'rgba(255,255,255,0.48)'
+    },
+    {
+      id: 'purple',
+      ukLoc: 'фіолетовій',
+      ruLoc: 'фиолетовой',
+      base: '#8a4fff',
+      light: '#b98eff',
+      dark: '#5423b8',
+      trim: '#ffb3f6',
+      dot: 'rgba(255,220,255,0.45)'
+    }
+  ];
+
+  const DEFAULT_PADS = [
+    { base: '#ff8a5b', light: '#ffb38e', dark: '#c9532b', trim: '#ffe599', dot: 'rgba(255,245,210,0.4)' },
+    { base: '#2ec4b6', light: '#70e6d9', dark: '#17837a', trim: '#d2fff8', dot: 'rgba(255,255,255,0.38)' },
+    { base: '#f7b538', light: '#ffd97d', dark: '#bd7c13', trim: '#fff1bd', dot: 'rgba(255,255,255,0.42)' },
+    { base: '#a663cc', light: '#cf9cf0', dark: '#6d3591', trim: '#ffd6f8', dot: 'rgba(255,235,255,0.4)' }
+  ];
+
+  const RIDDLES = [
+    { id: 'lymon',  forbid: ['ananas', 'syr'],         uk: 'Знайди жовтий і дуже кислий плід!',              ru: 'Найди жёлтый и очень кислый плод!' },
+    { id: 'som',    forbid: ['rak'],                   uk: 'Сховайся там, де риба з довгими вусами!',        ru: 'Спрячься там, где рыба с длинными усами!' },
+    { id: 'sanky',  forbid: [],                        uk: 'Стань тим, на чому катаються з гірки взимку!',   ru: 'Стань тем, на чём катаются с горки зимой!' },
+    { id: 'lampa',  forbid: [],                        uk: 'Замаскуйся під річ, яка світить у темряві!',     ru: 'Замаскируйся под вещь, которая светит в темноте!' },
+    { id: 'korona', forbid: [],                        uk: 'Знайди золоту прикрасу для короля!',             ru: 'Найди золотое украшение для короля!' },
+    { id: 'sup',    forbid: ['sik', 'syr', 'keks'],    uk: 'Сховайся біля гарячої страви в мисці!',          ru: 'Спрячься возле горячего блюда в миске!' },
+    { id: 'osa',    forbid: [],                        uk: 'Знайди смугасту комаху з крильцями!',            ru: 'Найди полосатое насекомое с крылышками!' },
+    { id: 'lupa',   forbid: [],                        uk: 'Замаскуйся під скло, яке все збільшує!',         ru: 'Замаскируйся под стекло, которое всё увеличивает!' },
+    { id: 'malyna', forbid: ['mak', 'ananas'],         uk: 'Знайди солодку червону лісову ягоду!',           ru: 'Найди сладкую красную лесную ягоду!' },
+    { id: 'slon',   forbid: [],                        uk: 'Стань великим звіром із довгим хоботом!',        ru: 'Стань большим зверем с длинным хоботом!' },
+    { id: 'lys',    forbid: ['poni'],                  uk: 'Сховайся біля рудого звіра з пухнастим хвостом!',ru: 'Спрячься возле рыжего зверя с пушистым хвостом!' },
+    { id: 'panda',  forbid: ['koala'],                 uk: 'Знайди чорно-білого ведмедика з бамбуком!',      ru: 'Найди чёрно-белого мишку с бамбуком!' },
+    { id: 'keks',   forbid: ['malyna', 'syr', 'sup'],  uk: 'Замаскуйся під солодкий десерт із вишенькою!',   ru: 'Замаскируйся под сладкий десерт с вишенкой!' },
+    { id: 'mylo',   forbid: [],                        uk: 'Знайди те, чим миють руки з піною!',             ru: 'Найди то, чем моют руки с пеной!' },
+    { id: 'parus',  forbid: [],                        uk: 'Сховайся за білим полотном на човні!',           ru: 'Спрячься за белым полотном на лодке!' },
+    { id: 'sik',    forbid: ['kokos', 'sup'],          uk: 'Знайди холодний напій із трубочкою!',            ru: 'Найди холодный напиток с трубочкой!' },
+    { id: 'rak',    forbid: ['som'],                   uk: 'Стань червоним мешканцем річки з клешнями!',     ru: 'Стань красным жителем реки с клешнями!' },
+    { id: 'mak',    forbid: ['malyna'],                uk: 'Замаскуйся під яскраву червону квітку!',         ru: 'Замаскируйся под яркий красный цветок!' },
+    { id: 'koala',  forbid: ['panda', 'slon'],         uk: 'Знайди пухнастого сірого звіра на гілці!',       ru: 'Найди пушистого серого зверя на ветке!' },
+    { id: 'syr',    forbid: ['lymon', 'keks'],         uk: 'Сховайся за жовтим шматочком із дірочками!',     ru: 'Спрячься за жёлтым кусочком с дырочками!' }
+  ];
+
+  const SIZE_ADJ = {
+    uk: {
+      big:   { m: 'великий',   f: 'велика',   n: 'велике',   pl: 'великі' },
+      small: { m: 'маленький', f: 'маленька', n: 'маленьке', pl: 'маленькі' },
+      need:  { m: 'потрібен',  f: 'потрібна', n: 'потрібне', pl: 'потрібні' }
+    },
+    ru: {
+      big:   { m: 'большой',   f: 'большая',   n: 'большое',   pl: 'большие' },
+      small: { m: 'маленький', f: 'маленькая', n: 'маленькое', pl: 'маленькие' },
+      need:  { m: 'нужен',     f: 'нужна',     n: 'нужно',     pl: 'нужны' }
+    }
+  };
+
+  /* =========================================================
+     3. СТАН ГРИ ТА КООРДИНАТИ (1600×900 віртуальна сцена 16:9)
+     ========================================================= */
+  const VW = 1600;
+  const VH = 900;
+
+  const PAD_POS = [
+    { x: 635,  y: 520 },
+    { x: 1125, y: 520 },
+    { x: 745,  y: 768 },
+    { x: 1265, y: 768 }
+  ];
+
+  const BULK_HOME = { x: 245, y: 655 };
+
+  const state = {
+    mode: 1, // 1 = слова, 2 = рухомі речення
+    lang: 'uk', // 'uk' | 'ru'
+    round: null,
+    wordBag: [],
+    riddleBag: [],
+    sentenceTypeIdx: 0,
+    motionIdx: 0,
+    hoverPad: -1,
+    pointer: { x: 800, y: 450 },
+    locked: false,
+    nextTimer: null,
+
+    bulk: {
+      x: BULK_HOME.x,
+      y: BULK_HOME.y,
+      state: 'idle', // idle | leaping | morphed | wrong | giggle
+      timer: 0,
+      startX: BULK_HOME.x,
+      startY: BULK_HOME.y,
+      targetX: BULK_HOME.x,
+      targetY: BULK_HOME.y,
+      targetPad: -1,
+      morphItem: null,
+      morphScale: 1,
+      squashX: 1,
+      squashY: 1,
+      blinkTimer: 2.2,
+      blinkDur: 0,
+      antL: { x: -24, y: -76, vx: 0, vy: 0 },
+      antR: { x: 24,  y: -76, vx: 0, vy: 0 },
+      bubbles: Array.from({ length: 7 }, (_, i) => ({
+        ang: i * 1.1,
+        rad: 14 + (i % 3) * 14,
+        r: 3 + (i % 4) * 1.8,
+        spd: 0.7 + (i % 3) * 0.4
+      }))
+    },
+
+    cat: {
+      x: 920,
+      y: 365,
+      peek: 0.55,
+      targetPeek: 0.55,
+      mood: 'watch', // watch | binocs | approve | puzzled
+      moodTimer: 0,
+      blinkTimer: 3.1,
+      blinkDur: 0
+    },
+
+    particles: [],
+    clouds: [
+      { x: 180,  y: 110, s: 1.05, spd: 12 },
+      { x: 640,  y: 80,  s: 0.82, spd: 9 },
+      { x: 1120, y: 125, s: 1.15, spd: 14 },
+      { x: 1490, y: 78,  s: 0.75, spd: 10 }
+    ],
+    butterflies: [
+      { x: 420, y: 310, phase: 0,   c1: '#ff70a6', c2: '#ffd670', baseY: 310, spd: 0.55 },
+      { x: 1380, y: 270, phase: 2.4, c1: '#70d6ff', c2: '#caffbf', baseY: 275, spd: 0.45 }
+    ],
+    pollen: Array.from({ length: 26 }, () => ({
+      x: Math.random() * VW,
+      y: 160 + Math.random() * 680,
+      r: 1.6 + Math.random() * 2.6,
+      spdX: 8 + Math.random() * 14,
+      phase: Math.random() * Math.PI * 2
+    }))
+  };
+
+  /* =========================================================
+     4. ГЕНЕРАТОР ЗАВДАНЬ (БЕСКІНЕЧНИЙ, БЕЗ ПОВТОРІВ ПОСПІЛЬ)
+     ========================================================= */
+  function shuffle(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function nextFromBag(bagKey, sourceArr) {
+    if (!state[bagKey].length) {
+      state[bagKey] = shuffle(sourceArr);
+    }
+    return state[bagKey].pop();
+  }
+
+  function pickDistinctItems(count, excludeIds = []) {
+    const pool = shuffle(ITEMS.filter(it => !excludeIds.includes(it.id)));
+    return pool.slice(0, count);
+  }
+
+  function buildRound() {
+    clearTimeout(state.nextTimer);
+    state.locked = false;
+    resetBulkToHome();
+    state.cat.mood = 'watch';
+    state.cat.targetPeek = 0.62;
+
+    if (state.mode === 1) {
+      const target = nextFromBag('wordBag', ITEMS);
+      const distractors = pickDistinctItems(3, [target.id]);
+      const options = shuffle([target, ...distractors]).map((it, idx) => ({
+        item: it,
+        isTarget: it.id === target.id,
+        sizeScale: 1,
+        cushion: DEFAULT_PADS[idx],
+        shake: 0,
+        bounce: 0,
+        hidden: false
+      }));
+
+      state.round = {
+        mode: 1,
+        textUk: target.uk,
+        textRu: target.ru,
+        motion: 'none',
+        options
+      };
+    } else {
+      const types = ['cushion', 'size', 'riddle', 'trap'];
+      const chosenType = types[state.sentenceTypeIdx++ % types.length];
+      const motions = ['wave', 'spin', 'bounce', 'orbit'];
+      const motion = motions[state.motionIdx++ % motions.length];
+
+      let options = [];
+      let textUk = '';
+      let textRu = '';
+
+      if (chosenType === 'cushion') {
+        // 2 предмети × 2 кольори подушок => потрібно прочитати і предмет, і колір!
+        const [itA, itB] = pickDistinctItems(2);
+        const [colA, colB] = shuffle(CUSHION_COLORS).slice(0, 2);
+        const combos = shuffle([
+          { item: itA, cushion: colA, isTarget: true },
+          { item: itA, cushion: colB, isTarget: false },
+          { item: itB, cushion: colA, isTarget: false },
+          { item: itB, cushion: colB, isTarget: false }
+        ]);
+        options = combos.map(c => ({
+          item: c.item,
+          isTarget: c.isTarget,
+          sizeScale: 1,
+          cushion: c.cushion,
+          shake: 0,
+          bounce: 0,
+          hidden: false
+        }));
+        const tpl = Math.floor(Math.random() * 3);
+        if (tpl === 0) {
+          textUk = `Швидко ховайся там, де ${itA.uk} на ${colA.ukLoc} подушці!`;
+          textRu = `Быстро прячься там, где ${itA.ru} на ${colA.ruLoc} подушке!`;
+        } else if (tpl === 1) {
+          textUk = `Твоя схованка — ${itA.uk} на ${colA.ukLoc} подушці!`;
+          textRu = `Твой тайник — ${itA.ru} на ${colA.ruLoc} подушке!`;
+        } else {
+          textUk = `Стрибай туди, де лежить ${itA.uk} на ${colA.ukLoc} подушці!`;
+          textRu = `Прыгай туда, где лежит ${itA.ru} на ${colA.ruLoc} подушке!`;
+        }
+      } else if (chosenType === 'size') {
+        // 2 предмети × 2 розміри (великий / маленький)
+        const [itA, itB] = pickDistinctItems(2);
+        const wantBig = Math.random() < 0.5;
+        const targetKey = wantBig ? 'big' : 'small';
+        const combos = shuffle([
+          { item: itA, sizeScale: 1.24, isTarget: wantBig },
+          { item: itA, sizeScale: 0.66, isTarget: !wantBig },
+          { item: itB, sizeScale: 1.24, isTarget: false },
+          { item: itB, sizeScale: 0.66, isTarget: false }
+        ]);
+        const pads = shuffle(DEFAULT_PADS);
+        options = combos.map((c, idx) => ({
+          item: c.item,
+          isTarget: c.isTarget,
+          sizeScale: c.sizeScale,
+          cushion: pads[idx],
+          shake: 0,
+          bounce: 0,
+          hidden: false
+        }));
+        const adjUk = SIZE_ADJ.uk[targetKey][itA.g];
+        const adjRu = SIZE_ADJ.ru[targetKey][itA.g];
+        const needUk = SIZE_ADJ.uk.need[itA.g];
+        const needRu = SIZE_ADJ.ru.need[itA.g];
+        const tpl = Math.floor(Math.random() * 2);
+        if (tpl === 0) {
+          textUk = `Уважно! Бульку ${needUk} саме ${adjUk} ${itA.uk}!`;
+          textRu = `Внимательно! Бульку ${needRu} именно ${adjRu} ${itA.ru}!`;
+        } else {
+          textUk = `Сховайся там, де ${adjUk} ${itA.uk}!`;
+          textRu = `Спрячься там, где ${adjRu} ${itA.ru}!`;
+        }
+      } else if (chosenType === 'riddle') {
+        const rid = nextFromBag('riddleBag', RIDDLES);
+        const target = ITEM_MAP[rid.id];
+        const distractors = pickDistinctItems(3, [rid.id, ...rid.forbid]);
+        const pads = shuffle(DEFAULT_PADS);
+        options = shuffle([target, ...distractors]).map((it, idx) => ({
+          item: it,
+          isTarget: it.id === target.id,
+          sizeScale: 1,
+          cushion: pads[idx],
+          shake: 0,
+          bounce: 0,
+          hidden: false
+        }));
+        textUk = rid.uk;
+        textRu = rid.ru;
+      } else {
+        // Пастка з запереченням (потрібно дочитати до кінця!)
+        const [target, trap1, trap2, extra] = pickDistinctItems(4);
+        const pads = shuffle(DEFAULT_PADS);
+        options = shuffle([target, trap1, trap2, extra]).map((it, idx) => ({
+          item: it,
+          isTarget: it.id === target.id,
+          sizeScale: 1,
+          cushion: pads[idx],
+          shake: 0,
+          bounce: 0,
+          hidden: false
+        }));
+        const tpl = Math.floor(Math.random() * 2);
+        if (tpl === 0) {
+          textUk = `Стій! ${trap1.uk} і ${trap2.uk} зайняті — тобі ${target.uk}!`;
+          textRu = `Стой! ${trap1.ru} и ${trap2.ru} заняты — тебе ${target.ru}!`;
+        } else {
+          textUk = `Кіт дивиться туди, де ${trap1.uk}! Ховайся там, де ${target.uk}!`;
+          textRu = `Кот смотрит туда, где ${trap1.ru}! Прячься там, где ${target.ru}!`;
+        }
+      }
+
+      state.round = {
+        mode: 2,
+        textUk,
+        textRu,
+        motion,
+        options
+      };
+    }
+
+    renderVisorText();
+  }
+
+  /* =========================================================
+     5. ВІДОБРАЖЕННЯ ТЕКСТУ ТА РУХ ЛІТЕР У РЕЖИМІ 2
+     ========================================================= */
+  const visorEl = document.getElementById('visor');
+  const taskTextEl = document.getElementById('task-text');
+  let kineticSpans = [];
+
+  function renderVisorText() {
+    if (!state.round) return;
+    const isSent = state.round.mode === 2;
+    visorEl.classList.toggle('mode-sentence', isSent);
+    visorEl.classList.remove('pop');
+    void visorEl.offsetWidth;
+    visorEl.classList.add('pop');
+
+    const text = state.lang === 'uk' ? state.round.textUk : state.round.textRu;
+    taskTextEl.innerHTML = '';
+    kineticSpans = [];
+
+    if (!isSent) {
+      taskTextEl.textContent = text;
+      return;
+    }
+
+    let charIndex = 0;
+    const words = text.split(' ');
+    words.forEach(word => {
+      const wSpan = document.createElement('span');
+      wSpan.className = 'k-word';
+      for (const ch of word) {
+        const cSpan = document.createElement('span');
+        cSpan.className = 'k-char';
+        cSpan.textContent = ch;
+        cSpan.dataset.idx = charIndex++;
+        wSpan.appendChild(cSpan);
+        kineticSpans.push(cSpan);
+      }
+      taskTextEl.appendChild(wSpan);
+    });
+  }
+
+  function updateKineticText(t) {
+    if (!state.round || state.round.mode !== 2 || !kineticSpans.length) return;
+    const m = state.round.motion;
+
+    for (let i = 0; i < kineticSpans.length; i++) {
+      const el = kineticSpans[i];
+      let tr = '';
+      if (m === 'wave') {
+        const y = Math.sin(t * 3.8 + i * 0.52) * 7.5;
+        const rot = Math.cos(t * 3.8 + i * 0.52) * 10;
+        tr = `translateY(${y.toFixed(1)}px) rotate(${rot.toFixed(1)}deg)`;
+      } else if (m === 'spin') {
+        const isSpinner = (i % 5 === 2);
+        const rot = isSpinner
+          ? ((t * 95 + i * 40) % 360)
+          : Math.sin(t * 3.1 + i * 0.7) * 28;
+        const y = Math.sin(t * 2.4 + i) * 3.5;
+        tr = `translateY(${y.toFixed(1)}px) rotate(${rot.toFixed(1)}deg)`;
+      } else if (m === 'bounce') {
+        const wave = Math.abs(Math.sin(t * 3.3 + i * 0.45));
+        const y = -wave * 10;
+        const sx = 1 + (0.5 - wave) * 0.14;
+        const sy = 1 + (wave - 0.5) * 0.16;
+        tr = `translateY(${y.toFixed(1)}px) scale(${sx.toFixed(2)}, ${sy.toFixed(2)})`;
+      } else {
+        // orbit
+        const ang = t * 3.2 + i * 0.65;
+        const x = Math.cos(ang) * 4.2;
+        const y = Math.sin(ang) * 5.2;
+        const rot = Math.sin(ang) * 14;
+        tr = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${rot.toFixed(1)}deg)`;
+      }
+      el.style.transform = tr;
+    }
+  }
+
+  /* =========================================================
+     6. СИСТЕМА ЧАСТИНОК ТА ФІДБЕКІВ (АКТИВНІ, БЕЗ СЛІВ)
+     ========================================================= */
+  function spawnBurst(x, y, style = 0) {
+    const palette = ['#4ef5c4', '#ffe66d', '#ff6b9d', '#64d2ff', '#c77dff', '#ff9f1c'];
+    const count = 34;
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
+      const spd = 110 + Math.random() * 290;
+      const kinds = ['bubble', 'star', 'petal', 'drop'];
+      const kind = style === 0 ? kinds[i % 4] : kinds[(style + i) % 4];
+      state.particles.push({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 95,
+        r: 6 + Math.random() * 11,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 8,
+        color: palette[i % palette.length],
+        kind,
+        life: 0,
+        maxLife: 0.9 + Math.random() * 0.75
+      });
+    }
+  }
+
+  function spawnJellyDrops(x, y, count = 8, color = '#43f3be') {
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 40 + Math.random() * 140;
+      state.particles.push({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 40,
+        r: 4 + Math.random() * 6,
+        rot: 0,
+        vrot: 0,
+        color,
+        kind: 'drop',
+        life: 0,
+        maxLife: 0.45 + Math.random() * 0.35
+      });
+    }
+  }
+
+  function updateParticles(dt) {
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const p = state.particles[i];
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        state.particles.splice(i, 1);
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      if (p.kind === 'bubble') {
+        p.vy -= 55 * dt;
+        p.vx *= 0.96;
+      } else {
+        p.vy += 380 * dt;
+        p.vx *= 0.985;
+      }
+      p.rot += p.vrot * dt;
+    }
+  }
+
+  function drawParticles(ctx) {
+    for (const p of state.particles) {
+      const a = Math.max(0, 1 - p.life / p.maxLife);
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+
+      if (p.kind === 'bubble') {
+        ctx.beginPath();
+        ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,255,255,0.22)';
+        ctx.fill();
+        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = p.color;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(-p.r * 0.32, -p.r * 0.32, p.r * 0.28, 0, Math.PI * 2);
+        ctx.fillStyle = '#fff';
+        ctx.fill();
+      } else if (p.kind === 'star') {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        for (let k = 0; k < 5; k++) {
+          const a1 = (k * 2 * Math.PI) / 5 - Math.PI / 2;
+          const a2 = a1 + Math.PI / 5;
+          ctx.lineTo(Math.cos(a1) * p.r, Math.sin(a1) * p.r);
+          ctx.lineTo(Math.cos(a2) * p.r * 0.45, Math.sin(a2) * p.r * 0.45);
+        }
+        ctx.closePath();
+        ctx.fill();
+      } else if (p.kind === 'petal') {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.r * 1.1, p.r * 0.55, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.r * 0.72, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.6)';
+        ctx.beginPath();
+        ctx.arc(-p.r * 0.2, -p.r * 0.2, p.r * 0.22, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  /* =========================================================
+     7. МАЛЮВАННЯ 24 ПРЕДМЕТІВ (ВСЕ ПРОЦЕДУРНО, БЕЗ ЕМОДЗІ)
+     ========================================================= */
+  function drawItem(ctx, id, r, t) {
+    ctx.save();
+    const s = r / 68;
+    ctx.scale(s, s);
+
+    switch (id) {
+      case 'slon': {
+        // Вуха
+        ctx.fillStyle = '#7b99b5';
+        ctx.beginPath(); ctx.ellipse(-36, -6, 22, 30, -0.22, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(36, -6, 22, 30, 0.22, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#f2b8c6';
+        ctx.beginPath(); ctx.ellipse(-35, -4, 13, 20, -0.22, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(35, -4, 13, 20, 0.22, 0, Math.PI * 2); ctx.fill();
+        // Тіло-голова
+        const g = ctx.createRadialGradient(-10, -22, 8, 0, 0, 46);
+        g.addColorStop(0, '#b5cfe8'); g.addColorStop(1, '#6f8eac');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(0, -4, 34, 0, Math.PI * 2); ctx.fill();
+        // Лапки
+        ctx.fillStyle = '#6f8eac';
+        ctx.beginPath(); ctx.roundRect(-24, 22, 18, 22, 8); ctx.fill();
+        ctx.beginPath(); ctx.roundRect(6, 22, 18, 22, 8); ctx.fill();
+        // Хобот
+        ctx.strokeStyle = '#7e9eba';
+        ctx.lineWidth = 14;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(0, 6);
+        ctx.bezierCurveTo(2, 26, 18, 36, 28, 22);
+        ctx.stroke();
+        ctx.strokeStyle = '#a4c2de';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(-2, 7);
+        ctx.bezierCurveTo(0, 22, 14, 31, 24, 21);
+        ctx.stroke();
+        // Бивні
+        ctx.fillStyle = '#fff9e6';
+        ctx.beginPath(); ctx.moveTo(-14, 14); ctx.quadraticCurveTo(-20, 26, -11, 24); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(14, 14); ctx.quadraticCurveTo(20, 26, 11, 24); ctx.closePath(); ctx.fill();
+        // Очі й щічки
+        ctx.fillStyle = '#1f2b38';
+        ctx.beginPath(); ctx.arc(-13, -10, 4.2, 0, Math.PI * 2); ctx.arc(13, -10, 4.2, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(-14.5, -11.5, 1.6, 0, Math.PI * 2); ctx.arc(11.5, -11.5, 1.6, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(255,130,160,0.45)';
+        ctx.beginPath(); ctx.ellipse(-20, 0, 6, 3.5, 0, 0, Math.PI * 2); ctx.ellipse(20, 0, 6, 3.5, 0, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+
+      case 'lys': {
+        // Пухнастий хвіст
+        ctx.save();
+        ctx.fillStyle = '#e86820';
+        ctx.beginPath();
+        ctx.moveTo(16, 28);
+        ctx.bezierCurveTo(56, 34, 62, -4, 40, -14);
+        ctx.bezierCurveTo(28, -4, 24, 14, 12, 20);
+        ctx.fill();
+        ctx.fillStyle = '#fff5e6';
+        ctx.beginPath();
+        ctx.ellipse(45, -6, 11, 9, -0.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        // Тулуб
+        ctx.fillStyle = '#ec6e24';
+        ctx.beginPath(); ctx.ellipse(-2, 22, 22, 20, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff3e2';
+        ctx.beginPath(); ctx.ellipse(-2, 25, 12, 13, 0, 0, Math.PI * 2); ctx.fill();
+        // Вушка
+        ctx.fillStyle = '#d95b16';
+        ctx.beginPath(); ctx.moveTo(-26, -12); ctx.lineTo(-32, -46); ctx.lineTo(-6, -26); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(22, -12); ctx.lineTo(28, -46); ctx.lineTo(2, -26); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#2d1c15';
+        ctx.beginPath(); ctx.moveTo(-30, -34); ctx.lineTo(-32, -46); ctx.lineTo(-20, -36); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(26, -34); ctx.lineTo(28, -46); ctx.lineTo(16, -36); ctx.closePath(); ctx.fill();
+        // Мордочка
+        const fg = ctx.createRadialGradient(-8, -16, 4, -2, -8, 34);
+        fg.addColorStop(0, '#ff9848'); fg.addColorStop(1, '#dc5a15');
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.moveTo(-32, -8); ctx.quadraticCurveTo(-2, -36, 28, -8);
+        ctx.quadraticCurveTo(14, 14, -2, 18); ctx.quadraticCurveTo(-18, 14, -32, -8);
+        ctx.fill();
+        // Білі щоки
+        ctx.fillStyle = '#fff5e8';
+        ctx.beginPath();
+        ctx.moveTo(-30, -5); ctx.quadraticCurveTo(-14, 14, -2, 16); ctx.quadraticCurveTo(-12, 2, -30, -5);
+        ctx.moveTo(26, -5); ctx.quadraticCurveTo(10, 14, -2, 16); ctx.quadraticCurveTo(8, 2, 26, -5);
+        ctx.fill();
+        // Ніс і очі
+        ctx.fillStyle = '#241814';
+        ctx.beginPath(); ctx.ellipse(-2, 13, 5.5, 4, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(-13, -6, 3.8, 0, Math.PI * 2); ctx.arc(9, -6, 3.8, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(-14.2, -7.2, 1.4, 0, Math.PI * 2); ctx.arc(7.8, -7.2, 1.4, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+
+      case 'som': {
+        // Хвіст і плавники
+        ctx.fillStyle = '#3d6368';
+        ctx.beginPath(); ctx.moveTo(22, 0); ctx.lineTo(54, -22); ctx.quadraticCurveTo(44, 0, 54, 22); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(-6, -18); ctx.quadraticCurveTo(6, -38, 18, -16); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(-6, 18); ctx.quadraticCurveTo(8, 34, 16, 16); ctx.closePath(); ctx.fill();
+        // Тіло сома
+        const sg = ctx.createLinearGradient(-44, -22, 24, 24);
+        sg.addColorStop(0, '#5a8f8c'); sg.addColorStop(0.55, '#3b6d6c'); sg.addColorStop(1, '#26494a');
+        ctx.fillStyle = sg;
+        ctx.beginPath(); ctx.ellipse(-8, 2, 40, 23, 0, 0, Math.PI * 2); ctx.fill();
+        // Світлий животик
+        ctx.fillStyle = '#c5e2d5';
+        ctx.beginPath(); ctx.ellipse(-10, 14, 28, 9, 0, 0, Math.PI * 2); ctx.fill();
+        // Плямки
+        ctx.fillStyle = 'rgba(20,44,44,0.34)';
+        [[-8,-6,5],[6,-9,4],[14,2,4.5],[-18,-10,3.5]].forEach(([x,y,rad])=>{
+          ctx.beginPath(); ctx.arc(x,y,rad,0,Math.PI*2); ctx.fill();
+        });
+        // Довгі вуса сома!
+        ctx.strokeStyle = '#1e3c3c';
+        ctx.lineWidth = 3.2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-38, 4); ctx.bezierCurveTo(-56, 2, -60, 24, -46, 36);
+        ctx.moveTo(-36, 10); ctx.bezierCurveTo(-50, 16, -48, 34, -32, 42);
+        ctx.moveTo(-36, -2); ctx.bezierCurveTo(-52, -14, -56, -4, -50, 6);
+        ctx.stroke();
+        // Око і посмішка
+        ctx.fillStyle = '#ffe97f';
+        ctx.beginPath(); ctx.arc(-28, -5, 5.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#142224';
+        ctx.beginPath(); ctx.arc(-29, -5, 3, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(-30.2, -6.2, 1.2, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+
+      case 'rak': {
+        // Лапки
+        ctx.strokeStyle = '#c92a2a';
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        for (let i = -1; i <= 1; i++) {
+          ctx.beginPath(); ctx.moveTo(-14, i * 11); ctx.lineTo(-34, i * 13 + 6); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(14, i * 11); ctx.lineTo(34, i * 13 + 6); ctx.stroke();
+        }
+        // Довгі вуса
+        ctx.strokeStyle = '#e03131';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(-8, -24); ctx.bezierCurveTo(-24, -48, -42, -44, -46, -28);
+        ctx.moveTo(8, -24); ctx.bezierCurveTo(24, -48, 42, -44, 46, -28);
+        ctx.stroke();
+        // Великі клешні
+        const drawClaw = (dir) => {
+          ctx.save();
+          ctx.scale(dir, 1);
+          ctx.fillStyle = '#e03131';
+          ctx.beginPath(); ctx.moveTo(12, -14); ctx.lineTo(30, -28); ctx.lineWidth = 8; ctx.strokeStyle = '#c92a2a'; ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(36, -34, 15, 0.4, Math.PI * 1.75);
+          ctx.lineTo(34, -34);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        };
+        drawClaw(-1); drawClaw(1);
+        // Сегментований хвіст
+        ctx.fillStyle = '#c92a2a';
+        ctx.beginPath(); ctx.ellipse(0, 42, 18, 9, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#e8413a';
+        ctx.beginPath(); ctx.ellipse(0, 29, 15, 11, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(0, 17, 17, 12, 0, 0, Math.PI * 2); ctx.fill();
+        // Панцир
+        const rg = ctx.createRadialGradient(-6, -12, 4, 0, -4, 30);
+        rg.addColorStop(0, '#ff725e'); rg.addColorStop(1, '#c92a2a');
+        ctx.fillStyle = rg;
+        ctx.beginPath(); ctx.ellipse(0, -6, 20, 26, 0, 0, Math.PI * 2); ctx.fill();
+        // Очі
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(-9, -27, 5, 0, Math.PI * 2); ctx.arc(9, -27, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#1a1a1a';
+        ctx.beginPath(); ctx.arc(-9, -28, 2.7, 0, Math.PI * 2); ctx.arc(9, -28, 2.7, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+
+      case 'osa': {
+        // Крильця (мерехтять)
+        const flap = Math.sin(t * 24) * 0.14;
+        ctx.save();
+        ctx.fillStyle = 'rgba(210, 245, 255, 0.78)';
+        ctx.strokeStyle = '#7ec8e3';
+        ctx.lineWidth = 2;
+        ctx.save(); ctx.translate(-6, -12); ctx.rotate(-0.45 + flap);
+        ctx.beginPath(); ctx.ellipse(0, -18, 12, 22, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.restore();
+        ctx.save(); ctx.translate(10, -12); ctx.rotate(0.45 - flap);
+        ctx.beginPath(); ctx.ellipse(0, -18, 12, 22, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.restore();
+        ctx.restore();
+        // Жало
+        ctx.fillStyle = '#2b2118';
+        ctx.beginPath(); ctx.moveTo(32, 6); ctx.lineTo(48, 12); ctx.lineTo(30, 15); ctx.closePath(); ctx.fill();
+        // Смугасте тільце
+        ctx.save();
+        ctx.beginPath(); ctx.ellipse(8, 8, 28, 19, 0.12, 0, Math.PI * 2); ctx.clip();
+        const og = ctx.createLinearGradient(0, -12, 0, 28);
+        og.addColorStop(0, '#ffe852'); og.addColorStop(1, '#f4a914');
+        ctx.fillStyle = og;
+        ctx.fillRect(-30, -25, 76, 60);
+        ctx.fillStyle = '#2c2015';
+        ctx.fillRect(-4, -20, 9, 55);
+        ctx.fillRect(12, -20, 9, 55);
+        ctx.fillRect(27, -20, 8, 55);
+        ctx.restore();
+        // Голова
+        ctx.fillStyle = '#ffd633';
+        ctx.beginPath(); ctx.arc(-22, 2, 17, 0, Math.PI * 2); ctx.fill();
+        // Вусики
+        ctx.strokeStyle = '#2c2015';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(-26, -12); ctx.quadraticCurveTo(-34, -28, -42, -24);
+        ctx.moveTo(-18, -13); ctx.quadraticCurveTo(-22, -30, -30, -28);
+        ctx.stroke();
+        // Око і посмішка
+        ctx.fillStyle = '#1f1912';
+        ctx.beginPath(); ctx.arc(-27, -1, 4.2, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(-28.4, -2.4, 1.6, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#2c2015';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.arc(-24, 6, 6, 0.2, Math.PI * 0.85); ctx.stroke();
+        break;
+      }
+
+      case 'panda': {
+        // Бамбук
+        ctx.strokeStyle = '#47a84f';
+        ctx.lineWidth = 6;
+        ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(34, 42); ctx.lineTo(42, -26); ctx.stroke();
+        ctx.fillStyle = '#6ad162';
+        ctx.beginPath(); ctx.ellipse(48, -12, 10, 4.5, -0.5, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(30, -2, 9, 4, 0.5, 0, Math.PI * 2); ctx.fill();
+        // Вушка й лапки
+        ctx.fillStyle = '#22262e';
+        ctx.beginPath(); ctx.arc(-25, -31, 12, 0, Math.PI * 2); ctx.arc(23, -31, 12, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(-22, 20, 12, 16, 0.35, 0, Math.PI * 2); ctx.ellipse(22, 20, 12, 16, -0.35, 0, Math.PI * 2); ctx.fill();
+        // Тіло
+        ctx.fillStyle = '#f8f9fb';
+        ctx.beginPath(); ctx.ellipse(0, 23, 24, 21, 0, 0, Math.PI * 2); ctx.fill();
+        // Нижні лапки
+        ctx.fillStyle = '#22262e';
+        ctx.beginPath(); ctx.ellipse(-15, 38, 11, 8, 0, 0, Math.PI * 2); ctx.ellipse(15, 38, 11, 8, 0, 0, Math.PI * 2); ctx.fill();
+        // Голова
+        const pg = ctx.createRadialGradient(-8, -16, 6, 0, -8, 34);
+        pg.addColorStop(0, '#ffffff'); pg.addColorStop(1, '#dfe5ec');
+        ctx.fillStyle = pg;
+        ctx.beginPath(); ctx.ellipse(0, -10, 30, 26, 0, 0, Math.PI * 2); ctx.fill();
+        // Плями навколо очей
+        ctx.fillStyle = '#22262e';
+        ctx.beginPath(); ctx.ellipse(-12, -10, 9.5, 11.5, 0.28, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(12, -10, 9.5, 11.5, -0.28, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(-11, -11, 3.3, 0, Math.PI * 2); ctx.arc(11, -11, 3.3, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#111';
+        ctx.beginPath(); ctx.arc(-10.5, -11, 1.7, 0, Math.PI * 2); ctx.arc(10.5, -11, 1.7, 0, Math.PI * 2); ctx.fill();
+        // Носик і щічки
+        ctx.fillStyle = '#22262e';
+        ctx.beginPath(); ctx.ellipse(0, 0, 5.5, 3.8, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(255,140,165,0.48)';
+        ctx.beginPath(); ctx.ellipse(-18, 2, 5.5, 3, 0, 0, Math.PI * 2); ctx.ellipse(18, 2, 5.5, 3, 0, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+
+      case 'koala': {
+        // Гілка евкаліпта
+        ctx.strokeStyle = '#7c5338';
+        ctx.lineWidth = 8;
+        ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(-48, 36); ctx.lineTo(48, 28); ctx.stroke();
+        ctx.fillStyle = '#62b67c';
+        ctx.beginPath(); ctx.ellipse(42, 18, 12, 6, -0.5, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(-40, 24, 10, 5, 0.4, 0, Math.PI * 2); ctx.fill();
+        // Великі пухнасті вуха
+        ctx.fillStyle = '#8b95a2';
+        ctx.beginPath(); ctx.arc(-32, -16, 19, 0, Math.PI * 2); ctx.arc(32, -16, 19, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#eef2f6';
+        ctx.beginPath(); ctx.arc(-31, -15, 11.5, 0, Math.PI * 2); ctx.arc(31, -15, 11.5, 0, Math.PI * 2); ctx.fill();
+        // Тулуб
+        ctx.fillStyle = '#8e99a6';
+        ctx.beginPath(); ctx.ellipse(0, 22, 22, 18, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#eef2f6';
+        ctx.beginPath(); ctx.ellipse(0, 24, 13, 12, 0, 0, Math.PI * 2); ctx.fill();
+        // Голова
+        const kg = ctx.createRadialGradient(-8, -14, 5, 0, -8, 32);
+        kg.addColorStop(0, '#bec7d1'); kg.addColorStop(1, '#7e8896');
+        ctx.fillStyle = kg;
+        ctx.beginPath(); ctx.ellipse(0, -10, 28, 25, 0, 0, Math.PI * 2); ctx.fill();
+        // Фірмовий великий овальний ніс коали
+        ctx.fillStyle = '#2d3138';
+        ctx.beginPath(); ctx.ellipse(0, -3, 8.5, 12, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.28)';
+        ctx.beginPath(); ctx.ellipse(-2.5, -7, 2.5, 4, 0, 0, Math.PI * 2); ctx.fill();
+        // Очі
+        ctx.fillStyle = '#1b1f24';
+        ctx.beginPath(); ctx.arc(-14, -10, 3.8, 0, Math.PI * 2); ctx.arc(14, -10, 3.8, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(-15, -11.3, 1.4, 0, Math.PI * 2); ctx.arc(13, -11.3, 1.4, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+
+      case 'poni': {
+        // Пишний рожево-фіолетовий хвіст
+        ctx.fillStyle = '#e85db8';
+        ctx.beginPath(); ctx.moveTo(26, 4); ctx.bezierCurveTo(54, -4, 56, 28, 36, 36); ctx.bezierCurveTo(38, 22, 32, 16, 22, 16); ctx.fill();
+        // Ноги
+        ctx.fillStyle = '#c88048';
+        ctx.beginPath();
+        ctx.roundRect(-24, 18, 10, 26, 4);
+        ctx.roundRect(-8, 18, 10, 26, 4);
+        ctx.roundRect(10, 18, 10, 26, 4);
+        ctx.roundRect(22, 18, 10, 24, 4);
+        ctx.fill();
+        // Копитця
+        ctx.fillStyle = '#5c361e';
+        [-24,-8,10,22].forEach(lx => { ctx.fillRect(lx, 38, 10, 6); });
+        // Тіло
+        ctx.fillStyle = '#df9457';
+        ctx.beginPath(); ctx.ellipse(4, 12, 28, 17, 0, 0, Math.PI * 2); ctx.fill();
+        // Шия і голова
+        ctx.beginPath(); ctx.roundRect(-28, -22, 19, 34, 9); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(-28, -22, 18, 14, -0.25, 0, Math.PI * 2); ctx.fill();
+        // Вушка
+        ctx.beginPath(); ctx.moveTo(-22, -32); ctx.lineTo(-16, -46); ctx.lineTo(-10, -32); ctx.closePath(); ctx.fill();
+        // Грива
+        ctx.fillStyle = '#f266c4';
+        ctx.beginPath();
+        ctx.moveTo(-18, -36); ctx.quadraticCurveTo(0, -34, -2, -16); ctx.quadraticCurveTo(8, -14, 2, -2);
+        ctx.quadraticCurveTo(-12, -2, -12, -22); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(-34, -32, 9, 5, -0.5, 0, Math.PI * 2); ctx.fill();
+        // Око і світла мордочка
+        ctx.fillStyle = '#ffe5cc';
+        ctx.beginPath(); ctx.ellipse(-40, -18, 7, 6, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#231712';
+        ctx.beginPath(); ctx.arc(-27, -24, 3.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(-28.2, -25.2, 1.3, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+
+      case 'lampa': {
+        // Сяйво світла
+        const glow = ctx.createRadialGradient(0, -12, 8, 0, -4, 56);
+        glow.addColorStop(0, 'rgba(255, 240, 140, 0.65)');
+        glow.addColorStop(1, 'rgba(255, 240, 140, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath(); ctx.arc(0, -6, 54, 0, Math.PI * 2); ctx.fill();
+        // Підставка і ніжка
+        ctx.fillStyle = '#c48f32';
+        ctx.beginPath(); ctx.roundRect(-5, 6, 10, 32, 4); ctx.fill();
+        const bg = ctx.createLinearGradient(-24, 34, 24, 44);
+        bg.addColorStop(0, '#f3ca66'); bg.addColorStop(1, '#a9731e');
+        ctx.fillStyle = bg;
+        ctx.beginPath(); ctx.ellipse(0, 40, 24, 9, 0, 0, Math.PI * 2); ctx.fill();
+        // Шнурочок вимикача
+        ctx.strokeStyle = '#d4a23d';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(14, 8); ctx.lineTo(14, 22); ctx.stroke();
+        ctx.fillStyle = '#ffe175';
+        ctx.beginPath(); ctx.arc(14, 24, 3.6, 0, Math.PI * 2); ctx.fill();
+        // Абажур
+        const sg = ctx.createLinearGradient(-34, -40, 34, 10);
+        sg.addColorStop(0, '#ffe87c'); sg.addColorStop(0.55, '#ffb732'); sg.addColorStop(1, '#e87a24');
+        ctx.fillStyle = sg;
+        ctx.beginPath();
+        ctx.moveTo(-22, -40); ctx.lineTo(22, -40); ctx.lineTo(38, 10); ctx.lineTo(-38, 10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#fff3b0';
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(-36, 8); ctx.lineTo(36, 8); ctx.stroke();
+        // Складки на абажурі
+        ctx.strokeStyle = 'rgba(180,82,16,0.28)';
+        ctx.lineWidth = 2;
+        [-14, 0, 14].forEach(x => {
+          ctx.beginPath(); ctx.moveTo(x * 0.65, -39); ctx.lineTo(x * 1.35, 8); ctx.stroke();
+        });
+        break;
+      }
+
+      case 'korona': {
+        // Оксамитова підкладка
+        ctx.fillStyle = '#b81d44';
+        ctx.beginPath(); ctx.ellipse(0, 6, 30, 22, 0, Math.PI, Math.PI * 2); ctx.fill();
+        // Золота корона
+        const cg = ctx.createLinearGradient(-40, -34, 40, 32);
+        cg.addColorStop(0, '#fff08a'); cg.addColorStop(0.45, '#ffc629'); cg.addColorStop(1, '#cc8400');
+        ctx.fillStyle = cg;
+        ctx.beginPath();
+        ctx.moveTo(-38, 26);
+        ctx.lineTo(-44, -18);
+        ctx.lineTo(-20, 0);
+        ctx.lineTo(0, -36);
+        ctx.lineTo(20, 0);
+        ctx.lineTo(44, -18);
+        ctx.lineTo(38, 26);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#a66500';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        // Перлинки на верхівках
+        ctx.fillStyle = '#fff5b8';
+        [[-44,-20],[0,-38],[44,-20]].forEach(([x,y])=>{
+          ctx.beginPath(); ctx.arc(x,y,6,0,Math.PI*2); ctx.fill();
+        });
+        // Самоцвіти
+        ctx.fillStyle = '#ff3864';
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(8, 11); ctx.lineTo(0, 22); ctx.lineTo(-8, 11); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#29b6f6';
+        ctx.beginPath(); ctx.arc(-22, 12, 6, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#2ee58d';
+        ctx.beginPath(); ctx.arc(22, 12, 6, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+
+      case 'lupa': {
+        // Дерев'яна ручка
+        ctx.save();
+        ctx.rotate(0.75);
+        const hg = ctx.createLinearGradient(-7, 22, 7, 56);
+        hg.addColorStop(0, '#b56c3a'); hg.addColorStop(1, '#6b3717');
+        ctx.fillStyle = hg;
+        ctx.beginPath(); ctx.roundRect(-7.5, 22, 15, 42, 7); ctx.fill();
+        ctx.fillStyle = '#d9b44a';
+        ctx.fillRect(-8, 20, 16, 7);
+        ctx.restore();
+        // Скло лінзи
+        const lg = ctx.createRadialGradient(-16, -18, 4, -8, -8, 34);
+        lg.addColorStop(0, '#e3f9ff'); lg.addColorStop(0.65, '#9ce2ff'); lg.addColorStop(1, '#58b4e8');
+        ctx.fillStyle = lg;
+        ctx.beginPath(); ctx.arc(-10, -10, 29, 0, Math.PI * 2); ctx.fill();
+        // Блік на склі
+        ctx.strokeStyle = 'rgba(255,255,255,0.82)';
+        ctx.lineWidth = 5;
+        ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.arc(-10, -10, 19, Math.PI * 1.08, Math.PI * 1.48); ctx.stroke();
+        // Металева оправа
+        ctx.strokeStyle = '#3d4c5c';
+        ctx.lineWidth = 7.5;
+        ctx.beginPath(); ctx.arc(-10, -10, 30, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = '#9db4c8';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(-10, -10, 30, Math.PI * 0.9, Math.PI * 1.7); ctx.stroke();
+        break;
+      }
+
+      case 'sumka': {
+        // Ручка сумки
+        ctx.strokeStyle = '#8a2346';
+        ctx.lineWidth = 7;
+        ctx.beginPath(); ctx.arc(0, -16, 19, Math.PI, Math.PI * 2); ctx.stroke();
+        // Корпус
+        const bg = ctx.createLinearGradient(-38, -14, 38, 38);
+        bg.addColorStop(0, '#ff6584'); bg.addColorStop(1, '#c82c56');
+        ctx.fillStyle = bg;
+        ctx.beginPath(); ctx.roundRect(-38, -14, 76, 52, 14); ctx.fill();
+        // Клапан
+        ctx.fillStyle = '#ff809a';
+        ctx.beginPath();
+        ctx.moveTo(-38, -12); ctx.lineTo(38, -12); ctx.lineTo(32, 12);
+        ctx.quadraticCurveTo(0, 22, -32, 12); ctx.closePath(); ctx.fill();
+        // Пунктирний шов
+        ctx.strokeStyle = 'rgba(255,235,240,0.65)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.roundRect(-33, -9, 66, 42, 10); ctx.stroke();
+        ctx.setLineDash([]);
+        // Золота застібка
+        ctx.fillStyle = '#ffd152';
+        ctx.beginPath(); ctx.roundRect(-8, 6, 16, 14, 4); ctx.fill();
+        ctx.fillStyle = '#a86e00';
+        ctx.beginPath(); ctx.arc(0, 13, 2.6, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+
+      case 'sanky': {
+        // Металеві полози
+        ctx.strokeStyle = '#8fa6bd';
+        ctx.lineWidth = 6.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-46, 26); ctx.lineTo(30, 26);
+        ctx.bezierCurveTo(48, 26, 54, 4, 38, -4);
+        ctx.stroke();
+        // Стійки
+        ctx.strokeStyle = '#b91c2e';
+        ctx.lineWidth = 5;
+        [-28, 12].forEach(x => {
+          ctx.beginPath(); ctx.moveTo(x, 24); ctx.lineTo(x + 4, 2); ctx.stroke();
+        });
+        // Спинка
+        ctx.strokeStyle = '#d93848';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(-38, 2); ctx.lineTo(-42, -24); ctx.lineTo(-10, -24); ctx.lineTo(-12, 2);
+        ctx.stroke();
+        // Дерев'яні планки сидіння
+        const planks = ['#f4c27f', '#e8aa5d', '#f4c27f'];
+        planks.forEach((col, i) => {
+          ctx.fillStyle = col;
+          ctx.beginPath(); ctx.roundRect(-42 + i * 3, -4 + i * 5, 74, 6, 3); ctx.fill();
+        });
+        // Червона рама
+        ctx.strokeStyle = '#e03131';
+        ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.moveTo(-40, 4); ctx.lineTo(36, 4); ctx.stroke();
+        break;
+      }
+
+      case 'parus': {
+        // Хвильки води
+        ctx.strokeStyle = '#4cc9f0';
+        ctx.lineWidth = 4.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-44, 38); ctx.quadraticCurveTo(-22, 30, 0, 38); ctx.quadraticCurveTo(22, 46, 44, 38);
+        ctx.stroke();
+        // Корпус човна
+        ctx.fillStyle = '#9c5227';
+        ctx.beginPath();
+        ctx.moveTo(-36, 18); ctx.lineTo(38, 18); ctx.lineTo(26, 35); ctx.lineTo(-26, 35);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#e63946';
+        ctx.fillRect(-31, 21, 62, 5);
+        // Щогла
+        ctx.strokeStyle = '#5c3317';
+        ctx.lineWidth = 4.5;
+        ctx.beginPath(); ctx.moveTo(-2, 18); ctx.lineTo(-2, -46); ctx.stroke();
+        // Великий біло-синій парус
+        const pg = ctx.createLinearGradient(-4, -44, 38, 12);
+        pg.addColorStop(0, '#ffffff'); pg.addColorStop(1, '#d8f3ff');
+        ctx.fillStyle = pg;
+        ctx.beginPath();
+        ctx.moveTo(1, -44); ctx.quadraticCurveTo(38, -14, 36, 13); ctx.lineTo(1, 13);
+        ctx.closePath(); ctx.fill();
+        // Смуги на парусі
+        ctx.fillStyle = '#2b93e8';
+        ctx.beginPath(); ctx.moveTo(1, -20); ctx.lineTo(25, -20); ctx.lineTo(31, -10); ctx.lineTo(1, -10); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#ff6b6b';
+        ctx.beginPath(); ctx.moveTo(1, -2); ctx.lineTo(34, -2); ctx.lineTo(36, 6); ctx.lineTo(1, 6); ctx.closePath(); ctx.fill();
+        // Малий парус і прапорець
+        ctx.fillStyle = '#fff5d6';
+        ctx.beginPath(); ctx.moveTo(-5, -36); ctx.lineTo(-30, 12); ctx.lineTo(-5, 12); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#ff595e';
+        ctx.beginPath(); ctx.moveTo(-2, -46); ctx.lineTo(-18, -41); ctx.lineTo(-2, -36); ctx.closePath(); ctx.fill();
+        break;
+      }
+
+      case 'lymon': {
+        // Листочки
+        ctx.fillStyle = '#38b000';
+        ctx.beginPath(); ctx.ellipse(-18, -28, 18, 9, -0.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#70e000';
+        ctx.beginPath(); ctx.ellipse(4, -32, 14, 7, 0.35, 0, Math.PI * 2); ctx.fill();
+        // Лимон
+        ctx.save();
+        ctx.rotate(-0.22);
+        const lg = ctx.createRadialGradient(-12, -14, 6, 0, 2, 42);
+        lg.addColorStop(0, '#fff991'); lg.addColorStop(0.55, '#ffe01b'); lg.addColorStop(1, '#d9a404');
+        ctx.fillStyle = lg;
+        ctx.beginPath();
+        ctx.moveTo(-44, 0);
+        ctx.bezierCurveTo(-36, -34, 36, -34, 44, 0);
+        ctx.bezierCurveTo(36, 34, -36, 34, -44, 0);
+        ctx.fill();
+        // Текстурні крапки й блік
+        ctx.fillStyle = 'rgba(255,255,255,0.55)';
+        ctx.beginPath(); ctx.ellipse(-12, -13, 15, 6, -0.15, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(190,130,0,0.28)';
+        [[14,8],[22,2],[6,14],[-18,10],[16,-8]].forEach(([x,y])=>{
+          ctx.beginPath(); ctx.arc(x,y,2,0,Math.PI*2); ctx.fill();
+        });
+        ctx.restore();
+        break;
+      }
+
+      case 'ananas': {
+        // Зелена корона листя
+        ctx.fillStyle = '#2d9348';
+        [[-22,-24,-0.55],[22,-24,0.55],[-11,-34,-0.25],[11,-34,0.25],[0,-38,0]].forEach(([x,y,rot])=>{
+          ctx.save(); ctx.translate(x,y); ctx.rotate(rot);
+          ctx.beginPath(); ctx.moveTo(-8, 20); ctx.quadraticCurveTo(0, -24, 8, 20); ctx.closePath(); ctx.fill();
+          ctx.restore();
+        });
+        ctx.fillStyle = '#52c45e';
+        ctx.beginPath(); ctx.moveTo(-6, -12); ctx.quadraticCurveTo(0, -52, 6, -12); ctx.closePath(); ctx.fill();
+        // Золотавий плід
+        ctx.save();
+        ctx.beginPath(); ctx.ellipse(0, 14, 27, 33, 0, 0, Math.PI * 2); ctx.clip();
+        const ag = ctx.createRadialGradient(-10, 2, 5, 0, 14, 36);
+        ag.addColorStop(0, '#ffe169'); ag.addColorStop(0.6, '#f29e18'); ag.addColorStop(1, '#b85d08');
+        ctx.fillStyle = ag;
+        ctx.fillRect(-35, -25, 70, 80);
+        ctx.strokeStyle = 'rgba(130,58,0,0.45)';
+        ctx.lineWidth = 2.4;
+        for (let d = -50; d <= 50; d += 14) {
+          ctx.beginPath(); ctx.moveTo(d, -22); ctx.lineTo(d + 45, 52); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(d + 45, -22); ctx.lineTo(d, 52); ctx.stroke();
+        }
+        ctx.restore();
+        break;
+      }
+
+      case 'kokos': {
+        // Коричнева шкаралупа
+        const kg = ctx.createRadialGradient(-10, -8, 6, 0, 4, 42);
+        kg.addColorStop(0, '#9c6644'); kg.addColorStop(1, '#582f0e');
+        ctx.fillStyle = kg;
+        ctx.beginPath(); ctx.arc(0, 4, 36, 0, Math.PI * 2); ctx.fill();
+        // Зріз білої м'якоті
+        ctx.fillStyle = '#fff9f0';
+        ctx.beginPath(); ctx.ellipse(4, 2, 27, 29, 0.15, 0, Math.PI * 2); ctx.fill();
+        // Кокосова водичка всередині
+        const wg = ctx.createRadialGradient(2, 0, 2, 4, 4, 20);
+        wg.addColorStop(0, '#e0f7ff'); wg.addColorStop(1, '#9be0f7');
+        ctx.fillStyle = wg;
+        ctx.beginPath(); ctx.ellipse(5, 3, 18, 20, 0.15, 0, Math.PI * 2); ctx.fill();
+        // Трубочка з парасолькою/листочком
+        ctx.strokeStyle = '#ff595e';
+        ctx.lineWidth = 5;
+        ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(8, 6); ctx.lineTo(24, -36); ctx.lineTo(38, -32); ctx.stroke();
+        break;
+      }
+
+      case 'malyna': {
+        // Зелені чашолистки
+        ctx.fillStyle = '#38b000';
+        [[-18,-28,-0.5],[0,-34,0],[18,-28,0.5]].forEach(([x,y,rot])=>{
+          ctx.save(); ctx.translate(x,y); ctx.rotate(rot);
+          ctx.beginPath(); ctx.ellipse(0, 0, 14, 6.5, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        });
+        // Ягідки-крупинки
+        const berries = [
+          [-18,-14],[0,-16],[18,-14],
+          [-24,0],[-8,-2],[8,-2],[24,0],
+          [-18,14],[0,14],[18,14],
+          [-10,27],[10,27],
+          [0,36]
+        ];
+        berries.forEach(([bx, by]) => {
+          const mg = ctx.createRadialGradient(bx - 3, by - 3, 1, bx, by, 12);
+          mg.addColorStop(0, '#ff75a0'); mg.addColorStop(0.55, '#e01e5a'); mg.addColorStop(1, '#8c0d39');
+          ctx.fillStyle = mg;
+          ctx.beginPath(); ctx.arc(bx, by, 11.2, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.48)';
+          ctx.beginPath(); ctx.arc(bx - 3.5, by - 3.5, 3, 0, Math.PI * 2); ctx.fill();
+        });
+        break;
+      }
+
+      case 'syr': {
+        // Верхня грань сиру
+        ctx.fillStyle = '#ffe566';
+        ctx.beginPath();
+        ctx.moveTo(-40, 2); ctx.lineTo(14, -34); ctx.lineTo(42, -6); ctx.lineTo(-10, 12);
+        ctx.closePath(); ctx.fill();
+        // Передня грань
+        const sg = ctx.createLinearGradient(-40, 2, 42, 34);
+        sg.addColorStop(0, '#ffc928'); sg.addColorStop(1, '#e69500');
+        ctx.fillStyle = sg;
+        ctx.beginPath();
+        ctx.moveTo(-40, 2); ctx.lineTo(42, -6); ctx.lineTo(42, 30); ctx.lineTo(-40, 34);
+        ctx.closePath(); ctx.fill();
+        // Дірочки
+        const holes = [[-18,16,8],[10,14,10],[28,6,5.5],[-2,26,5],[24,22,4.5],[2,-14,6]];
+        holes.forEach(([hx,hy,hr])=>{
+          ctx.fillStyle = '#c47600';
+          ctx.beginPath(); ctx.arc(hx, hy, hr, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#f2a900';
+          ctx.beginPath(); ctx.arc(hx + 1.5, hy + 1.5, hr * 0.72, 0, Math.PI * 2); ctx.fill();
+        });
+        break;
+      }
+
+      case 'sup': {
+        // Анімована пара
+        ctx.strokeStyle = 'rgba(255,255,255,0.78)';
+        ctx.lineWidth = 3.5;
+        ctx.lineCap = 'round';
+        [-16, 0, 16].forEach((sx, i) => {
+          const shift = Math.sin(t * 3 + i * 1.4) * 5;
+          ctx.beginPath();
+          ctx.moveTo(sx, -16);
+          ctx.quadraticCurveTo(sx + shift, -30, sx - shift * 0.6, -44);
+          ctx.stroke();
+        });
+        // Ложка
+        ctx.strokeStyle = '#cfd8e3';
+        ctx.lineWidth = 6;
+        ctx.beginPath(); ctx.moveTo(18, -6); ctx.lineTo(40, -32); ctx.stroke();
+        // Миска
+        const bg = ctx.createLinearGradient(-42, 0, 42, 38);
+        bg.addColorStop(0, '#38b6ff'); bg.addColorStop(1, '#1a659e');
+        ctx.fillStyle = bg;
+        ctx.beginPath();
+        ctx.moveTo(-42, -2); ctx.lineTo(42, -2);
+        ctx.bezierCurveTo(40, 40, -40, 40, -42, -2);
+        ctx.fill();
+        // Декор на мисці
+        ctx.strokeStyle = '#ffe66d';
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(-34, 14); ctx.quadraticCurveTo(0, 24, 34, 14); ctx.stroke();
+        // Гарячий суп зверху
+        ctx.fillStyle = '#ff9f1c';
+        ctx.beginPath(); ctx.ellipse(0, -2, 38, 12, 0, 0, Math.PI * 2); ctx.fill();
+        // Морква і зелень
+        ctx.fillStyle = '#e85d04';
+        ctx.beginPath(); ctx.arc(-14, -2, 5.5, 0, Math.PI * 2); ctx.arc(12, 1, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#52b788';
+        ctx.beginPath(); ctx.ellipse(0, -4, 6, 3, 0.3, 0, Math.PI * 2); ctx.ellipse(-22, 1, 5, 2.5, -0.3, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+
+      case 'sik': {
+        // Смугаста трубочка
+        ctx.strokeStyle = '#ff4d6d';
+        ctx.lineWidth = 6;
+        ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(8, 8); ctx.lineTo(18, -42); ctx.lineTo(34, -38); ctx.stroke();
+        // Скибочка апельсина на краю
+        ctx.fillStyle = '#ff922b';
+        ctx.beginPath(); ctx.arc(-24, -18, 13, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffd43b';
+        ctx.beginPath(); ctx.arc(-24, -18, 9.5, 0, Math.PI * 2); ctx.fill();
+        // Склянка
+        ctx.fillStyle = 'rgba(220, 248, 255, 0.55)';
+        ctx.beginPath();
+        ctx.moveTo(-26, -20); ctx.lineTo(26, -20); ctx.lineTo(20, 38); ctx.lineTo(-20, 38);
+        ctx.closePath(); ctx.fill();
+        // Сік всередині
+        const jg = ctx.createLinearGradient(0, -10, 0, 36);
+        jg.addColorStop(0, '#ffbe0b'); jg.addColorStop(1, '#fb5607');
+        ctx.fillStyle = jg;
+        ctx.beginPath();
+        ctx.moveTo(-23, -10); ctx.lineTo(23, -10); ctx.lineTo(18, 35); ctx.lineTo(-18, 35);
+        ctx.closePath(); ctx.fill();
+        // Кубик льоду і блік
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        ctx.save(); ctx.translate(-6, 4); ctx.rotate(0.3); ctx.fillRect(-7, -7, 14, 14); ctx.restore();
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(-16, -12); ctx.lineTo(-12, 26); ctx.stroke();
+        break;
+      }
+
+      case 'keks': {
+        // Формочка кекса
+        const fg = ctx.createLinearGradient(-26, 4, 26, 38);
+        fg.addColorStop(0, '#4cc9f0'); fg.addColorStop(1, '#3a86ff');
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.moveTo(-28, 6); ctx.lineTo(28, 6); ctx.lineTo(20, 38); ctx.lineTo(-20, 38);
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+        ctx.lineWidth = 2.5;
+        [-14, 0, 14].forEach(x => {
+          ctx.beginPath(); ctx.moveTo(x, 7); ctx.lineTo(x * 0.72, 37); ctx.stroke();
+        });
+        // Пишний рожевий крем
+        const cr = ctx.createRadialGradient(-8, -14, 4, 0, -4, 34);
+        cr.addColorStop(0, '#ffd6e8'); cr.addColorStop(1, '#ff70a6');
+        ctx.fillStyle = cr;
+        ctx.beginPath(); ctx.arc(-16, 0, 16, 0, Math.PI * 2); ctx.arc(16, 0, 16, 0, Math.PI * 2); ctx.arc(0, -10, 20, 0, Math.PI * 2); ctx.fill();
+        // Посипка
+        [['#ffe66d',-16,-4],['#4ef5c4',14,-6],['#ffffff',-4,-16],['#ff9f1c',10,4],['#a0c4ff',-10,6]].forEach(([col,x,y])=>{
+          ctx.fillStyle = col;
+          ctx.beginPath(); ctx.roundRect(x, y, 7, 3.2, 1.5); ctx.fill();
+        });
+        // Вишенька зверху
+        ctx.strokeStyle = '#38b000';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath(); ctx.moveTo(2, -34); ctx.quadraticCurveTo(10, -48, 18, -44); ctx.stroke();
+        ctx.fillStyle = '#e01e37';
+        ctx.beginPath(); ctx.arc(0, -30, 9.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.65)';
+        ctx.beginPath(); ctx.arc(-3, -33, 2.8, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+
+      case 'mak': {
+        // Стебло й листок
+        ctx.strokeStyle = '#2d8a4e';
+        ctx.lineWidth = 5.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(0, 4); ctx.quadraticCurveTo(-8, 24, 4, 44); ctx.stroke();
+        ctx.fillStyle = '#40b565';
+        ctx.beginPath(); ctx.ellipse(14, 30, 13, 5.5, -0.4, 0, Math.PI * 2); ctx.fill();
+        // 4 оксамитові червоні пелюстки маку
+        const petals = [[-16,-14],[16,-14],[-18,8],[18,8]];
+        petals.forEach(([px, py]) => {
+          const pg = ctx.createRadialGradient(px * 0.4, py * 0.4, 3, px, py, 26);
+          pg.addColorStop(0, '#ff6b6b'); pg.addColorStop(0.55, '#e61c2e'); pg.addColorStop(1, '#a4061a');
+          ctx.fillStyle = pg;
+          ctx.beginPath(); ctx.arc(px, py, 21, 0, Math.PI * 2); ctx.fill();
+        });
+        // Чорна серединка
+        ctx.fillStyle = '#24191e';
+        ctx.beginPath(); ctx.arc(0, -3, 12.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#6ec45e';
+        ctx.beginPath(); ctx.arc(0, -3, 5.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffe66d';
+        for (let k = 0; k < 8; k++) {
+          const a = (k * Math.PI) / 4;
+          ctx.beginPath(); ctx.arc(Math.cos(a) * 9, -3 + Math.sin(a) * 9, 1.8, 0, Math.PI * 2); ctx.fill();
+        }
+        break;
+      }
+
+      case 'mylo': {
+        // Мильні бульбашки навколо
+        [[-34,-22,11],[34,-24,13],[38,8,8],[-38,16,9],[4,-34,8]].forEach(([bx,by,br], i)=>{
+          const dy = Math.sin(t * 2.8 + i) * 3;
+          ctx.fillStyle = 'rgba(210, 248, 255, 0.5)';
+          ctx.strokeStyle = '#9ce9ff';
+          ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(bx, by + dy, br, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = '#fff';
+          ctx.beginPath(); ctx.arc(bx - br * 0.3, by + dy - br * 0.3, br * 0.25, 0, Math.PI * 2); ctx.fill();
+        });
+        // Шматочок рожевого мила
+        ctx.save();
+        ctx.rotate(-0.18);
+        const mg = ctx.createLinearGradient(-34, -22, 34, 24);
+        mg.addColorStop(0, '#ffc4e1'); mg.addColorStop(0.55, '#ff85b8'); mg.addColorStop(1, '#d64584');
+        ctx.fillStyle = mg;
+        ctx.beginPath(); ctx.roundRect(-34, -20, 68, 42, 18); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.62)';
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.roundRect(-24, -12, 48, 24, 10); ctx.stroke();
+        ctx.restore();
+        break;
+      }
+    }
+
+    ctx.restore();
+  }
+
+  /* =========================================================
+     8. МАЛЮВАННЯ СВІТУ (ЖИВИЙ СОНЯЧНИЙ ДВІР — НІЯКОГО КОСМОСУ!)
+     ========================================================= */
+  function drawBackground(ctx, t) {
+    // 1. Тепле сонячне небо
+    const sky = ctx.createLinearGradient(0, 0, 0, 440);
+    sky.addColorStop(0, '#4bb8f0');
+    sky.addColorStop(0.58, '#8be0ff');
+    sky.addColorStop(1, '#dff8e8');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, VW, 460);
+
+    // 2. Сонце й м'які промені
+    ctx.save();
+    ctx.translate(160, 115);
+    ctx.rotate(t * 0.08);
+    for (let i = 0; i < 12; i++) {
+      ctx.rotate((Math.PI * 2) / 12);
+      ctx.fillStyle = 'rgba(255, 246, 175, 0.14)';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-22, 230);
+      ctx.lineTo(22, 230);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    const sunG = ctx.createRadialGradient(160, 115, 10, 160, 115, 76);
+    sunG.addColorStop(0, '#fffce0');
+    sunG.addColorStop(0.45, '#ffe66d');
+    sunG.addColorStop(1, 'rgba(255, 230, 109, 0)');
+    ctx.fillStyle = sunG;
+    ctx.beginPath(); ctx.arc(160, 115, 76, 0, Math.PI * 2); ctx.fill();
+
+    // 3. Хмарки
+    state.clouds.forEach(c => {
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.scale(c.s, c.s);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 32, 0, Math.PI * 2);
+      ctx.arc(32, -10, 38, 0, Math.PI * 2);
+      ctx.arc(68, 0, 30, 0, Math.PI * 2);
+      ctx.arc(34, 14, 28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+
+    // 4. Далекі пагорби та дахи затишного району
+    ctx.fillStyle = '#8ad18b';
+    ctx.beginPath();
+    ctx.moveTo(0, 410);
+    ctx.quadraticCurveTo(360, 270, 780, 365);
+    ctx.quadraticCurveTo(1220, 260, VW, 375);
+    ctx.lineTo(VW, 470); ctx.lineTo(0, 470);
+    ctx.closePath(); ctx.fill();
+
+    // Затишний сусідський будиночок вдалечині зліва
+    ctx.save();
+    ctx.translate(220, 315);
+    ctx.fillStyle = '#fbe3b5';
+    ctx.fillRect(-52, 0, 104, 72);
+    ctx.fillStyle = '#d95d4c';
+    ctx.beginPath(); ctx.moveTo(-64, 4); ctx.lineTo(0, -44); ctx.lineTo(64, 4); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#7bd3ea';
+    ctx.fillRect(-32, 18, 22, 22);
+    ctx.fillRect(10, 18, 22, 22);
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(-32, 18, 22, 22);
+    ctx.strokeRect(10, 18, 22, 22);
+    ctx.restore();
+
+    // 5. Дерева, що погойдуються на вітрі
+    const drawTree = (x, y, sc, swayOff) => {
+      const sway = Math.sin(t * 1.4 + swayOff) * 5;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(sc, sc);
+      ctx.fillStyle = '#7c4d30';
+      ctx.beginPath(); ctx.roundRect(-12, -20, 24, 95, 6); ctx.fill();
+      ctx.fillStyle = '#3c9b59';
+      ctx.beginPath();
+      ctx.arc(-28 + sway, -38, 42, 0, Math.PI * 2);
+      ctx.arc(28 + sway, -34, 40, 0, Math.PI * 2);
+      ctx.arc(sway, -68, 46, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#58c06c';
+      ctx.beginPath();
+      ctx.arc(-18 + sway, -56, 26, 0, Math.PI * 2);
+      ctx.arc(16 + sway, -52, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+    drawTree(85, 340, 1.15, 0);
+    drawTree(435, 355, 0.88, 1.2);
+    drawTree(1340, 345, 1.1, 2.3);
+    drawTree(1525, 360, 0.95, 3.1);
+
+    // 6. Сусідський рудий кіт, який виглядає з-за паркану!
+    drawPeekingCat(ctx, t);
+
+    // 7. Теплий дерев'яний садовий паркан
+    const fenceY = 345;
+    ctx.fillStyle = '#b97a45';
+    ctx.fillRect(0, fenceY + 28, VW, 14);
+    ctx.fillRect(0, fenceY + 76, VW, 14);
+    for (let x = -10; x < VW + 30; x += 54) {
+      const pg = ctx.createLinearGradient(x, fenceY, x + 42, fenceY);
+      pg.addColorStop(0, '#e5b178');
+      pg.addColorStop(0.65, '#d1965a');
+      pg.addColorStop(1, '#b5783d');
+      ctx.fillStyle = pg;
+      ctx.beginPath();
+      ctx.moveTo(x, fenceY + 115);
+      ctx.lineTo(x, fenceY + 18);
+      ctx.lineTo(x + 21, fenceY);
+      ctx.lineTo(x + 42, fenceY + 18);
+      ctx.lineTo(x + 42, fenceY + 115);
+      ctx.closePath();
+      ctx.fill();
+      // Цвяшки
+      ctx.fillStyle = '#7a4b24';
+      ctx.beginPath();
+      ctx.arc(x + 21, fenceY + 35, 2.4, 0, Math.PI * 2);
+      ctx.arc(x + 21, fenceY + 83, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Лапки кота ПОВЕРХ дошки паркану
+    if (state.cat.peek > 0.25) {
+      const cx = state.cat.x;
+      ctx.fillStyle = '#f28c38';
+      ctx.beginPath(); ctx.ellipse(cx - 34, fenceY + 10, 14, 10, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(cx + 34, fenceY + 10, 14, 10, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffe5c8';
+      ctx.beginPath(); ctx.ellipse(cx - 34, fenceY + 12, 8, 5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(cx + 34, fenceY + 12, 8, 5, 0, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // 8. Соковита зелена галявина
+    const lawn = ctx.createLinearGradient(0, 425, 0, VH);
+    lawn.addColorStop(0, '#6ed15c');
+    lawn.addColorStop(0.45, '#4db84b');
+    lawn.addColorStop(1, '#2f8c3d');
+    ctx.fillStyle = lawn;
+    ctx.beginPath();
+    ctx.moveTo(0, 442);
+    ctx.quadraticCurveTo(460, 412, 920, 434);
+    ctx.quadraticCurveTo(1300, 452, VW, 426);
+    ctx.lineTo(VW, VH); ctx.lineTo(0, VH);
+    ctx.closePath(); ctx.fill();
+
+    // Сонячна стежка з камінчиків під Бульком
+    ctx.fillStyle = 'rgba(240, 215, 165, 0.42)';
+    ctx.beginPath();
+    ctx.ellipse(255, 725, 155, 58, -0.05, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Квітучі кущі вздовж паркану
+    const bushes = [
+      [115, 442, 48], [335, 435, 42], [530, 438, 36],
+      [1110, 442, 40], [1465, 438, 52]
+    ];
+    bushes.forEach(([bx, by, br], i) => {
+      ctx.fillStyle = '#2d9348';
+      ctx.beginPath();
+      ctx.arc(bx - br * 0.55, by, br * 0.72, 0, Math.PI * 2);
+      ctx.arc(bx + br * 0.55, by + 2, br * 0.68, 0, Math.PI * 2);
+      ctx.arc(bx, by - br * 0.25, br * 0.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = i % 2 === 0 ? '#ff7aa2' : '#ffe66d';
+      [[-18,-10],[12,-14],[22,4],[-4,4]].forEach(([fx,fy])=>{
+        ctx.beginPath(); ctx.arc(bx + fx, by + fy, 4.5, 0, Math.PI * 2); ctx.fill();
+      });
+    });
+
+    // Польові квіточки й травинки, що гойдаються
+    const grassSpots = [
+      [85, 810], [185, 550], [415, 835], [465, 630], [920, 645],
+      [1015, 845], [1475, 650], [1515, 825], [320, 860]
+    ];
+    grassSpots.forEach(([gx, gy], i) => {
+      const sway = Math.sin(t * 2.2 + i) * 5;
+      ctx.strokeStyle = '#2a7d37';
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(gx, gy); ctx.quadraticCurveTo(gx - 6 + sway, gy - 16, gx - 10 + sway, gy - 26);
+      ctx.moveTo(gx, gy); ctx.quadraticCurveTo(gx + 5 + sway, gy - 18, gx + 11 + sway, gy - 24);
+      ctx.stroke();
+      if (i % 2 === 0) {
+        ctx.fillStyle = i % 4 === 0 ? '#fff59d' : '#ffb3d9';
+        ctx.beginPath(); ctx.arc(gx + sway * 0.8, gy - 26, 4.5, 0, Math.PI * 2); ctx.fill();
+      }
+    });
+  }
+
+  function drawPeekingCat(ctx, t) {
+    const cat = state.cat;
+    const rise = cat.peek * 74;
+    const cx = cat.x;
+    const cy = 388 - rise;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (cat.mood === 'puzzled') {
+      ctx.rotate(Math.sin(t * 7) * 0.11);
+    } else if (cat.mood === 'approve') {
+      ctx.translate(0, Math.sin(t * 10) * 4);
+    }
+
+    // Вушка
+    ctx.fillStyle = '#e87e2b';
+    ctx.beginPath(); ctx.moveTo(-36, -12); ctx.lineTo(-42, -52); ctx.lineTo(-10, -32); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(36, -12); ctx.lineTo(42, -52); ctx.lineTo(10, -32); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ffbe9e';
+    ctx.beginPath(); ctx.moveTo(-32, -18); ctx.lineTo(-36, -42); ctx.lineTo(-16, -28); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(32, -18); ctx.lineTo(36, -42); ctx.lineTo(16, -28); ctx.closePath(); ctx.fill();
+
+    // Голова кота
+    const cg = ctx.createRadialGradient(-8, -16, 6, 0, -4, 44);
+    cg.addColorStop(0, '#ffaa55'); cg.addColorStop(1, '#db6f1f');
+    ctx.fillStyle = cg;
+    ctx.beginPath(); ctx.ellipse(0, -4, 42, 34, 0, 0, Math.PI * 2); ctx.fill();
+
+    // Смужки на лобі
+    ctx.strokeStyle = '#a84c10';
+    ctx.lineWidth = 3.5;
+    ctx.lineCap = 'round';
+    [-10, 0, 10].forEach(sx => {
+      ctx.beginPath(); ctx.moveTo(sx, -34); ctx.lineTo(sx * 0.85, -22); ctx.stroke();
+    });
+
+    // Світлі щічки й носик
+    ctx.fillStyle = '#fff0db';
+    ctx.beginPath(); ctx.ellipse(-10, 8, 13, 10, 0, 0, Math.PI * 2); ctx.ellipse(10, 8, 13, 10, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ff708d';
+    ctx.beginPath(); ctx.moveTo(-6, 2); ctx.lineTo(6, 2); ctx.lineTo(0, 8); ctx.closePath(); ctx.fill();
+
+    // Вуса
+    ctx.strokeStyle = '#6b330c';
+    ctx.lineWidth = 2;
+    [-1, 1].forEach(d => {
+      ctx.beginPath();
+      ctx.moveTo(d * 20, 6); ctx.lineTo(d * 50, 2);
+      ctx.moveTo(d * 20, 11); ctx.lineTo(d * 48, 14);
+      ctx.stroke();
+    });
+
+    // Очі або бінокль!
+    if (cat.mood === 'binocs') {
+      // Золотий бінокль
+      ctx.fillStyle = '#2c3e50';
+      ctx.beginPath(); ctx.arc(-16, -6, 15, 0, Math.PI * 2); ctx.arc(16, -6, 15, 0, Math.PI * 2); ctx.fill();
+      ctx.fillRect(-10, -10, 20, 8);
+      ctx.fillStyle = '#6ce5ff';
+      ctx.beginPath(); ctx.arc(-16, -6, 10, 0, Math.PI * 2); ctx.arc(16, -6, 10, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#f4c542';
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(-16, -6, 14.5, 0, Math.PI * 2); ctx.arc(16, -6, 14.5, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.beginPath(); ctx.arc(-19, -9, 3.2, 0, Math.PI * 2); ctx.arc(13, -9, 3.2, 0, Math.PI * 2); ctx.fill();
+    } else if (cat.mood === 'approve') {
+      // Щасливі примружені очі ^ ^
+      ctx.strokeStyle = '#241812';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(-16, -4, 8, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(16, -4, 8, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.stroke();
+    } else if (cat.blinkDur > 0) {
+      ctx.strokeStyle = '#241812';
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(-23, -7); ctx.lineTo(-9, -7); ctx.moveTo(9, -7); ctx.lineTo(23, -7); ctx.stroke();
+    } else {
+      const lookX = Math.max(-3.5, Math.min(3.5, (state.bulk.x - cx) * 0.008));
+      const lookY = Math.max(-2.5, Math.min(3.5, (state.bulk.y - cy) * 0.008));
+      [-16, 16].forEach((ex, idx) => {
+        ctx.fillStyle = '#9cf05a';
+        ctx.beginPath(); ctx.arc(ex, -7, 9.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#1b2416';
+        ctx.beginPath(); ctx.ellipse(ex + lookX, -7 + lookY, 4.2, 6.5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(ex + lookX - 2, -9 + lookY, 2, 0, Math.PI * 2); ctx.fill();
+        if (cat.mood === 'puzzled' && idx === 1) {
+          ctx.strokeStyle = '#7c340b';
+          ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(8, -20); ctx.lineTo(24, -17); ctx.stroke();
+        }
+      });
+    }
+
+    ctx.restore();
+  }
+
+  function drawAtmosphere(ctx, t) {
+    // Метелики
+    state.butterflies.forEach(b => {
+      const wing = Math.abs(Math.sin(t * 11 + b.phase));
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      ctx.rotate(Math.sin(t * 2 + b.phase) * 0.25);
+      ctx.fillStyle = b.c1;
+      ctx.beginPath(); ctx.ellipse(-7, -3, 10 * wing + 2, 7, -0.4, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(7, -3, 10 * wing + 2, 7, 0.4, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = b.c2;
+      ctx.beginPath(); ctx.ellipse(-5, 5, 7 * wing + 1.5, 5, 0.3, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(5, 5, 7 * wing + 1.5, 5, -0.3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#2c2233';
+      ctx.beginPath(); ctx.ellipse(0, 0, 2, 7, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    });
+
+    // Сонячні пилинки
+    state.pollen.forEach(p => {
+      const a = 0.25 + 0.35 * Math.sin(t * 2 + p.phase);
+      ctx.fillStyle = `rgba(255, 252, 200, ${a.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y + Math.sin(t * 1.5 + p.phase) * 8, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  /* =========================================================
+     9. МАЛЮВАННЯ ПОДУШОК-ПІДСТАВОК ТА ПРЕДМЕТІВ НА ГАЛЯВИНІ
+     ========================================================= */
+  function drawPads(ctx, t) {
+    if (!state.round) return;
+
+    state.round.options.forEach((opt, idx) => {
+      const pos = PAD_POS[idx];
+      const isHover = (state.hoverPad === idx && !state.locked);
+      const shakeX = opt.shake > 0 ? Math.sin(opt.shake * 42) * opt.shake * 16 : 0;
+      const hoverScale = isHover ? 1.07 : 1;
+      const c = opt.cushion;
+
+      ctx.save();
+      ctx.translate(pos.x + shakeX, pos.y);
+      ctx.scale(hoverScale, hoverScale);
+
+      // М'яка тінь на траві
+      ctx.fillStyle = 'rgba(18, 66, 26, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(0, 56, 136, 44, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Об'ємна кольорова садова подушка з візерунком (ніяких білих прямокутників!)
+      const cg = ctx.createRadialGradient(-30, 8, 12, 0, 26, 138);
+      cg.addColorStop(0, c.light);
+      cg.addColorStop(0.65, c.base);
+      cg.addColorStop(1, c.dark);
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.ellipse(0, 26, 128, 62, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Декоративний кант і горошинки на подушці
+      ctx.strokeStyle = isHover ? '#fff8b8' : c.trim;
+      ctx.lineWidth = isHover ? 6 : 4;
+      ctx.setLineDash([12, 8]);
+      ctx.beginPath();
+      ctx.ellipse(0, 24, 114, 51, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = c.dot;
+      [[-78,34],[-42,52],[42,52],[78,34],[-90,10],[90,10]].forEach(([dx,dy])=>{
+        ctx.beginPath(); ctx.arc(dx, dy, 6.5, 0, Math.PI * 2); ctx.fill();
+      });
+
+      // Світіння при наведенні
+      if (isHover) {
+        ctx.strokeStyle = 'rgba(255, 250, 190, 0.72)';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(0, 26, 136, 68, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Предмет на подушці (якщо Бульк ще не перетворився на нього прямо тут)
+      if (!opt.hidden) {
+        const floatY = Math.sin(t * 2.6 + idx * 1.4) * 3.5;
+        ctx.save();
+        ctx.translate(0, -18 + floatY);
+        // Власна тінь предмета на подушці
+        ctx.fillStyle = 'rgba(0,0,0,0.18)';
+        ctx.beginPath();
+        ctx.ellipse(0, 48 * opt.sizeScale, 46 * opt.sizeScale, 14 * opt.sizeScale, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        drawItem(ctx, opt.item.id, 66 * opt.sizeScale, t);
+        ctx.restore();
+      }
+
+      ctx.restore();
+    });
+  }
+
+  /* =========================================================
+     10. ПЕРСОНАЖ БУЛЬК (ФІЗИКА ЖЕЛЕ, ОЧІ, ВУСИКИ, ПЕРЕТВОРЕННЯ)
+     ========================================================= */
+  function resetBulkToHome() {
+    const b = state.bulk;
+    b.x = BULK_HOME.x;
+    b.y = BULK_HOME.y;
+    b.state = 'idle';
+    b.timer = 0;
+    b.targetPad = -1;
+    b.morphItem = null;
+    b.squashX = 1;
+    b.squashY = 1;
+  }
+
+  function updateBulk(dt, t) {
+    const b = state.bulk;
+
+    // Природне моргання
+    b.blinkTimer -= dt;
+    if (b.blinkTimer <= 0) {
+      b.blinkDur = 0.14;
+      b.blinkTimer = 2.4 + Math.random() * 2.8;
+    }
+    if (b.blinkDur > 0) b.blinkDur -= dt;
+
+    // Моргання кота
+    const cat = state.cat;
+    cat.blinkTimer -= dt;
+    if (cat.blinkTimer <= 0) {
+      cat.blinkDur = 0.14;
+      cat.blinkTimer = 2.8 + Math.random() * 3.2;
+    }
+    if (cat.blinkDur > 0) cat.blinkDur -= dt;
+    cat.peek += (cat.targetPeek - cat.peek) * Math.min(1, dt * 6);
+    if (cat.moodTimer > 0) {
+      cat.moodTimer -= dt;
+      if (cat.moodTimer <= 0 && b.state === 'idle') {
+        cat.mood = 'watch';
+        cat.targetPeek = 0.62;
+      }
+    }
+
+    if (b.state === 'idle') {
+      b.squashX = 1 + Math.sin(t * 3.4) * 0.04;
+      b.squashY = 1 - Math.sin(t * 3.4) * 0.04;
+      b.x += (BULK_HOME.x - b.x) * Math.min(1, dt * 8);
+      b.y += (BULK_HOME.y - b.y) * Math.min(1, dt * 8);
+    } else if (b.state === 'giggle') {
+      b.timer += dt;
+      const w = Math.sin(b.timer * 24) * Math.exp(-b.timer * 3.2);
+      b.squashX = 1 + w * 0.24;
+      b.squashY = 1 - w * 0.24;
+      b.y = BULK_HOME.y - Math.abs(Math.sin(b.timer * 12)) * 28 * Math.max(0, 1 - b.timer);
+      if (b.timer >= 0.85) {
+        b.state = 'idle';
+        b.timer = 0;
+      }
+    } else if (b.state === 'leaping') {
+      b.timer += dt;
+      const dur = 0.42;
+      const p = Math.min(1, b.timer / dur);
+      const ease = 1 - Math.pow(1 - p, 2);
+      b.x = b.startX + (b.targetX - b.startX) * ease;
+      const arc = Math.sin(p * Math.PI) * 195;
+      b.y = b.startY + (b.targetY - b.startY) * ease - arc;
+      b.squashX = 0.82 + Math.abs(p - 0.5) * 0.35;
+      b.squashY = 1.24 - Math.abs(p - 0.5) * 0.35;
+
+      if (Math.random() < 0.5) spawnJellyDrops(b.x, b.y + 10, 1, '#47f5c4');
+
+      if (p >= 1) {
+        const opt = state.round.options[b.targetPad];
+        if (opt.isTarget) {
+          b.state = 'morphed';
+          b.timer = 0;
+          b.morphItem = opt.item;
+          b.morphScale = opt.sizeScale;
+          opt.hidden = true;
+          SFX.morph();
+          setTimeout(() => SFX.celebrate(), 120);
+          spawnBurst(b.x, b.y - 10, Math.floor(Math.random() * 4));
+          cat.mood = 'binocs';
+          cat.targetPeek = 0.96;
+          setTimeout(() => {
+            if (state.bulk.state === 'morphed') {
+              cat.mood = 'approve';
+              SFX.catPurr();
+            }
+          }, 720);
+          state.nextTimer = setTimeout(() => buildRound(), 2050);
+        } else {
+          b.state = 'wrong';
+          b.timer = 0;
+          opt.shake = 1;
+          SFX.wrong();
+          spawnJellyDrops(b.x, b.y + 15, 10, '#ff85a2');
+          cat.mood = 'puzzled';
+          cat.moodTimer = 1.1;
+          cat.targetPeek = 0.9;
+        }
+      }
+    } else if (b.state === 'morphed') {
+      b.timer += dt;
+      const damp = Math.exp(-b.timer * 5.2);
+      const wob = Math.sin(b.timer * 20) * damp;
+      b.squashX = 1 + wob * 0.34;
+      b.squashY = 1 - wob * 0.34;
+    } else if (b.state === 'wrong') {
+      b.timer += dt;
+      if (b.timer < 0.52) {
+        // Комічний желейний млинець!
+        b.squashX = 1.48;
+        b.squashY = 0.52;
+      } else {
+        const backP = Math.min(1, (b.timer - 0.52) / 0.38);
+        b.x = b.targetX + (BULK_HOME.x - b.targetX) * backP;
+        b.y = b.targetY + (BULK_HOME.y - b.targetY) * backP - Math.sin(backP * Math.PI) * 90;
+        b.squashX = 1 - Math.sin(backP * Math.PI) * 0.15;
+        b.squashY = 1 + Math.sin(backP * Math.PI) * 0.15;
+        if (backP >= 1) {
+          b.state = 'idle';
+          b.timer = 0;
+          state.locked = false;
+        }
+      }
+    }
+
+    // Пружинна фізика вусиків
+    const updateAnt = (ant, targetX, targetY) => {
+      const k = 150, d = 11;
+      ant.vx += ((targetX - ant.x) * k - ant.vx * d) * dt;
+      ant.vy += ((targetY - ant.y) * k - ant.vy * d) * dt;
+      ant.x += ant.vx * dt;
+      ant.y += ant.vy * dt;
+    };
+    const swayA = Math.sin(t * 4.2) * 8;
+    updateAnt(b.antL, -28 + swayA, -92);
+    updateAnt(b.antR, 28 + swayA, -92);
+
+    // Затухання тряски подушок
+    if (state.round) {
+      state.round.options.forEach(o => {
+        if (o.shake > 0) o.shake = Math.max(0, o.shake - dt * 2.2);
+      });
+    }
+  }
+
+  function drawBulk(ctx, t) {
+    const b = state.bulk;
+    ctx.save();
+    ctx.translate(b.x, b.y);
+
+    // Тінь під Бульком
+    if (b.state !== 'leaping') {
+      ctx.fillStyle = 'rgba(10, 56, 36, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(0, 62, 66 * b.squashX, 20, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.scale(b.squashX, b.squashY);
+
+    // РЕЖИМ МАСКУВАННЯ: Бульк став глянцевою желейною копією предмета зі своїми очима!
+    if (b.state === 'morphed' && b.morphItem) {
+      const sc = b.morphScale;
+      const tuck = b.timer > 0.72 ? Math.max(0, 1 - (b.timer - 0.72) * 4) : 1;
+
+      // Вусики, які кумедно стирчать зверху і ховаються, коли кіт дивиться в бінокль
+      if (tuck > 0.05) {
+        ctx.save();
+        ctx.translate(0, -48 * sc + (1 - tuck) * 26);
+        ctx.strokeStyle = '#18c79c';
+        ctx.lineWidth = 6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-14, 16); ctx.quadraticCurveTo(-24, -4, -22, -16);
+        ctx.moveTo(14, 16); ctx.quadraticCurveTo(24, -4, 22, -16);
+        ctx.stroke();
+        ctx.fillStyle = '#ff6b9d';
+        ctx.beginPath(); ctx.arc(-22, -18, 7.5, 0, Math.PI * 2); ctx.arc(22, -18, 7.5, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+
+      // Сяюча желейна оболонка навколо замаскованого предмета
+      const aura = ctx.createRadialGradient(0, -14, 16, 0, -10, 88 * sc);
+      aura.addColorStop(0, 'rgba(72, 245, 198, 0.55)');
+      aura.addColorStop(0.7, 'rgba(35, 215, 175, 0.25)');
+      aura.addColorStop(1, 'rgba(35, 215, 175, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath(); ctx.arc(0, -14, 88 * sc, 0, Math.PI * 2); ctx.fill();
+
+      // Сам предмет у желейному блиску
+      ctx.save();
+      ctx.translate(0, -18);
+      drawItem(ctx, b.morphItem.id, 72 * sc, t);
+
+      // Прозорий желейний шар зверху
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.fillStyle = 'rgba(72, 250, 200, 0.24)';
+      ctx.fillRect(-100, -100, 200, 200);
+      ctx.restore();
+
+      // Великий глянцевий желейний блік
+      ctx.fillStyle = 'rgba(255,255,255,0.42)';
+      ctx.beginPath();
+      ctx.ellipse(-22 * sc, -42 * sc, 18 * sc, 8 * sc, -0.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Хитрі великі очі Булька виглядають прямо з предмета!
+      drawBulkEyes(ctx, 0, -20, 0.78, false, true);
+      ctx.restore();
+      return;
+    }
+
+    // ЗВИЧАЙНИЙ ЖЕЛЕЙНИЙ БУЛЬК
+    // Ручки-желе
+    const waveArm = Math.sin(t * 5) * 8;
+    ctx.strokeStyle = '#1fd1a5';
+    ctx.lineWidth = 15;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-46, 4); ctx.quadraticCurveTo(-72, 12 + waveArm, -66, -8 + waveArm);
+    ctx.moveTo(46, 4);  ctx.quadraticCurveTo(72, 10 - waveArm, 68, -10 - waveArm);
+    ctx.stroke();
+
+    // Пружинні вусики
+    ctx.strokeStyle = '#18b891';
+    ctx.lineWidth = 6.5;
+    ctx.beginPath();
+    ctx.moveTo(-18, -50); ctx.quadraticCurveTo(b.antL.x * 0.7, -72, b.antL.x, b.antL.y);
+    ctx.moveTo(18, -50);  ctx.quadraticCurveTo(b.antR.x * 0.7, -72, b.antR.x, b.antR.y);
+    ctx.stroke();
+
+    // Світяться кульки на кінчиках вусиків
+    [b.antL, b.antR].forEach(ant => {
+      const ag = ctx.createRadialGradient(ant.x - 2, ant.y - 2, 1, ant.x, ant.y, 12);
+      ag.addColorStop(0, '#fff3b0'); ag.addColorStop(0.5, '#ff6b9d'); ag.addColorStop(1, '#c9184a');
+      ctx.fillStyle = ag;
+      ctx.beginPath(); ctx.arc(ant.x, ant.y, 10, 0, Math.PI * 2); ctx.fill();
+    });
+
+    // Основне напівпрозоре желейне тіло (живий хвилястий контур)
+    const bodyG = ctx.createRadialGradient(-18, -28, 10, 0, 8, 78);
+    bodyG.addColorStop(0, 'rgba(148, 255, 224, 0.96)');
+    bodyG.addColorStop(0.5, 'rgba(38, 224, 178, 0.92)');
+    bodyG.addColorStop(1, 'rgba(13, 148, 136, 0.94)');
+    ctx.fillStyle = bodyG;
+
+    ctx.beginPath();
+    const pts = 24;
+    for (let i = 0; i <= pts; i++) {
+      const ang = (i / pts) * Math.PI * 2;
+      const wobble = Math.sin(ang * 4 + t * 5.2) * 2.4;
+      const rx = (56 + (Math.sin(ang) > 0 ? Math.sin(ang) * 14 : 0)) + wobble;
+      const ry = 60 + wobble;
+      const px = Math.cos(ang) * rx;
+      const py = Math.sin(ang) * ry;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = 'rgba(198, 255, 240, 0.78)';
+    ctx.stroke();
+
+    // Внутрішні бульбашки в желе
+    b.bubbles.forEach(bub => {
+      const bx = Math.cos(bub.ang + t * bub.spd * 0.4) * bub.rad;
+      const by = 18 + Math.sin(bub.ang + t * bub.spd) * (bub.rad * 0.55);
+      ctx.fillStyle = 'rgba(220, 255, 246, 0.34)';
+      ctx.beginPath(); ctx.arc(bx, by, bub.r, 0, Math.PI * 2); ctx.fill();
+    });
+
+    // Глянцевий верхній блік
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
+    ctx.beginPath();
+    ctx.ellipse(-22, -32, 16, 8, -0.62, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(-34, -18, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Очі й ротик
+    const isDizzy = (b.state === 'wrong' && b.timer < 0.52);
+    drawBulkEyes(ctx, 0, -14, 1, isDizzy, false);
+
+    // Ротик
+    ctx.strokeStyle = '#094a44';
+    ctx.lineWidth = 3.6;
+    ctx.lineCap = 'round';
+    if (isDizzy) {
+      ctx.beginPath();
+      ctx.moveTo(-12, 20); ctx.quadraticCurveTo(-4, 12, 0, 20); ctx.quadraticCurveTo(6, 26, 12, 18);
+      ctx.stroke();
+    } else if (b.state === 'giggle' || b.state === 'leaping') {
+      ctx.fillStyle = '#0a544e';
+      ctx.beginPath(); ctx.arc(0, 14, 13, 0, Math.PI); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#ff7aa2';
+      ctx.beginPath(); ctx.ellipse(0, 22, 7, 4, 0, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 11, 11, 0.2, Math.PI - 0.2);
+      ctx.stroke();
+    }
+
+    // Рожеві щічки
+    ctx.fillStyle = 'rgba(255, 115, 165, 0.42)';
+    ctx.beginPath();
+    ctx.ellipse(-30, 6, 9, 5.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(30, 6, 9, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawBulkEyes(ctx, ox, oy, sc, dizzy, happy) {
+    const b = state.bulk;
+    const dx = state.pointer.x - b.x;
+    const dy = state.pointer.y - b.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const lx = (dx / dist) * Math.min(5.5, dist * 0.02);
+    const ly = (dy / dist) * Math.min(4.5, dist * 0.02);
+
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.scale(sc, sc);
+
+    [-20, 20].forEach(ex => {
+      if (b.blinkDur > 0 && !dizzy) {
+        ctx.strokeStyle = '#084742';
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(ex - 11, 0); ctx.quadraticCurveTo(ex, 6, ex + 11, 0); ctx.stroke();
+        return;
+      }
+
+      // Білок ока
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.ellipse(ex, 0, 14.5, 16, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(8, 72, 66, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      if (dizzy) {
+        // Комічні спіральні очі
+        ctx.strokeStyle = '#1d2d44';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        for (let a = 0; a < Math.PI * 4.5; a += 0.35) {
+          const r = a * 0.72;
+          const sx = ex + Math.cos(a) * r;
+          const sy = Math.sin(a) * r;
+          if (a === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+        }
+        ctx.stroke();
+      } else {
+        // Райдужка і зіниця
+        const ig = ctx.createRadialGradient(ex + lx, ly, 2, ex + lx, ly, 9);
+        ig.addColorStop(0, '#3a0ca3'); ig.addColorStop(1, '#120826');
+        ctx.fillStyle = ig;
+        ctx.beginPath(); ctx.arc(ex + lx, ly, happy ? 8.5 : 7.8, 0, Math.PI * 2); ctx.fill();
+
+        // Подвійні відблиски
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(ex + lx - 3, ly - 3.5, 3.2, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(ex + lx + 3, ly + 2.5, 1.5, 0, Math.PI * 2); ctx.fill();
+      }
+    });
+
+    ctx.restore();
+  }
+
+  /* =========================================================
+     11. БУЛЬБАШКИ ЗВ'ЯЗКУ ВІД БУЛЬКА ДО ВІЗОРА
+     ========================================================= */
+  function drawThoughtDots(ctx, t) {
+    if (state.bulk.state !== 'idle' && state.bulk.state !== 'giggle') return;
+    const dots = [
+      { x: 325, y: 505, r: 9 },
+      { x: 395, y: 420, r: 12.5 },
+      { x: 475, y: 335, r: 16 }
+    ];
+    const col = state.mode === 1 ? 'rgba(107, 241, 197, 0.78)' : 'rgba(255, 207, 86, 0.78)';
+    dots.forEach((d, i) => {
+      const dy = Math.sin(t * 3 + i * 0.9) * 5;
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(d.x, d.y + dy, d.r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.beginPath(); ctx.arc(d.x - d.r * 0.3, d.y + dy - d.r * 0.3, d.r * 0.32, 0, Math.PI * 2); ctx.fill();
+    });
+  }
+
+  /* =========================================================
+     12. АДАПТАЦІЯ ПІД ШИРОКИЙ ЕКРАН ТА ВЗАЄМОДІЯ
+     ========================================================= */
+  const canvas = document.getElementById('scene');
+  const ctx = canvas.getContext('2d');
+  let view = { w: 1600, h: 900, scale: 1, offX: 0, offY: 0, dpr: 1 };
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+
+    // Вписуємо безпечну сцену 1600×900, а фон розтягуємо на весь екран
+    const scale = Math.min(w / VW, h / VH);
+    const coverScale = Math.max(w / VW, h / VH);
+    view = {
+      w, h, dpr,
+      scale,
+      coverScale,
+      offX: (w - VW * scale) / 2,
+      offY: (h - VH * scale) / 2,
+      coverOffX: (w - VW * coverScale) / 2,
+      coverOffY: (h - VH * coverScale) / 2
+    };
+  }
+
+  function toVirtual(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (clientX - rect.left - view.offX) / view.scale,
+      y: (clientY - rect.top - view.offY) / view.scale
+    };
+  }
+
+  function hitTestPad(vx, vy) {
+    for (let i = 0; i < PAD_POS.length; i++) {
+      const p = PAD_POS[i];
+      const dx = (vx - p.x) / 145;
+      const dy = (vy - (p.y - 6)) / 106;
+      if (dx * dx + dy * dy <= 1) return i;
+    }
+    return -1;
+  }
+
+  function handlePadClick(idx) {
+    if (state.locked || !state.round) return;
+    state.locked = true;
+    const targetPos = PAD_POS[idx];
+    const b = state.bulk;
+    b.state = 'leaping';
+    b.timer = 0;
+    b.startX = b.x;
+    b.startY = b.y;
+    b.targetX = targetPos.x;
+    b.targetY = targetPos.y - 12;
+    b.targetPad = idx;
+    SFX.leap();
+  }
+
+  canvas.addEventListener('pointermove', e => {
+    const pt = toVirtual(e.clientX, e.clientY);
+    state.pointer = pt;
+    const hit = hitTestPad(pt.x, pt.y);
+    if (hit !== state.hoverPad && hit !== -1 && !state.locked) {
+      SFX.pop();
+    }
+    state.hoverPad = hit;
+  });
+
+  canvas.addEventListener('pointerdown', e => {
+    const pt = toVirtual(e.clientX, e.clientY);
+    state.pointer = pt;
+
+    const padIdx = hitTestPad(pt.x, pt.y);
+    if (padIdx !== -1) {
+      handlePadClick(padIdx);
+      return;
+    }
+
+    // Пасхалка: натискання на Булька
+    if (!state.locked && Math.hypot(pt.x - state.bulk.x, pt.y - state.bulk.y) < 76) {
+      state.bulk.state = 'giggle';
+      state.bulk.timer = 0;
+      SFX.giggle();
+      spawnJellyDrops(state.bulk.x, state.bulk.y - 20, 12, '#6bf1c5');
+      return;
+    }
+
+    // Пасхалка: натискання на кота за парканом
+    if (Math.hypot(pt.x - state.cat.x, pt.y - 340) < 62) {
+      state.cat.blinkDur = 0.2;
+      state.cat.targetPeek = 0.95;
+      state.cat.mood = 'approve';
+      state.cat.moodTimer = 0.9;
+      SFX.catPurr();
+    }
+  });
+
+  /* =========================================================
+     13. КНОПКИ КЕРУВАННЯ
+     ========================================================= */
+  const btnMode1 = document.getElementById('btn-mode-1');
+  const btnMode2 = document.getElementById('btn-mode-2');
+  const btnLang = document.getElementById('btn-lang');
+  const btnSound = document.getElementById('btn-sound');
+  const btnNext = document.getElementById('btn-next');
+  const iconSoundOn = document.getElementById('icon-sound-on');
+  const iconSoundOff = document.getElementById('icon-sound-off');
+
+  function setMode(m) {
+    if (state.mode === m) return;
+    state.mode = m;
+    btnMode1.classList.toggle('active', m === 1);
+    btnMode2.classList.toggle('active', m === 2);
+    SFX.mode();
+    buildRound();
+  }
+
+  btnMode1.addEventListener('click', () => setMode(1));
+  btnMode2.addEventListener('click', () => setMode(2));
+
+  btnLang.addEventListener('click', () => {
+    state.lang = state.lang === 'uk' ? 'ru' : 'uk';
+    btnLang.textContent = state.lang === 'uk' ? 'укр' : 'рус';
+    SFX.pop();
+    renderVisorText();
+  });
+
+  btnSound.addEventListener('click', () => {
+    const nextMuted = !SFX.isMuted();
+    SFX.setMuted(nextMuted);
+    btnSound.classList.toggle('muted', nextMuted);
+    iconSoundOn.style.display = nextMuted ? 'none' : 'block';
+    iconSoundOff.style.display = nextMuted ? 'block' : 'none';
+    if (!nextMuted) SFX.pop();
+  });
+
+  btnNext.addEventListener('click', () => {
+    SFX.pop();
+    buildRound();
+  });
+
+  /* =========================================================
+     14. ГОЛОВНИЙ ЦИКЛ АНІМАЦІЇ
+     ========================================================= */
+  let lastTs = performance.now();
+
+  function tick(ts) {
+    const dt = Math.min(0.05, (ts - lastTs) / 1000);
+    lastTs = ts;
+    const t = ts / 1000;
+
+    // Оновлення фонових об'єктів
+    state.clouds.forEach(c => {
+      c.x += c.spd * dt;
+      if (c.x > VW + 130) c.x = -130;
+    });
+    state.butterflies.forEach(b => {
+      b.x += Math.cos(t * b.spd + b.phase) * 55 * dt;
+      b.y = b.baseY + Math.sin(t * b.spd * 2.1 + b.phase) * 32;
+      if (b.x < 40) b.x = VW - 40;
+      if (b.x > VW - 40) b.x = 40;
+    });
+    state.pollen.forEach(p => {
+      p.x += p.spdX * dt;
+      if (p.x > VW + 20) p.x = -20;
+    });
+
+    updateBulk(dt, t);
+    updateParticles(dt);
+    updateKineticText(t);
+
+    // Малювання
+    ctx.save();
+    ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+    ctx.clearRect(0, 0, view.w, view.h);
+
+    // 1. Повноекранний живий фон (без смуг по краях на будь-якому моніторі)
+    ctx.save();
+    ctx.translate(view.coverOffX, view.coverOffY);
+    ctx.scale(view.coverScale, view.coverScale);
+    drawBackground(ctx, t);
+    ctx.restore();
+
+    // 2. Ігрові об'єкти в безпечній зоні 16:9
+    ctx.save();
+    ctx.translate(view.offX, view.offY);
+    ctx.scale(view.scale, view.scale);
+
+    drawThoughtDots(ctx, t);
+    drawPads(ctx, t);
+    drawBulk(ctx, t);
+    drawAtmosphere(ctx, t);
+    drawParticles(ctx);
+
+    ctx.restore();
+    ctx.restore();
+
+    requestAnimationFrame(tick);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+  buildRound();
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
