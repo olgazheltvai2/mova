@@ -1,0 +1,2140 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Beauty Salon Sorting</title>
+<style>
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: #2b1526;
+    font-family: 'Trebuchet MS', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    touch-action: none;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    cursor: pointer;
+  }
+  canvas.dragging { cursor: grabbing; }
+  .hud {
+    position: fixed;
+    top: 14px;
+    right: 18px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    z-index: 10;
+  }
+  .btn {
+    height: 42px;
+    padding: 0 18px;
+    border-radius: 999px;
+    border: 2px solid rgba(247, 206, 120, 0.85);
+    background: linear-gradient(180deg, rgba(84, 30, 62, 0.92), rgba(46, 15, 36, 0.95));
+    color: #fff2d6;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    box-shadow: 0 4px 14px rgba(15, 5, 16, 0.48), inset 0 1px 0 rgba(255, 232, 190, 0.28);
+    transition: transform 0.14s ease, border-color 0.14s ease, filter 0.14s ease;
+    outline: none;
+  }
+  .btn:hover {
+    transform: translateY(-2px) scale(1.03);
+    border-color: #ffe8a3;
+    filter: brightness(1.12);
+  }
+  .btn:active { transform: translateY(1px) scale(0.97); }
+  .btn-icon { width: 42px; padding: 0; }
+  .btn svg {
+    width: 19px; height: 19px;
+    fill: none; stroke: #fff2d6; stroke-width: 2.3;
+    stroke-linecap: round; stroke-linejoin: round;
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div class="hud">
+  <button id="soundBtn" class="btn btn-icon" aria-label="sound">
+    <svg id="soundOnIcon" viewBox="0 0 24 24">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="#fff2d6" stroke="none"></polygon>
+      <path d="M15.5 8.5a5 5 0 0 1 0 7"></path>
+      <path d="M18.8 5.8a9 9 0 0 1 0 12.4"></path>
+    </svg>
+    <svg id="soundOffIcon" viewBox="0 0 24 24" style="display:none;">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="#fff2d6" stroke="none"></polygon>
+      <line x1="22" y1="9" x2="16" y2="15"></line>
+      <line x1="16" y1="9" x2="22" y2="15"></line>
+    </svg>
+  </button>
+  <button id="langBtn" class="btn">укр</button>
+  <button id="nextBtn" class="btn">
+    <span id="nextLabel">далі</span>
+    <svg viewBox="0 0 24 24" style="width:16px;height:16px;">
+      <polyline points="9 6 15 12 9 18"></polyline>
+    </svg>
+  </button>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const langBtn = document.getElementById('langBtn');
+  const nextBtn = document.getElementById('nextBtn');
+  const nextLabel = document.getElementById('nextLabel');
+  const soundBtn = document.getElementById('soundBtn');
+  const soundOnIcon = document.getElementById('soundOnIcon');
+  const soundOffIcon = document.getElementById('soundOffIcon');
+
+  // --- COMPLETELY NEW BILINGUAL WORD BANK (35 words x 3 categories x 2 languages = 210 words) ---
+  const DATA = {
+    uk: {
+      btnLang: 'укр',
+      btnNext: 'далі',
+      labels: { noun: 'Іменник', adj: 'Прикметник', verb: 'Дієслово' },
+      words: {
+        noun: [
+          'гребінець','дзеркало','капелюх','ножиці','стрічка','шампунь','краватка',
+          'рукавичка','черевик','валіза','пиріжок','бублик','цукерка','чайник',
+          'тарілка','виделка','олівець','зошит','скрипка','сопілка','годинник',
+          'ключик','дзвіночок','кошик','ластівка','пінгвін','жирафа','кошеня',
+          'ведмедик','зайчик','джміль','ромашка','каштан','яблуко','горішок'
+        ],
+        adj: [
+          'пишний','гладенький','яскравий','сріблястий','хвилястий','рожевий','фіолетовий',
+          'охайний','мокрий','гарячий','прохолодний','легенький','важкий','довгий',
+          'короткий','вузький','широкий','круглий','гострий','барвистий','ніжний',
+          'густий','рідкий','свіжий','лагідний','жвавий','спритний','чемний',
+          'мудрий','казковий','затишний','святковий','духмяний','шовковистий','витончений'
+        ],
+        verb: [
+          'стригти','чесати','мити','сушити','заплітати','фарбувати','крутити',
+          'сяяти','милуватися','чепуритися','читати','писати','рахувати','слухати',
+          'дивитися','готувати','пригощати','дарувати','вітати','поливати','саджати',
+          'збирати','носити','тримати','кидати','копати','клеїти','вирізати',
+          'шити','в’язати','прасувати','прибирати','відпочивати','прокидатися','дивуватися'
+        ]
+      }
+    },
+    ru: {
+      btnLang: 'рус',
+      btnNext: 'далее',
+      labels: { noun: 'Существительное', adj: 'Прилагательное', verb: 'Глагол' },
+      words: {
+        noun: [
+          'расчёска','зеркало','шляпа','ножницы','ленточка','шампунь','галстук',
+          'перчатка','ботинок','сундучок','пирожок','бублик','конфета','чайник',
+          'тарелка','вилка','карандаш','тетрадка','скрипка','дудочка','будильник',
+          'ключик','колокольчик','корзинка','ласточка','пингвин','жираф','котёнок',
+          'медвежонок','зайчик','шмель','ромашка','каштан','яблоко','орешек'
+        ],
+        adj: [
+          'пышный','гладкий','яркий','серебристый','волнистый','розовый','фиолетовый',
+          'опрятный','мокрый','горячий','прохладный','лёгкий','тяжёлый','длинный',
+          'короткий','узкий','широкий','круглый','острый','красочный','нежный',
+          'густой','редкий','свежий','ласковый','бодрый','ловкий','вежливый',
+          'мудрый','сказочный','уютный','праздничный','ароматный','шелковистый','изящный'
+        ],
+        verb: [
+          'стричь','расчёсывать','мыть','сушить','заплетать','красить','вертеть',
+          'сиять','любоваться','наряжаться','читать','писать','считать','слушать',
+          'смотреть','готовить','угощать','дарить','поздравлять','поливать','сажать',
+          'собирать','носить','держать','бросать','копать','клеить','вырезать',
+          'шить','вязать','гладить','убирать','отдыхать','просыпаться','удивляться'
+        ]
+      }
+    }
+  };
+
+  // --- 22 FUNNY HAIRSTYLES ---
+  const HAIRSTYLES = [
+    'afro', 'mohawk', 'beehive', 'curlers', 'pigtails', 'springs',
+    'pineapple', 'elvis', 'rainbow_bob', 'pippi_braids', 'icecream',
+    'crown_braid', 'bird_nest', 'electric_sun', 'dreads', 'baroque_ship',
+    'mushroom', 'giant_bow', 'corkscrews', 'cactus_bloom', 'geisha_buns', 'cotton_cloud'
+  ];
+
+  // --- PROCEDURAL WEB AUDIO ENGINE ---
+  let audioCtx = null;
+  let muted = false;
+
+  function ensureAudio() {
+    if (muted) return null;
+    try {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    } catch (e) {}
+    return audioCtx;
+  }
+
+  function playTone(freq, type, startOffset, duration, vol = 0.14, slideTo = null) {
+    const ac = ensureAudio();
+    if (!ac) return;
+    const now = ac.currentTime + startOffset;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), now + duration);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(vol, now + 0.014);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  function playNoise(startOffset, duration, vol = 0.1, filterFreq = 1800, q = 1.2) {
+    const ac = ensureAudio();
+    if (!ac) return;
+    const now = ac.currentTime + startOffset;
+    const len = Math.floor(ac.sampleRate * duration);
+    const buf = ac.createBuffer(1, len, ac.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    const src = ac.createBufferSource();
+    src.buffer = buf;
+    const filter = ac.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(filterFreq, now);
+    filter.Q.setValueAtTime(q, now);
+    const gain = ac.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(vol, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ac.destination);
+    src.start(now);
+    src.stop(now + duration + 0.02);
+  }
+
+  const SFX = {
+    pickup() {
+      playTone(380, 'triangle', 0, 0.08, 0.11, 560);
+    },
+    whoosh() {
+      playNoise(0, 0.18, 0.08, 1200, 0.8);
+      playTone(440, 'sine', 0, 0.14, 0.06, 260);
+    },
+    styleWin(variant) {
+      // Crisp metallic scissors snip-snip!
+      playNoise(0, 0.055, 0.13, 4200, 2.5);
+      playTone(1900, 'triangle', 0, 0.04, 0.07, 900);
+      playNoise(0.11, 0.055, 0.13, 4600, 2.5);
+      playTone(2100, 'triangle', 0.11, 0.04, 0.07, 980);
+      // Hairspray pssshh!
+      playNoise(0.22, 0.24, 0.09, 3200, 0.9);
+      // Celebratory magical pop & varied glam fanfare
+      if (variant === 0) {
+        [523, 659, 784, 1046, 1318].forEach((f, i) => playTone(f, 'triangle', 0.25 + i * 0.065, 0.24, 0.12));
+      } else if (variant === 1) {
+        [440, 554, 659, 880, 1108].forEach((f, i) => playTone(f, 'sine', 0.24 + i * 0.06, 0.28, 0.13, f * 1.05));
+      } else {
+        playTone(320, 'sine', 0.22, 0.12, 0.14, 920);
+        [587, 740, 880, 1175].forEach((f, i) => playTone(f, 'triangle', 0.32 + i * 0.07, 0.25, 0.12));
+      }
+    },
+    buzzBald() {
+      // Realistic buzzing electric hair clipper!
+      const ac = ensureAudio();
+      if (!ac) return;
+      const now = ac.currentTime;
+      const osc = ac.createOscillator();
+      const lfo = ac.createOscillator();
+      const lfoGain = ac.createGain();
+      const filter = ac.createBiquadFilter();
+      const gain = ac.createGain();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(118, now);
+      osc.frequency.linearRampToValueAtTime(132, now + 0.18);
+      osc.frequency.linearRampToValueAtTime(112, now + 0.42);
+      lfo.frequency.setValueAtTime(38, now);
+      lfoGain.gain.setValueAtTime(16, now);
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(520, now);
+      filter.Q.setValueAtTime(1.4, now);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.18, now + 0.03);
+      gain.gain.setValueAtTime(0.16, now + 0.36);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now); lfo.start(now);
+      osc.stop(now + 0.5); lfo.stop(now + 0.5);
+
+      // Comical shiny-head squeak + grumpy trombone wah-wah!
+      playTone(1100, 'sine', 0.45, 0.09, 0.1, 1650);
+      playTone(260, 'sawtooth', 0.52, 0.22, 0.075, 220);
+      playTone(215, 'sawtooth', 0.74, 0.34, 0.075, 148);
+    }
+  };
+
+  // --- STATE ---
+  let lang = 'uk';
+  let W = window.innerWidth;
+  let H = window.innerHeight;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  let bag = [];
+  let lastType = null;
+  let sameTypeStreak = 0;
+  let hairQueue = [];
+
+  let currentWord = null;
+  const card = {
+    x: 0, y: 0, homeX: 0, homeY: 0,
+    vx: 0, vy: 0, rot: 0, scale: 1,
+    w: 320, h: 90, fontSize: 46,
+    dragging: false, dragOffX: 0, dragOffY: 0,
+    hidden: false
+  };
+
+  const pointer = { x: W * 0.5, y: H * 0.15, down: false };
+  let hoveredClient = -1;
+  let locked = false;
+  let globalTime = 0;
+
+  // 3 Distinct Funny Salon Clients (Aunt Zina, Uncle Valera, Aunt Lyusya)
+  const clients = [
+    {
+      id: 0, type: 'noun', gender: 'aunt1',
+      x: 0, y: 0, scale: 1, hover: 0,
+      blink: 0, nextBlink: 2.3,
+      hair: 'base', hairPop: 1, prevHairColor: '#8c4c27',
+      mood: 'idle', moodT: 0, moodDur: 1.45,
+      skinLight: '#ffdfc8', skinMid: '#f0baa0', skinDark: '#c7886d', cheek: 'rgba(235, 110, 120, 0.42)',
+      eyeCol: '#3f7856', lipCol: '#c93855',
+      capeA: '#136e6b', capeB: '#093e40', capeAccent: '#f2c35b',
+      chairCol: '#8c2848', mirrorGlow: '#ffe599'
+    },
+    {
+      id: 1, type: 'adj', gender: 'uncle',
+      x: 0, y: 0, scale: 1, hover: 0,
+      blink: 0, nextBlink: 3.1,
+      hair: 'base', hairPop: 1, prevHairColor: '#4a3328',
+      mood: 'idle', moodT: 0, moodDur: 1.45,
+      skinLight: '#f6d2b4', skinMid: '#e0aa84', skinDark: '#b37956', cheek: 'rgba(214, 106, 92, 0.34)',
+      eyeCol: '#3d5e8a', lipCol: '#a66253',
+      capeA: '#8c1d40', capeB: '#4d0e24', capeAccent: '#f7dec0',
+      chairCol: '#1f596b', mirrorGlow: '#ffd6a5'
+    },
+    {
+      id: 2, type: 'verb', gender: 'aunt2',
+      x: 0, y: 0, scale: 1, hover: 0,
+      blink: 0, nextBlink: 1.9,
+      hair: 'base', hairPop: 1, prevHairColor: '#b55628',
+      mood: 'idle', moodT: 0, moodDur: 1.45,
+      skinLight: '#ffe4cf', skinMid: '#f2c1a2', skinDark: '#c98e6d', cheek: 'rgba(240, 122, 110, 0.38)',
+      eyeCol: '#69448c', lipCol: '#db4646',
+      capeA: '#5c2a7a', capeB: '#311245', capeAccent: '#ff9e7d',
+      chairCol: '#1b6b59', mirrorGlow: '#ffdfba'
+    }
+  ];
+
+  // Ambient drifting salon bubbles / sparkles
+  const ambientBubbles = Array.from({ length: 16 }, () => ({
+    x: Math.random(),
+    y: Math.random(),
+    r: 5 + Math.random() * 12,
+    vy: 0.015 + Math.random() * 0.02,
+    phase: Math.random() * Math.PI * 2
+  }));
+
+  const particles = [];
+
+  // --- GENERATORS ---
+  function refillBag() {
+    const src = DATA[lang].words;
+    const all = [];
+    for (const type of ['noun', 'adj', 'verb']) {
+      for (const text of src[type]) all.push({ text, type });
+    }
+    for (let i = all.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [all[i], all[j]] = [all[j], all[i]];
+    }
+    bag = all;
+  }
+
+  function pickRandomHairstyle(currentHair) {
+    if (hairQueue.length === 0) {
+      hairQueue = [...HAIRSTYLES];
+      for (let i = hairQueue.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [hairQueue[i], hairQueue[j]] = [hairQueue[j], hairQueue[i]];
+      }
+    }
+    let idx = hairQueue.length - 1;
+    if (hairQueue[idx] === currentHair && hairQueue.length > 1) idx = 0;
+    return hairQueue.splice(idx, 1)[0];
+  }
+
+  function pickNextWord() {
+    if (bag.length === 0) refillBag();
+    let idx = bag.length - 1;
+    if (sameTypeStreak >= 2) {
+      const alt = bag.findIndex(item => item.type !== lastType);
+      if (alt !== -1) idx = alt;
+    }
+    const chosen = bag.splice(idx, 1)[0];
+    if (chosen.type === lastType) sameTypeStreak++;
+    else { lastType = chosen.type; sameTypeStreak = 1; }
+    currentWord = chosen;
+
+    card.hidden = false;
+    card.dragging = false;
+    card.x = card.homeX;
+    card.y = -65;
+    card.vx = 0;
+    card.vy = 0;
+    card.rot = (Math.random() - 0.5) * 0.12;
+    card.scale = 0.72;
+    updateCardSize();
+  }
+
+  function updateCardSize() {
+    if (!currentWord) return;
+    let fs = Math.max(32, Math.min(54, Math.round(Math.min(W * 0.037, H * 0.064))));
+    const maxW = Math.min(W * 0.58, 680);
+    ctx.font = `900 ${fs}px 'Trebuchet MS', 'Segoe UI', sans-serif`;
+    let tw = ctx.measureText(currentWord.text).width;
+    while (tw + 104 > maxW && fs > 24) {
+      fs -= 2;
+      ctx.font = `900 ${fs}px 'Trebuchet MS', 'Segoe UI', sans-serif`;
+      tw = ctx.measureText(currentWord.text).width;
+    }
+    card.fontSize = fs;
+    card.w = Math.max(260, tw + 104);
+    card.h = Math.max(70, Math.min(96, fs * 1.72));
+  }
+
+  // --- LAYOUT (Strict Non-Overlapping Zones for Tall Hairstyles & Large Fonts!) ---
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.floor(W * dpr);
+    canvas.height = Math.floor(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // Top word plaque sits cleanly at ~10.2% H
+    card.homeX = W * 0.5;
+    card.homeY = H * 0.102;
+    if (!card.dragging) {
+      card.x = card.homeX;
+      card.y = card.homeY;
+    }
+
+    // Client local coordinates: y=0 at counter edge (H*0.835), head center at -136, tall hair reaches -250
+    const availH = H * 0.59;
+    const availW = W * 0.30;
+    const s = Math.max(0.55, Math.min(1.42, Math.min(availH / 258, availW / 270)));
+
+    const xs = [W * 0.185, W * 0.5, W * 0.815];
+    clients.forEach((c, i) => {
+      c.x = xs[i];
+      c.y = H * 0.835;
+      c.scale = s;
+    });
+    updateCardSize();
+  }
+  window.addEventListener('resize', resize);
+
+  // --- PARTICLES ---
+  function spawnGlamBurst(x, y, s) {
+    const cols = ['#ffe066', '#ff6b9d', '#00e5ff', '#b388ff', '#69f0ae', '#ffab40'];
+    for (let i = 0; i < 34; i++) {
+      const ang = (Math.PI * 2 * i) / 34 + (Math.random() - 0.5) * 0.35;
+      const spd = (90 + Math.random() * 230) * s;
+      particles.push({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 90 * s,
+        size: (5 + Math.random() * 8) * s,
+        color: cols[Math.floor(Math.random() * cols.length)],
+        life: 0, maxLife: 0.75 + Math.random() * 0.55,
+        kind: i % 3 === 0 ? 'sparkle' : (i % 3 === 1 ? 'puff' : 'ribbon'),
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 10,
+        gravity: i % 3 === 1 ? -35 : 320
+      });
+    }
+    particles.push({
+      x, y, vx: 0, vy: 0, size: 18 * s, maxR: 155 * s,
+      color: '#ffe082', life: 0, maxLife: 0.52,
+      kind: 'ring', rot: 0, vrot: 0, gravity: 0
+    });
+  }
+
+  function spawnHairFall(x, y, s, color) {
+    // Falling shorn hair tufts + little angry steam puffs!
+    for (let i = 0; i < 26; i++) {
+      const side = (Math.random() - 0.5) * 2;
+      particles.push({
+        x: x + side * 46 * s,
+        y: y - (15 + Math.random() * 35) * s,
+        vx: side * (65 + Math.random() * 140) * s,
+        vy: (-80 - Math.random() * 140) * s,
+        size: (7 + Math.random() * 9) * s,
+        color: i % 5 === 0 ? '#5c4033' : color,
+        life: 0, maxLife: 0.95 + Math.random() * 0.45,
+        kind: 'hairtuft',
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 14,
+        gravity: 560
+      });
+    }
+    // Comical steam puffs from left & right ears
+    [-1, 1].forEach(side => {
+      for (let k = 0; k < 4; k++) {
+        particles.push({
+          x: x + side * 56 * s,
+          y: y + 8 * s,
+          vx: side * (55 + k * 25) * s,
+          vy: (-40 - k * 22) * s,
+          size: (11 + k * 4) * s,
+          color: '#f5ebe4',
+          life: 0, maxLife: 0.65 + k * 0.1,
+          kind: 'steam', rot: 0, vrot: 0, gravity: -40
+        });
+      }
+    });
+  }
+
+  // --- EVALUATION ---
+  function handleChoice(idx) {
+    if (locked || !currentWord) return;
+    const cl = clients[idx];
+    const headX = cl.x;
+    const headY = cl.y - 165 * cl.scale;
+
+    if (cl.type === currentWord.type) {
+      locked = true;
+      card.hidden = true;
+      cl.hair = pickRandomHairstyle(cl.hair);
+      cl.hairPop = 0.01;
+      cl.mood = 'happy';
+      cl.moodT = 0;
+      cl.moodDur = 1.45;
+      SFX.styleWin(Math.floor(Math.random() * 3));
+      spawnGlamBurst(headX, headY - 12 * cl.scale, cl.scale);
+    } else {
+      const oldColor = getHairPrimaryColor(cl.hair, cl.prevHairColor);
+      cl.hair = 'bald';
+      cl.hairPop = 1;
+      cl.mood = 'grumpy';
+      cl.moodT = 0;
+      cl.moodDur = 1.15;
+      SFX.buzzBald();
+      spawnHairFall(headX, headY, cl.scale, oldColor);
+
+      // Spring word card back up if dragged
+      card.dragging = false;
+      card.vx = (card.homeX - card.x) * 4.5 + (Math.random() - 0.5) * 140;
+      card.vy = -310;
+      card.rot = (Math.random() < 0.5 ? -1 : 1) * 0.35;
+    }
+  }
+
+  function getHairPrimaryColor(style, fallback) {
+    const map = {
+      afro: '#3b2218', mohawk: '#ff2a85', beehive: '#f2c14e', curlers: '#a65d37',
+      pigtails: '#e66c2c', springs: '#5c3317', pineapple: '#e6a520', elvis: '#1b1d26',
+      rainbow_bob: '#9b5de5', pippi_braids: '#d9541e', icecream: '#f7a1c4',
+      crown_braid: '#d49a45', bird_nest: '#7d5432', electric_sun: '#ff7b00',
+      dreads: '#3d261a', baroque_ship: '#e6e2da', mushroom: '#59331d',
+      giant_bow: '#d66127', corkscrews: '#e3ad42', cactus_bloom: '#2d9348',
+      geisha_buns: '#1b1a24', cotton_cloud: '#ff99cc'
+    };
+    return map[style] || fallback;
+  }
+
+  // --- HIT TESTING ---
+  function getClientHit(px, py) {
+    const colHalf = W * 0.162;
+    for (let i = 0; i < clients.length; i++) {
+      const c = clients[i];
+      if (Math.abs(px - c.x) <= colHalf && py >= H * 0.20 && py <= H * 0.99) return i;
+    }
+    return -1;
+  }
+
+  function hitCard(px, py) {
+    if (card.hidden) return false;
+    return Math.abs(px - card.x) <= card.w * 0.54 && Math.abs(py - card.y) <= card.h * 0.6;
+  }
+
+  // --- POINTER INTERACTION (Click client OR Drag word onto client!) ---
+  canvas.addEventListener('pointerdown', (e) => {
+    ensureAudio();
+    const rect = canvas.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    pointer.x = px; pointer.y = py; pointer.down = true;
+    if (locked) return;
+
+    if (hitCard(px, py)) {
+      card.dragging = true;
+      card.dragOffX = card.x - px;
+      card.dragOffY = card.y - py;
+      canvas.classList.add('dragging');
+      canvas.setPointerCapture(e.pointerId);
+      SFX.pickup();
+    } else {
+      const idx = getClientHit(px, py);
+      if (idx !== -1) handleChoice(idx);
+    }
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    pointer.x = px; pointer.y = py;
+
+    if (card.dragging) {
+      const nx = px + card.dragOffX;
+      const ny = py + card.dragOffY;
+      card.vx = (nx - card.x) * 18;
+      card.vy = (ny - card.y) * 18;
+      card.x = nx;
+      card.y = ny;
+      hoveredClient = getClientHit(card.x, card.y);
+    } else {
+      hoveredClient = getClientHit(px, py);
+    }
+  });
+
+  function releaseDrag() {
+    if (!card.dragging) return;
+    card.dragging = false;
+    canvas.classList.remove('dragging');
+    const hit = getClientHit(card.x, card.y);
+    hoveredClient = -1;
+    if (hit !== -1) handleChoice(hit);
+  }
+  canvas.addEventListener('pointerup', releaseDrag);
+  canvas.addEventListener('pointercancel', releaseDrag);
+
+  // --- HUD CONTROLS ---
+  langBtn.addEventListener('click', () => {
+    ensureAudio();
+    lang = lang === 'uk' ? 'ru' : 'uk';
+    langBtn.textContent = DATA[lang].btnLang;
+    nextLabel.textContent = DATA[lang].btnNext;
+    locked = false;
+    clients.forEach(c => { if (c.mood === 'happy') c.mood = 'idle'; });
+    refillBag();
+    pickNextWord();
+    SFX.whoosh();
+  });
+
+  nextBtn.addEventListener('click', () => {
+    ensureAudio();
+    locked = false;
+    clients.forEach(c => { if (c.mood === 'happy') c.mood = 'idle'; });
+    pickNextWord();
+    SFX.whoosh();
+  });
+
+  soundBtn.addEventListener('click', () => {
+    muted = !muted;
+    soundOnIcon.style.display = muted ? 'none' : 'block';
+    soundOffIcon.style.display = muted ? 'block' : 'none';
+    if (!muted) ensureAudio();
+  });
+
+  // --- DRAWING HELPERS ---
+  function drawRoundRect(x, y, w, h, r) {
+    const rr = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.lineTo(x + w - rr, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+    ctx.lineTo(x + w, y + h - rr);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+    ctx.lineTo(x + rr, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+    ctx.lineTo(x, y + rr);
+    ctx.quadraticCurveTo(x, y, x + rr, y);
+    ctx.closePath();
+  }
+
+  function drawStar(x, y, r, pts = 4, inner = 0.35) {
+    ctx.beginPath();
+    for (let i = 0; i < pts * 2; i++) {
+      const a = (i * Math.PI) / pts - Math.PI / 2;
+      const rad = i % 2 === 0 ? r : r * inner;
+      if (i === 0) ctx.moveTo(x + Math.cos(a) * rad, y + Math.sin(a) * rad);
+      else ctx.lineTo(x + Math.cos(a) * rad, y + Math.sin(a) * rad);
+    }
+    ctx.closePath();
+  }
+
+  function getLookOffset(cx, cy, maxDist) {
+    const tx = card.dragging ? card.x : pointer.x;
+    const ty = card.dragging ? card.y : pointer.y;
+    const dx = tx - cx;
+    const dy = ty - cy;
+    const dist = Math.hypot(dx, dy) || 1;
+    const mag = Math.min(maxDist, dist * 0.012);
+    return { x: (dx / dist) * mag, y: (dy / dist) * mag };
+  }
+
+  // --- LIVELY GLAM BEAUTY SALON BACKGROUND ---
+  function drawSalonBackground(t) {
+    // 1. Warm Dusty-Rose & Plum Boutique Wallpaper with Vertical Satin Stripes
+    const wall = ctx.createLinearGradient(0, 0, 0, H * 0.84);
+    wall.addColorStop(0, '#4f223d');
+    wall.addColorStop(0.55, '#6e3252');
+    wall.addColorStop(1, '#471e35');
+    ctx.fillStyle = wall;
+    ctx.fillRect(0, 0, W, H * 0.85);
+
+    // Subtle vintage satin wallpaper stripes & diamond filigree
+    const stripeW = Math.max(44, Math.round(W / 24));
+    ctx.fillStyle = 'rgba(255, 210, 225, 0.055)';
+    for (let x = 0; x < W; x += stripeW * 2) {
+      ctx.fillRect(x, 0, stripeW, H * 0.85);
+    }
+    ctx.strokeStyle = 'rgba(245, 200, 120, 0.08)';
+    ctx.lineWidth = 1.2;
+    for (let x = stripeW * 0.5; x < W; x += stripeW * 2) {
+      for (let y = 50; y < H * 0.78; y += 76) {
+        ctx.beginPath();
+        ctx.moveTo(x, y - 10); ctx.lineTo(x + 8, y); ctx.lineTo(x, y + 10); ctx.lineTo(x - 8, y);
+        ctx.closePath(); ctx.stroke();
+      }
+    }
+
+    // Gold crown molding & Wainscoting trim
+    ctx.fillStyle = '#361629';
+    ctx.fillRect(0, H * 0.67, W, H * 0.18);
+    ctx.fillStyle = '#d49d46';
+    ctx.fillRect(0, H * 0.67, W, 5);
+    ctx.fillStyle = 'rgba(255, 232, 168, 0.4)';
+    ctx.fillRect(0, H * 0.675, W, 2);
+
+    // Subtle decorative salon wall shelves between mirrors (left/right side gaps)
+    const shelfY = H * 0.52;
+    [W * 0.035, W * 0.342, W * 0.658, W * 0.965].forEach((sx, si) => {
+      if (si === 0 || si === 3) {
+        // Potted Monstera / Fern on corner pedestals
+        ctx.save();
+        ctx.translate(sx, H * 0.67);
+        const sway = Math.sin(t * 1.4 + si) * 4;
+        ctx.fillStyle = '#c46a4a';
+        ctx.beginPath(); ctx.moveTo(-18, 0); ctx.lineTo(18, 0); ctx.lineTo(22, -28); ctx.lineTo(-22, -28); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#2d8a62';
+        [-1, 0, 1].forEach(l => {
+          ctx.beginPath();
+          ctx.ellipse(l * 14 + sway, -48 - (l === 0 ? 14 : 0), 11, 22, l * 0.45 + sway * 0.02, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.restore();
+      } else {
+        // Small brass shelf with colorful perfume & shampoo bottles!
+        ctx.fillStyle = '#d9a44b';
+        drawRoundRect(sx - 30, shelfY, 60, 6, 3);
+        ctx.fill();
+        const bottles = [
+          { dx: -16, w: 12, h: 24, col: '#ff7b9c' },
+          { dx: 0,   w: 14, h: 30, col: '#4ecdc4' },
+          { dx: 17,  w: 11, h: 21, col: '#ffd166' }
+        ];
+        bottles.forEach(b => {
+          ctx.fillStyle = b.col;
+          drawRoundRect(sx + b.dx - b.w / 2, shelfY - b.h, b.w, b.h, 4);
+          ctx.fill();
+          ctx.fillStyle = '#f7d88b';
+          ctx.fillRect(sx + b.dx - 3, shelfY - b.h - 6, 6, 6);
+        });
+      }
+    });
+
+    // Ticking Retro Salon Wall Clock (top left corner)
+    const clkX = Math.max(46, W * 0.055);
+    const clkY = 46;
+    ctx.save();
+    ctx.translate(clkX, clkY);
+    ctx.fillStyle = '#d49d46';
+    ctx.beginPath(); ctx.arc(0, 0, 26, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fcedd2';
+    ctx.beginPath(); ctx.arc(0, 0, 21, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#4a1d35'; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(t * 0.15) * 11, Math.sin(t * 0.15) * 11); ctx.stroke();
+    ctx.strokeStyle = '#c93855'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(t * 2.2) * 16, Math.sin(t * 2.2) * 16); ctx.stroke();
+    ctx.restore();
+
+    // 2. Three Illuminated Arched Vanity Mirrors behind each client!
+    clients.forEach((c, idx) => {
+      const s = c.scale;
+      const mx = c.x;
+      const my = c.y - 140 * s;
+      const mw = 212 * s;
+      const mh = 250 * s;
+
+      ctx.save();
+      ctx.translate(mx, my);
+
+      // Soft warm glow behind mirror (pulses brighter on hover or win!)
+      const glowBoost = c.hover * 0.35 + (c.mood === 'happy' ? Math.sin((c.moodT / c.moodDur) * Math.PI) * 0.55 : 0);
+      const backGlow = ctx.createRadialGradient(0, -10 * s, 30 * s, 0, -10 * s, 175 * s);
+      backGlow.addColorStop(0, `rgba(255, 224, 155, ${0.26 + glowBoost})`);
+      backGlow.addColorStop(1, 'rgba(255, 195, 130, 0)');
+      ctx.fillStyle = backGlow;
+      ctx.beginPath(); ctx.arc(0, -10 * s, 175 * s, 0, Math.PI * 2); ctx.fill();
+
+      // Ornate Gold Arch Mirror Frame
+      const frameG = ctx.createLinearGradient(-mw / 2, -mh / 2, mw / 2, mh / 2);
+      frameG.addColorStop(0, '#ffe394');
+      frameG.addColorStop(0.5, '#c98e32');
+      frameG.addColorStop(1, '#7a4d12');
+      ctx.fillStyle = frameG;
+      drawRoundRect(-mw / 2 - 11 * s, -mh / 2 - 11 * s, mw + 22 * s, mh + 22 * s, 108 * s);
+      ctx.fill();
+
+      // Tinted Champagne-Turquoise Mirror Glass (NO plain white!)
+      const glassG = ctx.createLinearGradient(-mw / 2, -mh / 2, mw / 2, mh / 2);
+      glassG.addColorStop(0, '#d8e8eb');
+      glassG.addColorStop(0.35, '#a8ccd4');
+      glassG.addColorStop(0.7, '#89b4bf');
+      glassG.addColorStop(1, '#5d8a99');
+      ctx.fillStyle = glassG;
+      drawRoundRect(-mw / 2, -mh / 2, mw, mh, 98 * s);
+      ctx.fill();
+
+      // Diagonal mirror glass reflections
+      ctx.save();
+      drawRoundRect(-mw / 2, -mh / 2, mw, mh, 98 * s);
+      ctx.clip();
+      ctx.fillStyle = 'rgba(255, 248, 232, 0.25)';
+      ctx.beginPath();
+      ctx.moveTo(-mw * 0.6, -mh * 0.1);
+      ctx.lineTo(mw * 0.3, -mh * 0.7);
+      ctx.lineTo(mw * 0.55, -mh * 0.7);
+      ctx.lineTo(-mw * 0.35, -mh * 0.1);
+      ctx.closePath(); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-mw * 0.4, mh * 0.4);
+      ctx.lineTo(mw * 0.5, -mh * 0.2);
+      ctx.lineTo(mw * 0.62, -mh * 0.2);
+      ctx.lineTo(-mw * 0.28, mh * 0.4);
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
+
+      // Twinkling Hollywood Vanity Bulbs along the arch!
+      const bulbCount = 9;
+      for (let b = 0; b < bulbCount; b++) {
+        const a = Math.PI + (b / (bulbCount - 1)) * Math.PI;
+        const bx = Math.cos(a) * (mw / 2 + 5 * s);
+        const by = -mh / 2 + 95 * s + Math.sin(a) * (mw / 2 + 5 * s);
+        const twinkle = 0.72 + 0.28 * Math.sin(t * (c.mood === 'happy' ? 14 : 3.2) + b * 0.9 + idx);
+        ctx.fillStyle = `rgba(255, 242, 180, ${0.45 * twinkle})`;
+        ctx.beginPath(); ctx.arc(bx, by, 10 * s, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff9de';
+        ctx.beginPath(); ctx.arc(bx, by, 4.5 * s, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    });
+
+    // 3. Drifting Salon Soap Bubbles (subtle floating life)
+    ambientBubbles.forEach(b => {
+      const bx = ((b.x + Math.sin(t * 0.5 + b.phase) * 0.02 + 1) % 1) * W;
+      const by = ((b.y - t * b.vy) % 1 + 1) % 1 * H * 0.82;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 230, 245, 0.22)';
+      ctx.lineWidth = 1.2;
+      ctx.fillStyle = 'rgba(255, 210, 240, 0.07)';
+      ctx.beginPath(); ctx.arc(bx, by, b.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
+      ctx.beginPath(); ctx.arc(bx - b.r * 0.3, by - b.r * 0.3, b.r * 0.22, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    });
+
+    // 4. Lower Mahogany & Brass Vanity Counter Apron (Strictly below clients for large plaques!)
+    const ledgeY = H * 0.835;
+    const counterG = ctx.createLinearGradient(0, ledgeY, 0, H);
+    counterG.addColorStop(0, '#592338');
+    counterG.addColorStop(0.18, '#3d1527');
+    counterG.addColorStop(1, '#210a16');
+    ctx.fillStyle = counterG;
+    ctx.fillRect(0, ledgeY, W, H - ledgeY);
+
+    // Polished brass counter lip
+    const lipG = ctx.createLinearGradient(0, ledgeY, 0, ledgeY + 8);
+    lipG.addColorStop(0, '#ffe49e');
+    lipG.addColorStop(0.5, '#d49a3c');
+    lipG.addColorStop(1, '#7a4f12');
+    ctx.fillStyle = lipG;
+    ctx.fillRect(0, ledgeY, W, 6);
+  }
+
+  // --- 22 HILARIOUS, RICHLY ILLUSTRATED HAIRSTYLES (layered 'back' and 'front') ---
+  // Coordinate system: Head center is at (0, 0), crown is around y = -52, chin at y = +54, ears at x = ±46
+  function drawHairstyle(style, layer, t, gender) {
+    if (style === 'bald') return;
+
+    // Default neat "before salon" hair
+    if (style === 'base') {
+      if (gender === 'aunt1') {
+        if (layer === 'back') {
+          ctx.fillStyle = '#6b361a';
+          ctx.beginPath(); ctx.ellipse(0, -8, 62, 58, 0, 0, Math.PI * 2); ctx.fill();
+        } else {
+          const g = ctx.createLinearGradient(0, -64, 0, -18);
+          g.addColorStop(0, '#a85f34'); g.addColorStop(1, '#6b361a');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.moveTo(-48, -12); ctx.bezierCurveTo(-52, -56, 0, -72, 48, -12);
+          ctx.quadraticCurveTo(22, -32, 0, -26); ctx.quadraticCurveTo(-22, -34, -48, -12);
+          ctx.fill();
+        }
+      } else if (gender === 'uncle') {
+        if (layer === 'front') {
+          const g = ctx.createLinearGradient(0, -60, 0, -20);
+          g.addColorStop(0, '#614335'); g.addColorStop(1, '#362219');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.moveTo(-45, -16); ctx.bezierCurveTo(-48, -56, 0, -66, 46, -20);
+          ctx.quadraticCurveTo(18, -38, -12, -34); ctx.quadraticCurveTo(-32, -30, -45, -16);
+          ctx.fill();
+        }
+      } else {
+        if (layer === 'back') {
+          ctx.fillStyle = '#99421c';
+          ctx.beginPath(); ctx.ellipse(0, 6, 62, 66, 0, 0, Math.PI * 2); ctx.fill();
+        } else {
+          const g = ctx.createLinearGradient(0, -64, 0, -18);
+          g.addColorStop(0, '#d66d33'); g.addColorStop(1, '#99421c');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.moveTo(-48, -10); ctx.bezierCurveTo(-50, -58, 4, -72, 49, -12);
+          ctx.quadraticCurveTo(14, -36, -16, -24); ctx.quadraticCurveTo(-34, -22, -48, -10);
+          ctx.fill();
+        }
+      }
+      return;
+    }
+
+    const sway = Math.sin(t * 3.1) * 3;
+
+    // 1. GIANT DISCO AFRO + RETRO COMB
+    if (style === 'afro') {
+      if (layer === 'back') {
+        const g = ctx.createRadialGradient(-18, -55, 16, 0, -35, 100);
+        g.addColorStop(0, '#5e3826'); g.addColorStop(0.6, '#361c11'); g.addColorStop(1, '#1c0c06');
+        ctx.fillStyle = g;
+        for (let i = 0; i < 14; i++) {
+          const a = (i / 14) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.arc(Math.cos(a) * 64, -30 + Math.sin(a) * 56, 32, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.beginPath(); ctx.arc(0, -34, 72, 0, Math.PI * 2); ctx.fill();
+      } else {
+        // Curly forehead hairline + retro yellow pick comb!
+        ctx.fillStyle = '#361c11';
+        for (let x = -42; x <= 42; x += 14) {
+          ctx.beginPath(); ctx.arc(x, -36 + Math.abs(x) * 0.14, 12, 0, Math.PI * 2); ctx.fill();
+        }
+        // Retro pick comb sticking out!
+        ctx.save(); ctx.translate(58, -82); ctx.rotate(0.55);
+        ctx.fillStyle = '#ffd166'; ctx.strokeStyle = '#9e6b0b'; ctx.lineWidth = 1.6;
+        drawRoundRect(-12, -26, 24, 18, 5); ctx.fill(); ctx.stroke();
+        for (let p = -8; p <= 8; p += 4) { ctx.fillRect(p - 1, -8, 2, 16); }
+        ctx.restore();
+      }
+    }
+
+    // 2. TALL NEON MAGENTA PUNK MOHAWK
+    else if (style === 'mohawk') {
+      if (layer === 'front') {
+        const g = ctx.createLinearGradient(0, -135, 0, -30);
+        g.addColorStop(0, '#ff85c0'); g.addColorStop(0.45, '#ff1f7a'); g.addColorStop(1, '#8a0847');
+        ctx.fillStyle = g;
+        ctx.strokeStyle = '#5c042f'; ctx.lineWidth = 2;
+        const spikes = [
+          [-26, -42, -48 + sway, -95, -8, -50],
+          [-16, -46, -20 + sway, -124, 2, -52],
+          [-4, -48, 4 + sway, -136, 16, -50],
+          [8, -46, 32 + sway, -118, 26, -44],
+          [16, -42, 52 + sway, -88, 32, -38]
+        ];
+        spikes.forEach(([x1, y1, tx, ty, x2, y2]) => {
+          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.quadraticCurveTo((x1 + tx) / 2, (y1 + ty) / 2, tx, ty);
+          ctx.quadraticCurveTo((x2 + tx) / 2, (y2 + ty) / 2, x2, y2); ctx.closePath(); ctx.fill(); ctx.stroke();
+        });
+      }
+    }
+
+    // 3. TOWERING 1960s GOLDEN BEEHIVE WITH SATIN BOW
+    else if (style === 'beehive') {
+      if (layer === 'back') {
+        const g = ctx.createRadialGradient(-16, -85, 10, 0, -75, 78);
+        g.addColorStop(0, '#ffe88a'); g.addColorStop(0.55, '#e0a938'); g.addColorStop(1, '#996412');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.ellipse(0, -26, 56, 36, 0, 0, Math.PI * 2); ctx.fill();
+      } else {
+        const g = ctx.createRadialGradient(-14, -92, 10, 0, -82, 72);
+        g.addColorStop(0, '#ffec99'); g.addColorStop(0.55, '#e3ad3b'); g.addColorStop(1, '#9c6614');
+        ctx.fillStyle = g; ctx.strokeStyle = '#754908'; ctx.lineWidth = 1.8;
+        // 3 stacked beehive tiers
+        [[0, -52, 50, 26], [0, -80, 42, 24], [0, -106, 30, 20]].forEach(([bx, by, rx, ry]) => {
+          ctx.beginPath(); ctx.ellipse(bx, by, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        });
+        // Sweeping bangs
+        ctx.beginPath(); ctx.moveTo(-48, -16); ctx.quadraticCurveTo(0, -48, 48, -16);
+        ctx.quadraticCurveTo(0, -34, -48, -16); ctx.fill();
+        // Turquoise silk ribbon & bow around base
+        ctx.fillStyle = '#00bfa5';
+        ctx.beginPath(); ctx.ellipse(-18, -42, 16, 9, -0.25, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(18, -42, 16, 9, 0.25, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#64ffda';
+        ctx.beginPath(); ctx.arc(0, -42, 6, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    // 4. FULL HEAD OF FOAM HAIR CURLERS (БІГУДІ!)
+    else if (style === 'curlers') {
+      if (layer === 'back') {
+        ctx.fillStyle = '#754224';
+        ctx.beginPath(); ctx.ellipse(0, -22, 64, 52, 0, 0, Math.PI * 2); ctx.fill();
+      } else {
+        const curlers = [
+          { x: -46, y: -38, r: -0.6, col: '#ff6b9d' }, { x: -24, y: -62, r: -0.25, col: '#4ecdc4' },
+          { x: 0,   y: -72, r: 0,     col: '#ffd166' }, { x: 24,  y: -62, r: 0.25, col: '#ff6b9d' },
+          { x: 46,  y: -38, r: 0.6,   col: '#4ecdc4' }, { x: -56, y: -12, r: -1.1, col: '#ffd166' },
+          { x: 56,  y: -12, r: 1.1,   col: '#a67dff' }, { x: -12, y: -46, r: -0.1, col: '#a67dff' },
+          { x: 14,  y: -46, r: 0.1,   col: '#ff9f1c' }
+        ];
+        curlers.forEach(cr => {
+          ctx.save(); ctx.translate(cr.x, cr.y); ctx.rotate(cr.r);
+          // Wrapped hair tuft
+          ctx.fillStyle = '#8c522e';
+          drawRoundRect(-16, -12, 32, 24, 9); ctx.fill();
+          // Colorful foam curler roller
+          ctx.fillStyle = cr.col; ctx.strokeStyle = 'rgba(0,0,0,0.28)'; ctx.lineWidth = 1.6;
+          drawRoundRect(-14, -9, 28, 18, 7); ctx.fill(); ctx.stroke();
+          // Roller clip line
+          ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(-10, -4); ctx.lineTo(10, -4); ctx.stroke();
+          ctx.restore();
+        });
+      }
+    }
+
+    // 5. GIANT BOUNCY TWIN PUFF PIGTAILS WITH POLKA RIBBONS
+    else if (style === 'pigtails') {
+      const b = Math.sin(t * 4.5) * 4;
+      if (layer === 'back') {
+        [-1, 1].forEach(side => {
+          const gx = side * 74;
+          const gy = -42 + b * side;
+          const g = ctx.createRadialGradient(gx - 10, gy - 10, 6, gx, gy, 40);
+          g.addColorStop(0, '#ff9c54'); g.addColorStop(0.6, '#d95d1e'); g.addColorStop(1, '#852e07');
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.arc(gx, gy, 36, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(gx + side * 12, gy + 26, 26, 0, Math.PI * 2); ctx.fill();
+        });
+      } else {
+        const g = ctx.createLinearGradient(0, -64, 0, -18);
+        g.addColorStop(0, '#ff9c54'); g.addColorStop(1, '#c44b14');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(-48, -14); ctx.bezierCurveTo(-50, -60, 0, -72, 48, -14);
+        ctx.quadraticCurveTo(18, -36, 0, -24); ctx.quadraticCurveTo(-18, -36, -48, -14); ctx.fill();
+        // Big polka-dot ribbons
+        [-44, 44].forEach(rx => {
+          ctx.fillStyle = '#e63946';
+          ctx.beginPath(); ctx.ellipse(rx - 10, -46, 12, 8, -0.3, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(rx + 10, -46, 12, 8, 0.3, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#fff3d6';
+          ctx.beginPath(); ctx.arc(rx - 11, -46, 2.3, 0, Math.PI * 2); ctx.arc(rx + 11, -46, 2.3, 0, Math.PI * 2); ctx.fill();
+        });
+      }
+    }
+
+    // 6. WILD BOUNCY COIL SPRINGS (MEDUSA CURLS)
+    else if (style === 'springs') {
+      if (layer === 'front') {
+        ctx.lineCap = 'round';
+        const angles = [-2.5, -2.05, -1.65, -1.25, -0.85, -0.45];
+        angles.forEach((a, idx) => {
+          const wob = Math.sin(t * 5 + idx * 1.3) * 0.14;
+          ctx.save(); ctx.translate(Math.cos(a) * 44, -14 + Math.sin(a) * 42); ctx.rotate(a + Math.PI / 2 + wob);
+          ctx.strokeStyle = '#3d1f0d'; ctx.lineWidth = 11;
+          ctx.beginPath(); ctx.moveTo(0, 0);
+          for (let k = 1; k <= 5; k++) ctx.quadraticCurveTo((k % 2 === 0 ? -16 : 16), -k * 12 + 6, 0, -k * 12);
+          ctx.stroke();
+          ctx.strokeStyle = '#995c34'; ctx.lineWidth = 6; ctx.stroke();
+          ctx.restore();
+        });
+      }
+    }
+
+    // 7. TROPICAL PINEAPPLE UPDO!
+    else if (style === 'pineapple') {
+      if (layer === 'front') {
+        // Green spiky crown leaves on top
+        const leaves = [[-26, -118], [-12, -138], [2, -144], [16, -136], [30, -116]];
+        leaves.forEach(([lx, ly], i) => {
+          ctx.fillStyle = i % 2 === 0 ? '#2b9348' : '#55a630';
+          ctx.strokeStyle = '#145224'; ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.moveTo(0, -96); ctx.quadraticCurveTo(lx * 0.5 + sway, ly + 12, lx + sway, ly);
+          ctx.quadraticCurveTo(lx * 0.2, -98, 0, -96); ctx.fill(); ctx.stroke();
+        });
+        // Golden pineapple hair body with crisscross weave!
+        const pg = ctx.createRadialGradient(-12, -74, 8, 0, -68, 48);
+        pg.addColorStop(0, '#ffe169'); pg.addColorStop(0.6, '#eda426'); pg.addColorStop(1, '#ad620a');
+        ctx.fillStyle = pg; ctx.strokeStyle = '#7d4406'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.ellipse(0, -68, 42, 34, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.save(); ctx.beginPath(); ctx.ellipse(0, -68, 42, 34, 0, 0, Math.PI * 2); ctx.clip();
+        ctx.strokeStyle = 'rgba(130, 65, 5, 0.45)'; ctx.lineWidth = 2;
+        for (let d = -60; d <= 60; d += 14) {
+          ctx.beginPath(); ctx.moveTo(d, -104); ctx.lineTo(d + 45, -30); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(d + 45, -104); ctx.lineTo(d, -30); ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    // 8. MASSIVE ROCKABILLY ELVIS POMPADOUR
+    else if (style === 'elvis') {
+      if (layer === 'front') {
+        const g = ctx.createRadialGradient(-16, -68, 10, 0, -56, 72);
+        g.addColorStop(0, '#444b66'); g.addColorStop(0.4, '#1b1f2e'); g.addColorStop(1, '#090b12');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(-46, -12);
+        ctx.bezierCurveTo(-56, -54, -46, -102, 10, -98);
+        ctx.bezierCurveTo(64, -94, 72, -52, 46, -14);
+        ctx.quadraticCurveTo(22, -46, -14, -36);
+        ctx.quadraticCurveTo(-36, -30, -46, -12);
+        ctx.closePath(); ctx.fill();
+        // Glossy blue-white pompadour shine + dangling front curl
+        ctx.strokeStyle = 'rgba(195, 220, 255, 0.42)'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(-22, -74); ctx.quadraticCurveTo(10, -86, 36, -68); ctx.stroke();
+        ctx.strokeStyle = '#11141f'; ctx.lineWidth = 7;
+        ctx.beginPath(); ctx.moveTo(-8, -40); ctx.quadraticCurveTo(-18, -22, -4, -18); ctx.stroke();
+      }
+    }
+
+    // 9. SLEEK RAINBOW PAGEBOY BOB
+    else if (style === 'rainbow_bob') {
+      const cols = ['#ff4d6d', '#ff9f1c', '#ffd166', '#06d6a0', '#118ab2', '#9b5de5'];
+      if (layer === 'back') {
+        ctx.fillStyle = '#3a1f5d';
+        ctx.beginPath();
+        ctx.moveTo(-64, 34); ctx.bezierCurveTo(-70, -40, -54, -70, 0, -70);
+        ctx.bezierCurveTo(54, -70, 70, -40, 64, 34); ctx.quadraticCurveTo(0, 46, -64, 34); ctx.fill();
+      } else {
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(-56, 26); ctx.bezierCurveTo(-64, -48, -42, -68, 0, -68);
+        ctx.bezierCurveTo(42, -68, 64, -48, 56, 26);
+        ctx.lineTo(42, 22); ctx.bezierCurveTo(46, -24, 34, -34, 0, -34);
+        ctx.bezierCurveTo(-34, -34, -46, -24, -42, 22); ctx.closePath(); ctx.clip();
+        cols.forEach((col, i) => {
+          ctx.fillStyle = col;
+          ctx.fillRect(-66 + i * 22, -72, 23, 108);
+        });
+        // Gloss band across bangs
+        ctx.fillStyle = 'rgba(255,255,255,0.28)';
+        ctx.fillRect(-52, -48, 104, 8);
+        ctx.restore();
+      }
+    }
+
+    // 10. STIFF HORIZONTAL PIPPI BRAIDS STICKING OUT!
+    else if (style === 'pippi_braids') {
+      if (layer === 'back') {
+        [-1, 1].forEach(side => {
+          const tipY = -28 + Math.sin(t * 4.5 + side) * 6;
+          for (let k = 0; k < 5; k++) {
+            const bx = side * (46 + k * 14);
+            const by = -20 + (tipY + 20) * (k / 5);
+            ctx.fillStyle = k % 2 === 0 ? '#e36414' : '#b84209';
+            ctx.beginPath(); ctx.ellipse(bx, by, 10, 7.5, side * -0.15, 0, Math.PI * 2); ctx.fill();
+          }
+          // Ribbon at tip
+          const tx = side * 112;
+          ctx.fillStyle = '#00d2ff';
+          ctx.beginPath(); ctx.ellipse(tx, tipY - 7, 8, 5, 0.3, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(tx, tipY + 7, 8, 5, -0.3, 0, Math.PI * 2); ctx.fill();
+        });
+      } else {
+        ctx.fillStyle = '#d95614';
+        ctx.beginPath(); ctx.moveTo(-48, -14); ctx.bezierCurveTo(-48, -62, 0, -70, 48, -14);
+        ctx.quadraticCurveTo(0, -40, -48, -14); ctx.fill();
+      }
+    }
+
+    // 11. SOFT-SERVE ICE CREAM SWIRL WITH CHERRY ON TOP!
+    else if (style === 'icecream') {
+      if (layer === 'front') {
+        const layers = [
+          { y: -48, rx: 48, ry: 20, c1: '#ffd6e8', c2: '#ff8fb8' },
+          { y: -70, rx: 38, ry: 18, c1: '#e0c3fc', c2: '#b28dff' },
+          { y: -92, rx: 27, ry: 16, c1: '#c8f7dc', c2: '#6bdba0' },
+          { y: -112, rx: 15, ry: 14, c1: '#fff1b8', c2: '#ffd166' }
+        ];
+        layers.forEach(l => {
+          const g = ctx.createLinearGradient(-l.rx, l.y, l.rx, l.y);
+          g.addColorStop(0, l.c1); g.addColorStop(1, l.c2);
+          ctx.fillStyle = g; ctx.strokeStyle = 'rgba(80,25,60,0.22)'; ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.ellipse(0, l.y, l.rx, l.ry, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        });
+        // Glossy red cherry & stem on top!
+        ctx.strokeStyle = '#38761d'; ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.moveTo(0, -126); ctx.quadraticCurveTo(8, -140, 16, -138); ctx.stroke();
+        ctx.fillStyle = '#d90429';
+        ctx.beginPath(); ctx.arc(0, -126, 11, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.75)';
+        ctx.beginPath(); ctx.arc(-4, -130, 3.2, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    // 12. ROYAL HEART-SHAPED BRAIDED CROWN WITH PEARLS
+    else if (style === 'crown_braid') {
+      if (layer === 'front') {
+        const g = ctx.createLinearGradient(0, -120, 0, -35);
+        g.addColorStop(0, '#f5cc6c'); g.addColorStop(1, '#b57b1e');
+        ctx.fillStyle = g; ctx.strokeStyle = '#754909'; ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, -40);
+        ctx.bezierCurveTo(-58, -52, -62, -112, -22, -112);
+        ctx.bezierCurveTo(-6, -112, 0, -96, 0, -92);
+        ctx.bezierCurveTo(0, -96, 6, -112, 22, -112);
+        ctx.bezierCurveTo(62, -112, 58, -52, 0, -40);
+        ctx.fill(); ctx.stroke();
+        // Pearl pins tracing the heart
+        ctx.fillStyle = '#fff9f0';
+        [[-36, -86], [-24, -102], [0, -86], [24, -102], [36, -86], [-18, -56], [18, -56]].forEach(([px, py]) => {
+          ctx.beginPath(); ctx.arc(px, py, 4.2, 0, Math.PI * 2); ctx.fill();
+        });
+      }
+    }
+
+    // 13. COZY BIRD'S NEST WITH SPECKLED EGGS & LITTLE BLUEBIRD!
+    else if (style === 'bird_nest') {
+      if (layer === 'front') {
+        // Woven messy twigs & hair nest
+        ctx.fillStyle = '#7a4f2b'; ctx.strokeStyle = '#472a12'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.ellipse(0, -56, 56, 26, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.strokeStyle = '#a37143'; ctx.lineWidth = 2.4;
+        for (let tw = 0; tw < 12; tw++) {
+          const y = -68 + (tw % 4) * 7;
+          ctx.beginPath(); ctx.moveTo(-48 + (tw * 7) % 30, y); ctx.lineTo(15 + (tw * 11) % 38, y + (tw % 2 ? 6 : -6)); ctx.stroke();
+        }
+        // Two speckled blue eggs
+        ctx.fillStyle = '#a8e6cf';
+        ctx.beginPath(); ctx.ellipse(-18, -76, 9, 12, -0.2, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(-4, -75, 9, 12, 0.15, 0, Math.PI * 2); ctx.fill();
+        // Cute chirping little bluebird peeking out!
+        const bob = Math.abs(Math.sin(t * 4)) * 3;
+        ctx.save(); ctx.translate(20, -84 - bob);
+        ctx.fillStyle = '#29b6f6';
+        ctx.beginPath(); ctx.ellipse(0, 0, 16, 13, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(8, -12, 10, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffb703';
+        ctx.beginPath(); ctx.moveTo(16, -13); ctx.lineTo(25, -10); ctx.lineTo(16, -7); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(11, -14, 2.2, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // 14. ELECTRIC SUNBURST SPIKES
+    else if (style === 'electric_sun') {
+      if (layer === 'back') {
+        const g = ctx.createRadialGradient(0, -30, 20, 0, -30, 118);
+        g.addColorStop(0, '#ffea00'); g.addColorStop(0.55, '#ff7b00'); g.addColorStop(1, '#d90429');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        for (let i = 0; i < 24; i++) {
+          const a = Math.PI * 0.92 + (i / 23) * Math.PI * 1.16;
+          const r = i % 2 === 0 ? 114 + Math.sin(t * 9 + i) * 4 : 62;
+          const x = Math.cos(a) * r;
+          const y = -14 + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.closePath(); ctx.fill();
+      } else {
+        ctx.fillStyle = '#ff9500';
+        ctx.beginPath(); ctx.moveTo(-46, -18); ctx.quadraticCurveTo(0, -54, 46, -18);
+        ctx.quadraticCurveTo(0, -34, -46, -18); ctx.fill();
+      }
+    }
+
+    // 15. BEADED COLORFUL DREADLOCKS
+    else if (style === 'dreads') {
+      const beadCols = ['#ffd166', '#06d6a0', '#ff4d6d', '#00d2ff'];
+      if (layer === 'back') {
+        for (let i = -4; i <= 4; i++) {
+          const x = i * 16;
+          const sw = Math.sin(t * 2.5 + i) * 4;
+          ctx.strokeStyle = '#3b2216'; ctx.lineWidth = 11; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(x * 0.7, -38); ctx.quadraticCurveTo(x + sw, 0, x * 1.1 + sw, 46); ctx.stroke();
+          ctx.fillStyle = beadCols[Math.abs(i) % beadCols.length];
+          ctx.fillRect(x * 1.05 + sw - 5, 22 + (Math.abs(i) % 2) * 8, 10, 7);
+        }
+      } else {
+        for (let i = -3; i <= 3; i++) {
+          ctx.fillStyle = '#4f2e1e';
+          ctx.beginPath(); ctx.ellipse(i * 14, -46 + Math.abs(i) * 4, 9, 13, i * 0.15, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    }
+
+    // 16. 18TH-CENTURY POWDERED BAROQUE WIG WITH MINI SAILBOAT!
+    else if (style === 'baroque_ship') {
+      if (layer === 'back') {
+        ctx.fillStyle = '#d9d4cc';
+        [-52, 52].forEach(sx => {
+          for (let r = 0; r < 3; r++) {
+            ctx.beginPath(); ctx.ellipse(sx, -12 + r * 20, 17, 12, 0, 0, Math.PI * 2); ctx.fill();
+          }
+        });
+      } else {
+        const wg = ctx.createRadialGradient(-12, -78, 10, 0, -68, 66);
+        wg.addColorStop(0, '#fcfaf7'); wg.addColorStop(0.65, '#e3ddd3'); wg.addColorStop(1, '#b5aca0');
+        ctx.fillStyle = wg; ctx.strokeStyle = '#8f867a'; ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-48, -14); ctx.bezierCurveTo(-56, -78, -32, -108, 0, -108);
+        ctx.bezierCurveTo(32, -108, 56, -78, 48, -14);
+        ctx.quadraticCurveTo(0, -44, -48, -14); ctx.fill(); ctx.stroke();
+        // Miniature wooden sailboat sailing right on top of the wig!
+        ctx.save(); ctx.translate(0, -106); ctx.rotate(Math.sin(t * 2.4) * 0.08);
+        ctx.fillStyle = '#8d4925';
+        ctx.beginPath(); ctx.moveTo(-22, 0); ctx.lineTo(22, 0); ctx.lineTo(14, 10); ctx.lineTo(-14, 10); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#4a2511'; ctx.fillRect(-1.5, -34, 3, 34);
+        ctx.fillStyle = '#fff5e0'; ctx.strokeStyle = '#c4a682'; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(2, -32); ctx.quadraticCurveTo(22, -20, 2, -6); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#e63946';
+        ctx.beginPath(); ctx.moveTo(-1, -34); ctx.lineTo(-14, -30); ctx.lineTo(-1, -26); ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // 17. ULTRA-ROUND GLOSSY MUSHROOM BOWL CUT
+    else if (style === 'mushroom') {
+      if (layer === 'front') {
+        const g = ctx.createRadialGradient(-18, -52, 8, 0, -42, 72);
+        g.addColorStop(0, '#965c36'); g.addColorStop(0.55, '#5e3218'); g.addColorStop(1, '#2e1508');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(-58, -18);
+        ctx.bezierCurveTo(-64, -74, -34, -84, 0, -84);
+        ctx.bezierCurveTo(34, -84, 64, -74, 58, -18);
+        ctx.quadraticCurveTo(0, -24, -58, -18);
+        ctx.closePath(); ctx.fill();
+        // Glossy halo ring highlight
+        ctx.strokeStyle = 'rgba(255, 224, 185, 0.35)'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(-38, -46); ctx.quadraticCurveTo(0, -60, 38, -46); ctx.stroke();
+      }
+    }
+
+    // 18. HAIR SCULPTED INTO A GIANT GINGER BOW!
+    else if (style === 'giant_bow') {
+      if (layer === 'front') {
+        const g = ctx.createLinearGradient(-65, -90, 65, -45);
+        g.addColorStop(0, '#ff9248'); g.addColorStop(0.5, '#d9571c'); g.addColorStop(1, '#9c3208');
+        ctx.fillStyle = g; ctx.strokeStyle = '#6e2103'; ctx.lineWidth = 2;
+        // Base sweep
+        ctx.beginPath(); ctx.moveTo(-48, -14); ctx.bezierCurveTo(-48, -58, 0, -68, 48, -14);
+        ctx.quadraticCurveTo(0, -38, -48, -14); ctx.fill();
+        // Huge sculpted bow loops made of hair!
+        [-1, 1].forEach(side => {
+          ctx.beginPath();
+          ctx.moveTo(0, -72);
+          ctx.bezierCurveTo(side * 34, -124, side * 78, -98, side * 66, -64);
+          ctx.bezierCurveTo(side * 58, -42, side * 24, -52, 0, -64);
+          ctx.closePath(); ctx.fill(); ctx.stroke();
+          // Hair fold shadow inside loop
+          ctx.fillStyle = '#7d2807';
+          ctx.beginPath(); ctx.ellipse(side * 36, -74, 12, 6, side * -0.2, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = g;
+        });
+        // Center hair knot
+        drawRoundRect(-12, -84, 24, 28, 9); ctx.fill(); ctx.stroke();
+      }
+    }
+
+    // 19. GOLDEN BOUNCING VICTORIAN CORKSCREW RINGLETS
+    else if (style === 'corkscrews') {
+      const b = Math.sin(t * 4) * 3;
+      if (layer === 'back') {
+        [-1, 1].forEach(side => {
+          for (let col = 0; col < 2; col++) {
+            const cx = side * (46 + col * 18);
+            for (let k = 0; k < 5; k++) {
+              ctx.fillStyle = k % 2 === 0 ? '#f2c14e' : '#c98e22';
+              ctx.strokeStyle = '#85580b'; ctx.lineWidth = 1.4;
+              ctx.beginPath(); ctx.ellipse(cx, -18 + k * 16 + b * (k * 0.2), 13, 9, side * 0.2, 0, Math.PI * 2);
+              ctx.fill(); ctx.stroke();
+            }
+          }
+        });
+      } else {
+        ctx.fillStyle = '#e8b339';
+        ctx.beginPath(); ctx.moveTo(-48, -16); ctx.bezierCurveTo(-48, -62, 0, -72, 48, -16);
+        ctx.quadraticCurveTo(0, -34, -48, -16); ctx.fill();
+      }
+    }
+
+    // 20. EMERALD CACTUS SPIKES WITH BLOOMING PINK FLOWERS!
+    else if (style === 'cactus_bloom') {
+      if (layer === 'front') {
+        const g = ctx.createRadialGradient(-10, -72, 8, 0, -66, 62);
+        g.addColorStop(0, '#52d178'); g.addColorStop(0.6, '#238c47'); g.addColorStop(1, '#0f4d25');
+        ctx.fillStyle = g; ctx.strokeStyle = '#0c3b1c'; ctx.lineWidth = 2;
+        // Center tall cactus pad + two side arms!
+        drawRoundRect(-22, -124, 44, 78, 22); ctx.fill(); ctx.stroke();
+        drawRoundRect(-56, -98, 24, 48, 12); ctx.fill(); ctx.stroke();
+        drawRoundRect(32, -94, 24, 46, 12); ctx.fill(); ctx.stroke();
+        // Cute blooming pink flowers on top of each cactus tip!
+        [[0, -126], [-44, -100], [44, -96]].forEach(([fx, fy]) => {
+          ctx.fillStyle = '#ff5d8f';
+          for (let p = 0; p < 5; p++) {
+            const a = (p / 5) * Math.PI * 2;
+            ctx.beginPath(); ctx.arc(fx + Math.cos(a) * 7, fy + Math.sin(a) * 7, 5.5, 0, Math.PI * 2); ctx.fill();
+          }
+          ctx.fillStyle = '#ffe066';
+          ctx.beginPath(); ctx.arc(fx, fy, 4.5, 0, Math.PI * 2); ctx.fill();
+        });
+      }
+    }
+
+    // 21. HIGH GLOSSY TWIN CHIGNONS WITH RED LACQUER HAIRPINS & TASSELS
+    else if (style === 'geisha_buns') {
+      if (layer === 'back') {
+        [-48, 48].forEach((bx, bi) => {
+          const side = bi === 0 ? -1 : 1;
+          // Lacquer hairpin stick
+          ctx.strokeStyle = '#d90429'; ctx.lineWidth = 4.5; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(bx - side * 24, -46); ctx.lineTo(bx + side * 34, -106); ctx.stroke();
+          // Gold bead & swaying tassel
+          ctx.fillStyle = '#ffd166';
+          ctx.beginPath(); ctx.arc(bx + side * 34, -106, 6, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#ff4d6d'; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(bx + side * 34, -100); ctx.lineTo(bx + side * 34 + sway, -76); ctx.stroke();
+          // Glossy jet bun
+          const bg = ctx.createRadialGradient(bx - 6, -78, 4, bx, -72, 28);
+          bg.addColorStop(0, '#444861'); bg.addColorStop(0.5, '#191b26'); bg.addColorStop(1, '#090a10');
+          ctx.fillStyle = bg;
+          ctx.beginPath(); ctx.arc(bx, -74, 26, 0, Math.PI * 2); ctx.fill();
+        });
+      } else {
+        ctx.fillStyle = '#181a24';
+        ctx.beginPath(); ctx.moveTo(-48, -14); ctx.bezierCurveTo(-48, -62, 0, -70, 48, -14);
+        ctx.quadraticCurveTo(0, -34, -48, -14); ctx.fill();
+      }
+    }
+
+    // 22. COTTON-CANDY PASTEL CLOUD PERM WITH STAR CLIPS
+    else if (style === 'cotton_cloud') {
+      if (layer === 'back') {
+        const g = ctx.createLinearGradient(-80, -100, 80, -10);
+        g.addColorStop(0, '#ffb3e6'); g.addColorStop(0.5, '#c2e9fb'); g.addColorStop(1, '#ffd1ff');
+        ctx.fillStyle = g;
+        [[-52, -32, 34], [-42, -74, 34], [0, -90, 38], [42, -74, 34], [52, -32, 34], [0, -52, 44]].forEach(([cx, cy, r]) => {
+          ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+        });
+      } else {
+        ctx.fillStyle = '#ffc8eb';
+        [-32, -10, 12, 34].forEach(x => {
+          ctx.beginPath(); ctx.arc(x, -42 + Math.abs(x) * 0.14, 16, 0, Math.PI * 2); ctx.fill();
+        });
+        // Twinkling yellow star clips!
+        [[-36, -68], [26, -80], [44, -44]].forEach(([sx, sy]) => {
+          ctx.fillStyle = '#ffe066'; ctx.strokeStyle = '#c98e14'; ctx.lineWidth = 1.4;
+          drawStar(sx, sy, 10, 5, 0.48); ctx.fill(); ctx.stroke();
+        });
+      }
+    }
+  }
+
+  // --- REALISTIC EXPRESSIVE SALON CLIENT RENDERER ---
+  function drawClient(c, t) {
+    const s = c.scale;
+    const p = c.mood !== 'idle' ? Math.min(1, c.moodT / c.moodDur) : 0;
+    const isBald = c.hair === 'bald';
+    const isHappy = c.mood === 'happy';
+    const isGrumpy = c.mood === 'grumpy' || isBald;
+
+    const breath = Math.sin(t * 2.2 + c.id * 1.4) * 2;
+    let bodyBob = 0, headTilt = 0, headShakeX = 0;
+
+    if (isHappy) {
+      bodyBob = -Math.abs(Math.sin(p * Math.PI * 4)) * 10;
+      headTilt = Math.sin(p * Math.PI * 4) * 0.08;
+    } else if (c.mood === 'grumpy') {
+      headShakeX = Math.sin(p * Math.PI * 10) * 8 * (1 - p);
+      headTilt = Math.sin(p * Math.PI * 8) * 0.07 * (1 - p);
+    }
+
+    ctx.save();
+    ctx.translate(c.x, c.y);
+    ctx.scale(s, s);
+
+    // 1. Plush Tufted Leather Salon Chair Backrest behind client
+    const chairG = ctx.createLinearGradient(-85, -130, 85, 0);
+    chairG.addColorStop(0, c.chairCol);
+    chairG.addColorStop(1, '#1c0f18');
+    ctx.fillStyle = chairG;
+    drawRoundRect(-84, -124, 168, 124, 34);
+    ctx.fill();
+    ctx.strokeStyle = '#d49d46'; ctx.lineWidth = 3.5;
+    drawRoundRect(-84, -124, 168, 124, 34);
+    ctx.stroke();
+
+    // 2. Draped Patterned Salon Cape & Shoulders
+    ctx.save();
+    ctx.translate(0, bodyBob - c.hover * 6);
+
+    const capeG = ctx.createRadialGradient(-20, -60, 12, 0, -35, 115);
+    capeG.addColorStop(0, c.capeA);
+    capeG.addColorStop(1, c.capeB);
+    ctx.fillStyle = capeG;
+    ctx.beginPath();
+    ctx.moveTo(-104, 4);
+    ctx.bezierCurveTo(-102, -62, -62, -92, 0, -94 + breath * 0.5);
+    ctx.bezierCurveTo(62, -92, 102, -62, 104, 4);
+    ctx.closePath();
+    ctx.fill();
+
+    // Stylized fabric patterns & realistic folds on salon cape
+    ctx.save();
+    ctx.clip();
+    if (c.gender === 'uncle') {
+      // Barbershop vintage stripes
+      ctx.fillStyle = 'rgba(255, 232, 200, 0.14)';
+      for (let sx = -100; sx < 110; sx += 24) ctx.fillRect(sx, -100, 10, 110);
+    } else if (c.gender === 'aunt1') {
+      // Golden polka dots
+      ctx.fillStyle = 'rgba(242, 195, 91, 0.2)';
+      for (let gx = -84; gx <= 84; gx += 28) {
+        for (let gy = -78; gy <= -8; gy += 26) {
+          ctx.beginPath(); ctx.arc(gx + (gy % 52 === 0 ? 12 : 0), gy, 4.5, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    } else {
+      // Stylish chevron stripes
+      ctx.strokeStyle = 'rgba(255, 175, 140, 0.22)'; ctx.lineWidth = 3;
+      for (let cy = -82; cy <= 10; cy += 22) {
+        ctx.beginPath();
+        ctx.moveTo(-105, cy); ctx.lineTo(-50, cy + 14); ctx.lineTo(0, cy); ctx.lineTo(50, cy + 14); ctx.lineTo(105, cy);
+        ctx.stroke();
+      }
+    }
+    // Soft cloth drape shadows
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.22)'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(-48, -76); ctx.quadraticCurveTo(-58, -32, -68, 4); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(48, -76); ctx.quadraticCurveTo(58, -32, 68, 4); ctx.stroke();
+    ctx.restore();
+
+    // Crisp salon neck strip & collar clasp
+    ctx.fillStyle = '#f5e8d3';
+    ctx.beginPath(); ctx.ellipse(0, -88 + breath * 0.5, 34, 14, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = c.capeAccent; ctx.lineWidth = 2.5; ctx.stroke();
+
+    // Uncle's peeking dapper bow tie or Aunt's pearl necklace!
+    if (c.gender === 'uncle') {
+      ctx.fillStyle = '#e09f3e';
+      ctx.beginPath(); ctx.moveTo(0, -82); ctx.lineTo(-18, -91); ctx.lineTo(-18, -73); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(0, -82); ctx.lineTo(18, -91); ctx.lineTo(18, -73); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#9e2a2b'; ctx.beginPath(); ctx.arc(0, -82, 4.5, 0, Math.PI * 2); ctx.fill();
+    } else if (c.gender === 'aunt1') {
+      for (let k = -3; k <= 3; k++) {
+        ctx.fillStyle = '#fff5e4';
+        ctx.beginPath(); ctx.arc(k * 9.5, -78 + Math.abs(k) * -1.4, 4.4, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    // Anatomical Shaded Neck
+    const neckG = ctx.createLinearGradient(-20, -110, 20, -86);
+    neckG.addColorStop(0, c.skinDark); neckG.addColorStop(0.5, c.skinMid); neckG.addColorStop(1, c.skinDark);
+    ctx.fillStyle = neckG;
+    drawRoundRect(-21, -118 + breath * 0.5, 42, 34, 10);
+    ctx.fill();
+    // Chin cast shadow on neck
+    ctx.fillStyle = 'rgba(110, 50, 35, 0.34)';
+    ctx.beginPath(); ctx.ellipse(0, -104 + breath * 0.5, 22, 10, 0, 0, Math.PI * 2); ctx.fill();
+
+    // --- HEAD GROUP (origin at center of face: y = -152) ---
+    ctx.save();
+    ctx.translate(headShakeX, -152 + breath);
+    ctx.rotate(headTilt);
+
+    // 3A. BACK LAYER OF HAIRSTYLE (behind ears & head!)
+    ctx.save();
+    const hScale = c.hairPop < 1 ? (1 + Math.sin(c.hairPop * Math.PI) * 0.25) * Math.min(1, c.hairPop * 1.4) : 1;
+    ctx.scale(hScale, hScale);
+    drawHairstyle(c.hair, 'back', t, c.gender);
+    ctx.restore();
+
+    // 3B. Realistic Ears with inner folds & Earrings
+    [-46, 46].forEach((ex, ei) => {
+      ctx.fillStyle = c.skinMid;
+      ctx.beginPath(); ctx.ellipse(ex, 4, 10, 15, ei === 0 ? -0.1 : 0.1, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = c.skinDark; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(ex + (ei === 0 ? 1 : -1), 4, 5.5, -1, 2); ctx.stroke();
+
+      // Character earrings
+      if (c.gender === 'aunt1') {
+        ctx.strokeStyle = '#f2c35b'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(ex + (ei === 0 ? -2 : 2), 20, 9, 0, Math.PI * 2); ctx.stroke();
+      } else if (c.gender === 'aunt2') {
+        ctx.fillStyle = '#2ec4b6'; ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(ex, 16); ctx.lineTo(ex - 6, 26); ctx.lineTo(ex, 34); ctx.lineTo(ex + 6, 26); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+      }
+    });
+
+    // 3C. Realistic Sculpted Head Shape (Distinct per character!)
+    const faceG = ctx.createRadialGradient(-14, -18, 10, 0, 2, 68);
+    faceG.addColorStop(0, c.skinLight);
+    faceG.addColorStop(0.62, c.skinMid);
+    faceG.addColorStop(1, c.skinDark);
+    ctx.fillStyle = faceG;
+    ctx.beginPath();
+    if (c.gender === 'uncle') {
+      // Strong square-jawed expressive uncle face
+      ctx.moveTo(0, -54);
+      ctx.bezierCurveTo(38, -54, 48, -28, 46, 6);
+      ctx.bezierCurveTo(45, 34, 28, 52, 0, 54);
+      ctx.bezierCurveTo(-28, 52, -45, 34, -46, 6);
+      ctx.bezierCurveTo(-48, -28, -38, -54, 0, -54);
+    } else if (c.gender === 'aunt1') {
+      // Warm round rosy-cheeked auntie
+      ctx.moveTo(0, -54);
+      ctx.bezierCurveTo(38, -54, 50, -24, 48, 8);
+      ctx.bezierCurveTo(46, 38, 26, 52, 0, 52);
+      ctx.bezierCurveTo(-26, 52, -46, 38, -48, 8);
+      ctx.bezierCurveTo(-50, -24, -38, -54, 0, -54);
+    } else {
+      // Heart-shaped lively fashion auntie
+      ctx.moveTo(0, -54);
+      ctx.bezierCurveTo(38, -54, 48, -26, 45, 4);
+      ctx.bezierCurveTo(42, 32, 20, 50, 0, 52);
+      ctx.bezierCurveTo(-20, 50, -42, 32, -45, 4);
+      ctx.bezierCurveTo(-48, -26, -38, -54, 0, -54);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    // Shiny Bald Scalp Gleam + Twinkling Star when shaved bald!
+    if (isBald) {
+      const shine = ctx.createRadialGradient(-14, -36, 2, -14, -36, 26);
+      shine.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
+      shine.addColorStop(0.5, 'rgba(255, 245, 230, 0.3)');
+      shine.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = shine;
+      ctx.beginPath(); ctx.ellipse(-14, -36, 24, 13, -0.32, 0, Math.PI * 2); ctx.fill();
+
+      // Twinkling gleam star on shiny bald pate!
+      const gl = 0.65 + 0.35 * Math.sin(t * 7 + c.id);
+      ctx.fillStyle = `rgba(255, 255, 255, ${gl})`;
+      drawStar(-18, -39, 10 * gl, 4, 0.25);
+      ctx.fill();
+    }
+
+    // Soft Rosy Cheeks (and freckles for Aunt 2!)
+    ctx.fillStyle = isGrumpy ? 'rgba(225, 72, 72, 0.45)' : c.cheek;
+    ctx.beginPath(); ctx.ellipse(-28, 14, 13, 8, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(28, 14, 13, 8, 0, 0, Math.PI * 2); ctx.fill();
+
+    if (c.gender === 'aunt2') {
+      ctx.fillStyle = 'rgba(165, 88, 52, 0.45)';
+      [[-28, 10], [-22, 13], [-32, 15], [28, 10], [22, 13], [32, 15]].forEach(([fx, fy]) => {
+        ctx.beginPath(); ctx.arc(fx, fy, 1.4, 0, Math.PI * 2); ctx.fill();
+      });
+    } else if (c.gender === 'aunt1') {
+      // Classic beauty mark!
+      ctx.fillStyle = '#3d1e14';
+      ctx.beginPath(); ctx.arc(22, 24, 2, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // 3D. Expressive Realistic Eyes (track cursor, blink, squint when grumpy, sparkle when happy!)
+    const look = getLookOffset(c.x, c.y - 154 * s, 3.6);
+    [-19, 19].forEach((ex, ei) => {
+      const ey = -4;
+      if (isHappy && p < 0.7) {
+        // Joyful laughing crescent eyes!
+        ctx.strokeStyle = '#331c14'; ctx.lineWidth = 3.2; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.arc(ex, ey + 3, 10, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+      } else if (c.blink > 0) {
+        ctx.strokeStyle = '#331c14'; ctx.lineWidth = 2.6; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(ex - 10, ey); ctx.quadraticCurveTo(ex, ey + 4, ex + 10, ey); ctx.stroke();
+      } else {
+        // Almond sclera
+        ctx.fillStyle = '#fdf8f2';
+        ctx.beginPath(); ctx.ellipse(ex, ey, 11.5, isGrumpy ? 7.5 : 9.2, 0, 0, Math.PI * 2); ctx.fill();
+        // Detailed colored iris
+        const ix = ex + look.x;
+        const iy = ey + look.y + (isGrumpy ? 1 : 0);
+        const ig = ctx.createRadialGradient(ix, iy, 1, ix, iy, 6.2);
+        ig.addColorStop(0, '#111'); ig.addColorStop(0.45, c.eyeCol); ig.addColorStop(1, '#1a1a24');
+        ctx.fillStyle = ig;
+        ctx.beginPath(); ctx.arc(ix, iy, 6, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#0c0c12';
+        ctx.beginPath(); ctx.arc(ix, iy, 3, 0, Math.PI * 2); ctx.fill();
+        // Wet corneal catchlight
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(ix - 2, iy - 2.2, 2.1, 0, Math.PI * 2); ctx.fill();
+
+        // Eyelids & lashes
+        ctx.strokeStyle = '#29150e'; ctx.lineWidth = c.gender === 'uncle' ? 2.2 : 2.8; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.ellipse(ex, ey, 11.5, isGrumpy ? 7.5 : 9.2, 0, Math.PI * 1.05, Math.PI * 1.95); ctx.stroke();
+        if (c.gender !== 'uncle') {
+          const dir = ei === 0 ? -1 : 1;
+          ctx.beginPath(); ctx.moveTo(ex + dir * 10, ey - 3); ctx.lineTo(ex + dir * 15, ey - 7); ctx.stroke();
+        }
+        // Angry half-closed upper lid when bald/grumpy
+        if (isGrumpy) {
+          ctx.fillStyle = c.skinMid;
+          ctx.beginPath();
+          ctx.moveTo(ex - 13, ey - 10); ctx.lineTo(ex + 13, ey - 10);
+          ctx.lineTo(ex + 13, ei === 0 ? ey - 1 : ey - 5);
+          ctx.lineTo(ex - 13, ei === 0 ? ey - 5 : ey - 1);
+          ctx.closePath(); ctx.fill();
+        }
+      }
+
+      // Expressive Eyebrows!
+      const browCol = c.gender === 'uncle' ? '#3d2419' : (c.gender === 'aunt2' ? '#8c3f1c' : '#59301a');
+      ctx.strokeStyle = browCol;
+      ctx.lineWidth = c.gender === 'uncle' ? 5.2 : 3.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      if (isGrumpy) {
+        // Deeply furrowed indignant V-brows!
+        if (ei === 0) { ctx.moveTo(ex - 12, ey - 16); ctx.lineTo(ex + 11, ey - 8); }
+        else { ctx.moveTo(ex - 11, ey - 8); ctx.lineTo(ex + 12, ey - 16); }
+      } else if (isHappy) {
+        ctx.moveTo(ex - 11, ey - 16); ctx.quadraticCurveTo(ex, ey - 24, ex + 11, ey - 16);
+      } else {
+        ctx.moveTo(ex - 11, ey - 14); ctx.quadraticCurveTo(ex, ey - 19, ex + 11, ey - 14);
+      }
+      ctx.stroke();
+    });
+
+    // 3E. Sculpted Realistic Nose (soft shadow & highlight)
+    ctx.fillStyle = 'rgba(165, 92, 68, 0.34)';
+    ctx.beginPath(); ctx.ellipse(0, 12, c.gender === 'uncle' ? 9 : 7, 5.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = c.skinDark; ctx.lineWidth = 2; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, -4); ctx.quadraticCurveTo(3, 6, 6, 11);
+    ctx.quadraticCurveTo(0, 16, -6, 11);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 245, 235, 0.42)';
+    ctx.beginPath(); ctx.ellipse(-1.5, 8, 2.5, 4, 0, 0, Math.PI * 2); ctx.fill();
+
+    // 3F. Expressive Mouth (Big happy grin, relaxed smile, or hilarious indignant grimace!)
+    ctx.save();
+    ctx.translate(0, 29);
+    if (isHappy) {
+      // Big open joyful laugh!
+      ctx.fillStyle = '#731628';
+      ctx.beginPath(); ctx.moveTo(-16, -2); ctx.quadraticCurveTo(0, -5, 16, -2);
+      ctx.quadraticCurveTo(14, 15, 0, 16); ctx.quadraticCurveTo(-14, 15, -16, -2); ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-11, -3, 22, 5);
+      ctx.fillStyle = '#e85d75';
+      ctx.beginPath(); ctx.ellipse(0, 11, 7, 4, 0, 0, Math.PI * 2); ctx.fill();
+    } else if (isGrumpy) {
+      // Hilarious displeased frown / wavy grimace!
+      ctx.strokeStyle = '#5c1a24'; ctx.lineWidth = 3.2; ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-15, 7);
+      ctx.bezierCurveTo(-8, -4, 8, -4, 15, 7);
+      ctx.stroke();
+      // Puffy grumpy lower lip shadow
+      ctx.fillStyle = 'rgba(130, 50, 40, 0.25)';
+      ctx.beginPath(); ctx.ellipse(0, 9, 8, 2.5, 0, 0, Math.PI * 2); ctx.fill();
+    } else {
+      // Warm friendly lipstick / smile
+      ctx.fillStyle = c.lipCol;
+      ctx.beginPath();
+      ctx.moveTo(-14, 0); ctx.quadraticCurveTo(-5, -5, 0, -2); ctx.quadraticCurveTo(5, -5, 14, 0);
+      ctx.quadraticCurveTo(0, 10, -14, 0); ctx.fill();
+    }
+    ctx.restore();
+
+    // Uncle's Bushy Expressive Handlebar Mustache (twitches when grumpy!)
+    if (c.gender === 'uncle') {
+      const mRot = isGrumpy ? -0.14 : (isHappy ? 0.12 : 0);
+      ctx.save(); ctx.translate(0, 22);
+      const mg = ctx.createLinearGradient(0, -6, 0, 12);
+      mg.addColorStop(0, '#593728'); mg.addColorStop(1, '#2b1810');
+      ctx.fillStyle = mg;
+      [-1, 1].forEach(side => {
+        ctx.save(); ctx.rotate(side * mRot);
+        ctx.beginPath();
+        ctx.moveTo(0, -4);
+        ctx.bezierCurveTo(side * 14, -10, side * 30, -4, side * 36, 4);
+        ctx.bezierCurveTo(side * 28, 12, side * 12, 8, 0, 4);
+        ctx.closePath(); ctx.fill();
+        ctx.restore();
+      });
+      ctx.restore();
+    }
+
+    // Aunt 1's Glamorous Cat-Eye Spectacles!
+    if (c.gender === 'aunt1') {
+      ctx.strokeStyle = '#d49d46'; ctx.lineWidth = 2.8;
+      ctx.fillStyle = 'rgba(230, 248, 255, 0.16)';
+      [-19, 19].forEach((gx, gi) => {
+        const dir = gi === 0 ? -1 : 1;
+        ctx.beginPath();
+        ctx.moveTo(gx - dir * 13, -10);
+        ctx.quadraticCurveTo(gx, -17, gx + dir * 18, -15);
+        ctx.quadraticCurveTo(gx + dir * 16, 8, gx, 8);
+        ctx.quadraticCurveTo(gx - dir * 14, 8, gx - dir * 13, -10);
+        ctx.fill(); ctx.stroke();
+      });
+      ctx.beginPath(); ctx.moveTo(-6, -8); ctx.quadraticCurveTo(0, -11, 6, -8); ctx.stroke();
+    }
+
+    // 3G. FRONT LAYER OF HAIRSTYLE (bangs, towers, props, ribbons!)
+    ctx.save();
+    ctx.scale(hScale, hScale);
+    drawHairstyle(c.hair, 'front', t, c.gender);
+    ctx.restore();
+
+    // 3H. ANIMATED STYLING TOOLS DURING REACTIONS!
+    // Golden snapping scissors during Happy styling (first 0.45s)
+    if (isHappy && p < 0.38) {
+      const sp = p / 0.38;
+      const snip = Math.abs(Math.sin(sp * Math.PI * 4)) * 0.42;
+      ctx.save();
+      ctx.translate(46 - sp * 28, -72 - Math.sin(sp * Math.PI) * 20);
+      ctx.rotate(-0.55);
+      // Two golden scissor blades
+      [-1, 1].forEach(b => {
+        ctx.save(); ctx.rotate(b * snip);
+        ctx.fillStyle = '#ffe082'; ctx.strokeStyle = '#996515'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-34, b * 4); ctx.lineTo(-30, b * -3); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.strokeStyle = '#f2c35b'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(14, b * 8, 7, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+      });
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, 0, 2.5, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
+    // Buzzing Chrome Electric Clipper zipping across scalp during Bald Shave!
+    if (c.mood === 'grumpy' && p < 0.46) {
+      const cp = p / 0.46;
+      const cx = -56 + cp * 116;
+      const cy = -58 + Math.sin(cp * Math.PI) * -10 + Math.sin(t * 90) * 2.5;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(0.4 + Math.sin(t * 80) * 0.08);
+      // Clipper metallic teeth
+      ctx.fillStyle = '#dce6eb';
+      ctx.fillRect(-14, 8, 28, 8);
+      // Red & chrome handle
+      const clG = ctx.createLinearGradient(-12, -26, 12, 8);
+      clG.addColorStop(0, '#e63946'); clG.addColorStop(1, '#7a121b');
+      ctx.fillStyle = clG; ctx.strokeStyle = '#240b0e'; ctx.lineWidth = 1.8;
+      drawRoundRect(-12, -26, 24, 36, 7); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffd166'; ctx.fillRect(-3, -14, 6, 10);
+      ctx.restore();
+    }
+
+    ctx.restore(); // end head
+    ctx.restore(); // end body
+    ctx.restore(); // end client
+  }
+
+  // --- DEDICATED LARGE BOTTOM CATEGORY PLAQUES (ZERO OVERLAP WITH CLIENTS!) ---
+  function drawBottomPlaque(cx, label, colTop, colBot, rimCol, glowAmt) {
+    const py = H * 0.918;
+    const pw = Math.min(W * 0.305, 430);
+    const ph = Math.max(56, Math.min(82, H * 0.11));
+
+    ctx.save();
+    ctx.translate(cx, py);
+    const bump = 1 + glowAmt * 0.055;
+    ctx.scale(bump, bump);
+
+    if (glowAmt > 0.01) {
+      ctx.shadowColor = '#ffe082';
+      ctx.shadowBlur = 26 * glowAmt;
+    } else {
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+      ctx.shadowBlur = 12;
+      ctx.shadowOffsetY = 5;
+    }
+
+    const grad = ctx.createLinearGradient(0, -ph / 2, 0, ph / 2);
+    grad.addColorStop(0, colTop);
+    grad.addColorStop(1, colBot);
+    ctx.fillStyle = grad;
+    drawRoundRect(-pw / 2, -ph / 2, pw, ph, 22);
+    ctx.fill();
+
+    ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+
+    // Gloss sheen
+    const gloss = ctx.createLinearGradient(0, -ph / 2, 0, 0);
+    gloss.addColorStop(0, 'rgba(255, 255, 255, 0.22)');
+    gloss.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = gloss;
+    drawRoundRect(-pw / 2 + 4, -ph / 2 + 3, pw - 8, ph * 0.45, 16);
+    ctx.fill();
+
+    // Gold frame
+    ctx.lineWidth = 3.5; ctx.strokeStyle = rimCol;
+    drawRoundRect(-pw / 2, -ph / 2, pw, ph, 22); ctx.stroke();
+
+    ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(255, 245, 215, 0.38)';
+    drawRoundRect(-pw / 2 + 6, -ph / 2 + 6, pw - 12, ph - 12, 16); ctx.stroke();
+
+    // Side pearl studs
+    ctx.fillStyle = rimCol;
+    [-pw / 2 + 16, pw / 2 - 16].forEach(rx => {
+      ctx.beginPath(); ctx.arc(rx, 0, 4, 0, Math.PI * 2); ctx.fill();
+    });
+
+    // LARGE CRISP DYNAMICALLY FITTED FONT
+    let fs = Math.max(24, Math.min(40, Math.round(ph * 0.54)));
+    ctx.font = `900 ${fs}px 'Trebuchet MS', 'Segoe UI', sans-serif`;
+    while (ctx.measureText(label).width > pw - 48 && fs > 18) {
+      fs -= 1;
+      ctx.font = `900 ${fs}px 'Trebuchet MS', 'Segoe UI', sans-serif`;
+    }
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(18, 6, 12, 0.58)';
+    ctx.fillText(label, 0, 2.5);
+    ctx.fillStyle = '#fff8ea';
+    ctx.fillText(label, 0, 0);
+    ctx.restore();
+  }
+
+  // --- GLAM SALON VELVET-GOLD WORD PLAQUE (TOP ZONE, LARGE FONT, NO WHITE RECTANGLE!) ---
+  function drawWordCard() {
+    if (card.hidden || !currentWord) return;
+
+    // Gold velvet ribbon cords suspending plaque when at top
+    if (!card.dragging) {
+      ctx.save();
+      ctx.strokeStyle = '#e5b25d'; ctx.lineWidth = 3;
+      [-card.w * 0.32, card.w * 0.32].forEach(off => {
+        ctx.beginPath();
+        ctx.moveTo(card.homeX + off, 0);
+        ctx.lineTo(card.x + off * Math.cos(card.rot), card.y - card.h * 0.45 + off * Math.sin(card.rot));
+        ctx.stroke();
+      });
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.translate(card.x, card.y);
+    ctx.rotate(card.rot);
+    const sc = card.scale * (card.dragging ? 1.07 : 1);
+    ctx.scale(sc, sc);
+
+    const hw = card.w / 2;
+    const hh = card.h / 2;
+
+    ctx.shadowColor = 'rgba(15, 4, 14, 0.55)';
+    ctx.shadowBlur = card.dragging ? 28 : 16;
+    ctx.shadowOffsetY = card.dragging ? 15 : 7;
+
+    // Warm Champagne-Peach Vintage Salon Plaque (NOT white!)
+    const grad = ctx.createLinearGradient(0, -hh, 0, hh);
+    grad.addColorStop(0, '#ffe7c2');
+    grad.addColorStop(0.5, '#f7c58b');
+    grad.addColorStop(1, '#e09a63');
+    ctx.fillStyle = grad;
+
+    // Ornate scalloped salon mirror badge silhouette
+    ctx.beginPath();
+    ctx.moveTo(-hw + 26, -hh);
+    ctx.lineTo(hw - 26, -hh);
+    ctx.quadraticCurveTo(hw - 12, -hh + 12, hw, -hh + 22);
+    ctx.lineTo(hw, hh - 22);
+    ctx.quadraticCurveTo(hw - 12, hh - 12, hw - 26, hh);
+    ctx.lineTo(-hw + 26, hh);
+    ctx.quadraticCurveTo(-hw + 12, hh - 12, -hw, hh - 22);
+    ctx.lineTo(-hw, -hh + 22);
+    ctx.quadraticCurveTo(-hw + 12, -hh + 12, -hw + 26, -hh);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+
+    // Deep plum & gold filigree borders
+    ctx.strokeStyle = '#631d45'; ctx.lineWidth = 4; ctx.stroke();
+    ctx.strokeStyle = '#c47b27'; ctx.lineWidth = 2;
+    drawRoundRect(-hw + 11, -hh + 8, card.w - 22, card.h - 16, 15); ctx.stroke();
+
+    // Decorative side rose-gold stars
+    ctx.fillStyle = '#9e2a5c';
+    [-hw + 24, hw - 24].forEach(dx => {
+      drawStar(dx, 0, 8, 4, 0.42); ctx.fill();
+    });
+
+    // LARGE ULTRA-READABLE WORD
+    ctx.font = `900 ${card.fontSize}px 'Trebuchet MS', 'Segoe UI', sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(255, 245, 225, 0.68)';
+    ctx.fillText(currentWord.text, 0, 2.5);
+    ctx.fillStyle = '#330c22';
+    ctx.fillText(currentWord.text, 0, 0);
+    ctx.restore();
+  }
+
+  // --- DRAW PARTICLES ---
+  function drawParticles() {
+    for (const pt of particles) {
+      const k = 1 - pt.life / pt.maxLife;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, k);
+      ctx.translate(pt.x, pt.y);
+      ctx.rotate(pt.rot);
+
+      if (pt.kind === 'ring') {
+        const rad = pt.size + (pt.maxR - pt.size) * (1 - k);
+        ctx.strokeStyle = pt.color; ctx.lineWidth = 5 * k;
+        ctx.beginPath(); ctx.arc(0, 0, rad, 0, Math.PI * 2); ctx.stroke();
+      } else if (pt.kind === 'sparkle') {
+        ctx.fillStyle = pt.color;
+        drawStar(0, 0, pt.size * 1.2, 4, 0.3); ctx.fill();
+      } else if (pt.kind === 'puff' || pt.kind === 'steam') {
+        ctx.fillStyle = pt.color;
+        ctx.beginPath(); ctx.arc(0, 0, pt.size * (1.2 - k * 0.3), 0, Math.PI * 2); ctx.fill();
+      } else if (pt.kind === 'hairtuft') {
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.moveTo(-pt.size, 0);
+        ctx.quadraticCurveTo(0, -pt.size * 0.7, pt.size, 0);
+        ctx.quadraticCurveTo(0, pt.size * 0.4, -pt.size, 0);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = pt.color;
+        ctx.fillRect(-pt.size * 0.6, -pt.size * 0.35, pt.size * 1.2, pt.size * 0.7);
+      }
+      ctx.restore();
+    }
+  }
+
+  // --- MAIN LOOP ---
+  let lastTS = performance.now();
+
+  function tick(now) {
+    const dt = Math.min(0.04, (now - lastTS) / 1000);
+    lastTS = now;
+    globalTime += dt;
+
+    let advanceRound = false;
+    clients.forEach((c, idx) => {
+      const targetHover = (hoveredClient === idx && !locked) ? 1 : 0;
+      c.hover += (targetHover - c.hover) * Math.min(1, dt * 11);
+
+      if (c.hairPop < 1) c.hairPop = Math.min(1, c.hairPop + dt * 3.4);
+
+      c.nextBlink -= dt;
+      if (c.nextBlink <= 0) {
+        c.blink = 0.14;
+        c.nextBlink = 2.2 + Math.random() * 3.2;
+      }
+      if (c.blink > 0) c.blink -= dt;
+
+      if (c.mood !== 'idle') {
+        c.moodT += dt;
+        if (c.moodT >= c.moodDur) {
+          const wasHappy = c.mood === 'happy';
+          c.mood = 'idle';
+          c.moodT = 0;
+          if (wasHappy) advanceRound = true;
+        }
+      }
+    });
+
+    if (advanceRound) {
+      locked = false;
+      pickNextWord();
+    }
+
+    if (card.dragging) {
+      const targetRot = Math.max(-0.24, Math.min(0.24, card.vx * 0.00048));
+      card.rot += (targetRot - card.rot) * Math.min(1, dt * 14);
+      card.vx *= 0.85;
+    } else if (!card.hidden) {
+      const swayX = Math.sin(globalTime * 1.7) * 7;
+      const swayY = Math.cos(globalTime * 3.4) * 2.5;
+      card.vx += (card.homeX + swayX - card.x) * 95 * dt;
+      card.vy += (card.homeY + swayY - card.y) * 95 * dt;
+      card.vx *= Math.pow(0.055, dt);
+      card.vy *= Math.pow(0.055, dt);
+      card.x += card.vx * dt;
+      card.y += card.vy * dt;
+
+      const gentleRot = Math.sin(globalTime * 1.7) * 0.02 + card.vx * 0.0003;
+      card.rot += (gentleRot - card.rot) * Math.min(1, dt * 10);
+      card.scale += (1 - card.scale) * Math.min(1, dt * 10);
+    }
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const pt = particles[i];
+      pt.life += dt;
+      if (pt.life >= pt.maxLife) { particles.splice(i, 1); continue; }
+      pt.vy += pt.gravity * dt;
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.rot += pt.vrot * dt;
+    }
+
+    // Render layered scene
+    drawSalonBackground(globalTime);
+    clients.forEach(c => drawClient(c, globalTime));
+
+    drawBottomPlaque(clients[0].x, DATA[lang].labels.noun, '#168773', '#0a4d42', '#f5c75d', clients[0].hover);
+    drawBottomPlaque(clients[1].x, DATA[lang].labels.adj,  '#bf2c5d', '#6e1334', '#ffd685', clients[1].hover);
+    drawBottomPlaque(clients[2].x, DATA[lang].labels.verb, '#6d329c', '#3b155c', '#ffba69', clients[2].hover);
+
+    drawWordCard();
+    drawParticles();
+
+    requestAnimationFrame(tick);
+  }
+
+  resize();
+  refillBag();
+  pickNextWord();
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
