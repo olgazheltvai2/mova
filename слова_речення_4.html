@@ -1,0 +1,2605 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Опівнічний рейд</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #0b162c;
+    font-family: 'Trebuchet MS', 'Arial Rounded MT Bold', Arial, sans-serif;
+  }
+
+  #stage {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  #scene {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: pointer;
+    touch-action: none;
+  }
+
+  /* Верхня зона для таблички завдання — розрахована так, щоб не перекривати холодильник і кнопки */
+  #visor-wrap {
+    position: absolute;
+    top: 1.5vh;
+    left: 2vw;
+    width: calc(100vw - 340px);
+    max-width: 1180px;
+    z-index: 10;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+  }
+
+  #visor {
+    position: relative;
+    overflow: hidden;
+    padding: clamp(10px, 1.5vh, 18px) clamp(28px, 3.2vw, 50px);
+    border-radius: 34px 44px 38px 42px / 32px 36px 32px 40px;
+    background:
+      radial-gradient(circle at 14% 20%, rgba(168, 240, 255, 0.28) 0%, rgba(168, 240, 255, 0) 42%),
+      radial-gradient(circle at 86% 80%, rgba(105, 195, 255, 0.24) 0%, rgba(105, 195, 255, 0) 44%),
+      repeating-linear-gradient(125deg, rgba(255,255,255,0.05) 0 10px, transparent 10px 24px),
+      linear-gradient(145deg, #13315c 0%, #1b4978 52%, #102a4e 100%);
+    border: 4px solid #7ce3ff;
+    box-shadow:
+      0 14px 34px rgba(4, 12, 30, 0.56),
+      0 0 0 5px rgba(124, 227, 255, 0.18),
+      inset 0 6px 16px rgba(205, 248, 255, 0.3),
+      inset 0 -8px 18px rgba(5, 16, 38, 0.55);
+    transition: transform 0.34s cubic-bezier(.34,1.56,.64,1), border-color 0.3s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    max-width: 100%;
+  }
+
+  #visor.mode-sentence {
+    pointer-events: auto;
+    border-color: #ffd166;
+    background:
+      radial-gradient(circle at 18% 22%, rgba(255, 224, 130, 0.16) 0%, transparent 40%),
+      repeating-linear-gradient(-45deg, rgba(165, 228, 255, 0.05) 0 8px, transparent 8px 18px),
+      linear-gradient(145deg, #0d1d40 0%, #162e5e 52%, #0b1836 100%);
+    box-shadow:
+      0 14px 36px rgba(3, 8, 24, 0.65),
+      0 0 0 5px rgba(255, 209, 102, 0.18),
+      inset 0 6px 16px rgba(185, 232, 255, 0.22),
+      inset 0 -8px 18px rgba(4, 10, 28, 0.62);
+    padding: clamp(12px, 1.7vh, 22px) clamp(24px, 2.8vw, 42px);
+  }
+
+  #visor.pop {
+    transform: scale(1.045);
+  }
+
+  #text-stack {
+    position: relative;
+    display: inline-block;
+    max-width: 100%;
+  }
+
+  .task-layer {
+    color: #fffef5;
+    font-weight: 800;
+    line-height: 1.24;
+    text-align: center;
+    text-shadow:
+      0 3px 0 rgba(7, 20, 46, 0.72),
+      0 6px 14px rgba(0, 0, 0, 0.36);
+  }
+
+  #visor:not(.mode-sentence) .task-layer {
+    font-size: clamp(40px, 4.8vw, 68px);
+    letter-spacing: 0.07em;
+    text-transform: lowercase;
+  }
+
+  /* КРУПНИЙ текст речень у Режимі 2 */
+  #visor.mode-sentence .task-layer {
+    font-size: clamp(28px, 3.1vw, 48px);
+    letter-spacing: 0.02em;
+  }
+
+  /* 1. Змерзлий рядок без пробілів */
+  #visor.fx-frozen .task-layer {
+    font-size: clamp(26px, 2.75vw, 42px);
+    letter-spacing: 0.012em;
+    color: #e6fbff;
+    text-shadow:
+      0 0 12px rgba(114, 230, 255, 0.55),
+      0 3px 0 rgba(8, 30, 62, 0.85);
+    overflow-wrap: anywhere;
+  }
+
+  /* 2. Промінь ліхтарика */
+  #task-text-lit {
+    display: none;
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    color: #fff8c9;
+    text-shadow:
+      0 0 18px rgba(255, 224, 102, 0.8),
+      0 2px 0 rgba(35, 22, 4, 0.85);
+  }
+
+  #visor.fx-flashlight #task-text-base {
+    color: rgba(145, 192, 240, 0.25);
+    text-shadow: none;
+  }
+
+  #visor.fx-flashlight #task-text-lit {
+    display: block;
+    -webkit-mask-image: radial-gradient(circle 145px at var(--fx, 30%) var(--fy, 50%), #000 54%, transparent 100%);
+    mask-image: radial-gradient(circle 145px at var(--fx, 30%) var(--fy, 50%), #000 54%, transparent 100%);
+  }
+
+  #flashlight-glow {
+    display: none;
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(circle 152px at var(--fx, 30%) var(--fy, 50%), rgba(255, 228, 128, 0.3) 0%, rgba(255, 214, 90, 0.08) 62%, transparent 100%);
+  }
+
+  #visor.fx-flashlight #flashlight-glow {
+    display: block;
+  }
+
+  /* 3. Бурульки по верхній третині КОЖНОГО рядка (синхронізовано з line-height 1.24em) */
+  #icicles-overlay {
+    display: none;
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 4;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 62' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3C/linGradient%3E%3ClinearGradient id='ice' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23e8fcff' stop-opacity='0.96'/%3E%3Cstop offset='60%25' stop-color='%2388e0ff' stop-opacity='0.92'/%3E%3Cstop offset='100%25' stop-color='%234ab4eb' stop-opacity='0.88'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url(%23ice)' d='M0,0 L160,0 L160,11 L151,26 L142,10 L132,30 L122,12 L112,25 L102,9 L91,31 L80,12 L69,26 L58,10 L47,30 L36,12 L25,27 L14,10 L5,25 L0,14 Z'/%3E%3Cpath stroke='%23ffffff' stroke-opacity='0.75' stroke-width='1.5' fill='none' d='M25,24 L25,4 M47,27 L47,3 M91,28 L91,3 M132,27 L132,3'/%3E%3C/svg%3E");
+    background-size: 165px 1.24em;
+    background-repeat: repeat;
+    background-position: 0 0;
+  }
+
+  #visor.fx-icicles #icicles-overlay {
+    display: block;
+  }
+
+  /* 4. Морозна вертикальна решітка */
+  #frostbars-overlay {
+    display: none;
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 4;
+    background: repeating-linear-gradient(
+      90deg,
+      rgba(155, 232, 255, 0.78) 0px,
+      rgba(220, 250, 255, 0.88) 7px,
+      rgba(116, 204, 245, 0.76) 11px,
+      transparent 11px,
+      transparent 32px
+    );
+  }
+
+  #visor.fx-frostbars #frostbars-overlay {
+    display: block;
+  }
+
+  /* Мінімалістичні кнопки керування */
+  #controls {
+    position: absolute;
+    top: 1.8vh;
+    right: 1.6vw;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+
+  .frost-btn {
+    position: relative;
+    height: clamp(44px, 5.2vh, 54px);
+    min-width: clamp(44px, 5.2vh, 54px);
+    padding: 0 11px;
+    border: 3px solid rgba(186, 240, 255, 0.65);
+    border-radius: 18px 24px 20px 22px / 22px 18px 24px 20px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    font-weight: 900;
+    font-size: clamp(15px, 1.35vw, 19px);
+    letter-spacing: 0.03em;
+    box-shadow:
+      0 6px 16px rgba(3, 10, 26, 0.48),
+      inset 0 4px 8px rgba(255,255,255,0.34),
+      inset 0 -4px 8px rgba(0,0,0,0.24);
+    transition: transform 0.16s cubic-bezier(.34,1.56,.64,1), filter 0.2s, border-color 0.2s;
+    outline: none;
+  }
+
+  .frost-btn:hover {
+    transform: translateY(-2px) scale(1.06);
+    filter: brightness(1.1);
+  }
+
+  .frost-btn:active {
+    transform: translateY(2px) scale(0.94);
+  }
+
+  .frost-btn svg {
+    width: 24px;
+    height: 24px;
+    display: block;
+    pointer-events: none;
+  }
+
+  .btn-mode {
+    background: linear-gradient(145deg, #1f5f8b, #133b5c);
+    opacity: 0.72;
+  }
+
+  .btn-mode.active {
+    opacity: 1;
+    border-color: #ffe270;
+    background: linear-gradient(145deg, #ff993b, #df4e39);
+    box-shadow:
+      0 6px 18px rgba(223, 78, 57, 0.45),
+      0 0 0 3px rgba(255, 226, 112, 0.28),
+      inset 0 4px 8px rgba(255,255,255,0.42);
+  }
+
+  #btn-lang {
+    background: linear-gradient(145deg, #3c6fe0, #2347a8);
+    min-width: clamp(54px, 6vh, 66px);
+    text-transform: lowercase;
+  }
+
+  #btn-sound {
+    background: linear-gradient(145deg, #7c4fd1, #502b9c);
+  }
+
+  #btn-sound.muted {
+    background: linear-gradient(145deg, #5d697a, #3c4654);
+    opacity: 0.78;
+  }
+
+  #btn-next {
+    background: linear-gradient(145deg, #2ec97d, #138c52);
+    border-color: #b8ffda;
+  }
+
+  @media (max-width: 960px) {
+    #visor-wrap {
+      top: 8.2vh;
+      left: 3vw;
+      width: 94vw;
+    }
+    #controls {
+      top: 1.2vh;
+      right: 2vw;
+      gap: 7px;
+    }
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="scene"></canvas>
+
+  <div id="visor-wrap">
+    <div id="visor">
+      <div id="flashlight-glow"></div>
+      <div id="text-stack">
+        <div id="task-text-base" class="task-layer"></div>
+        <div id="task-text-lit" class="task-layer" aria-hidden="true"></div>
+        <div id="icicles-overlay" aria-hidden="true"></div>
+        <div id="frostbars-overlay" aria-hidden="true"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="controls">
+    <button id="btn-mode-1" class="frost-btn btn-mode active" type="button" aria-label="1">
+      <svg viewBox="0 0 28 28" fill="none">
+        <rect x="4" y="8" width="20" height="12" rx="6" fill="rgba(255,255,255,0.22)" stroke="#fff" stroke-width="2.4"/>
+        <circle cx="10" cy="14" r="2.2" fill="#fff"/>
+        <circle cx="18" cy="14" r="2.2" fill="#fff"/>
+      </svg>
+    </button>
+    <button id="btn-mode-2" class="frost-btn btn-mode" type="button" aria-label="2">
+      <svg viewBox="0 0 28 28" fill="none">
+        <path d="M5 6 H23 L20 15 L17 9 L14 21 L11 10 L8 16 Z" fill="#a8ecff" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/>
+        <circle cx="14" cy="23.5" r="2" fill="#ffe270"/>
+      </svg>
+    </button>
+    <button id="btn-lang" class="frost-btn" type="button">укр</button>
+    <button id="btn-sound" class="frost-btn" type="button" aria-label="sound">
+      <svg id="icon-sound-on" viewBox="0 0 28 28" fill="none">
+        <path d="M5 11 H9.5 L15 6.5 V21.5 L9.5 17 H5 Z" fill="#fff"/>
+        <path d="M18.5 10.2 C20.4 12.1, 20.4 15.9, 18.5 17.8" stroke="#fff" stroke-width="2.3" stroke-linecap="round"/>
+        <path d="M21.5 7.5 C24.8 11, 24.8 17, 21.5 20.5" stroke="#bfe8ff" stroke-width="2.3" stroke-linecap="round"/>
+      </svg>
+      <svg id="icon-sound-off" viewBox="0 0 28 28" fill="none" style="display:none">
+        <path d="M5 11 H9.5 L15 6.5 V21.5 L9.5 17 H5 Z" fill="#fff"/>
+        <path d="M19 10.5 L24.5 17.5 M24.5 10.5 L19 17.5" stroke="#ff9494" stroke-width="2.5" stroke-linecap="round"/>
+      </svg>
+    </button>
+    <button id="btn-next" class="frost-btn" type="button" aria-label="next">
+      <svg viewBox="0 0 28 28" fill="none">
+        <path d="M7 6.5 L19.5 14 L7 21.5 Z" fill="#fff" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/>
+        <rect x="20.5" y="6.8" width="2.8" height="14.4" rx="1.4" fill="#fff"/>
+      </svg>
+    </button>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* =========================================================
+     1. ЗВУКОВИЙ РУШІЙ (Web Audio API — активні звуки без слів)
+     ========================================================= */
+  const SFX = (() => {
+    let ctx = null;
+    let muted = false;
+    let winIdx = 0;
+
+    function ensure() {
+      if (muted) return null;
+      if (!ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        ctx = new AC();
+      }
+      if (ctx.state === 'suspended') ctx.resume();
+      return ctx;
+    }
+
+    function tone(freq, start, dur, type = 'sine', vol = 0.15, slideTo = null) {
+      const c = ensure();
+      if (!c) return;
+      const t = c.currentTime + start;
+      const osc = c.createOscillator();
+      const g = c.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t);
+      if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(30, slideTo), t + dur);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(vol, t + Math.min(0.025, dur * 0.25));
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(g);
+      g.connect(c.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.03);
+    }
+
+    function noise(start, dur, vol = 0.14, hpFreq = 900) {
+      const c = ensure();
+      if (!c) return;
+      const len = Math.max(1, Math.floor(c.sampleRate * dur));
+      const buf = c.createBuffer(1, len, c.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      const flt = c.createBiquadFilter();
+      flt.type = 'bandpass';
+      flt.frequency.value = hpFreq;
+      const g = c.createGain();
+      const t = c.currentTime + start;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(vol, t + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      src.connect(flt);
+      flt.connect(g);
+      g.connect(c.destination);
+      src.start(t);
+    }
+
+    return {
+      setMuted(m) { muted = m; },
+      isMuted() { return muted; },
+      clink() { tone(960, 0, 0.07, 'sine', 0.08, 1280); },
+      dash() {
+        tone(260, 0, 0.18, 'triangle', 0.14, 620);
+        tone(420, 0.05, 0.15, 'sine', 0.1, 780);
+      },
+      toss() { tone(340, 0, 0.22, 'sine', 0.14, 860); },
+      chomp() {
+        tone(190, 0, 0.09, 'triangle', 0.16, 120);
+        tone(220, 0.13, 0.09, 'triangle', 0.16, 130);
+        tone(320, 0.28, 0.18, 'sine', 0.12, 460);
+      },
+      celebrate() {
+        const s = winIdx++ % 4;
+        if (s === 0) {
+          [659.25, 783.99, 987.77, 1318.5].forEach((n, i) => {
+            tone(n, i * 0.075, 0.3, 'triangle', 0.14);
+            tone(n * 2, i * 0.075, 0.14, 'sine', 0.04);
+          });
+        } else if (s === 1) {
+          [523.25, 659.25, 783.99, 1046.5, 880, 1046.5].forEach((n, i) => {
+            tone(n, i * 0.065, 0.24, 'sine', 0.14);
+          });
+        } else if (s === 2) {
+          [[587.33, 0], [739.99, 0.08], [880, 0.16], [1174.66, 0.26]].forEach(([n, dt]) => {
+            tone(n, dt, 0.34, 'triangle', 0.15);
+          });
+        } else {
+          [440, 554.37, 659.25, 880, 1108.73].forEach((n, i) => {
+            tone(n, i * 0.055, 0.36, 'sine', 0.12);
+          });
+        }
+      },
+      sneezeFire() {
+        tone(420, 0, 0.12, 'triangle', 0.12, 640);
+        noise(0.11, 0.32, 0.22, 680);
+        tone(220, 0.12, 0.28, 'sawtooth', 0.09, 85);
+      },
+      penguinChirp() {
+        tone(680, 0, 0.08, 'sine', 0.12, 980);
+        tone(840, 0.09, 0.1, 'sine', 0.12, 1180);
+      },
+      dragonSnore() {
+        tone(130, 0, 0.26, 'sine', 0.1, 175);
+        tone(165, 0.26, 0.22, 'sine', 0.08, 110);
+      },
+      mode() {
+        tone(440, 0, 0.11, 'triangle', 0.12, 680);
+        tone(680, 0.09, 0.14, 'sine', 0.12, 920);
+      }
+    };
+  })();
+
+  /* =========================================================
+     2. БАНК ПРОДУКТІВ (суворо д,к,л,м,н,п,р,с + голосні)
+     ========================================================= */
+  const FOODS = [
+    { id: 'syr',      uk: 'сир',      ru: 'сыр',      ukAcc: 'сир',      ruAcc: 'сыр' },
+    { id: 'sup',      uk: 'суп',      ru: 'суп',      ukAcc: 'суп',      ruAcc: 'суп' },
+    { id: 'sik',      uk: 'сік',      ru: 'сок',      ukAcc: 'сік',      ruAcc: 'сок' },
+    { id: 'moloko',   uk: 'молоко',   ru: 'молоко',   ukAcc: 'молоко',   ruAcc: 'молоко' },
+    { id: 'maslo',    uk: 'масло',    ru: 'масло',    ukAcc: 'масло',    ruAcc: 'масло' },
+    { id: 'lymon',    uk: 'лимон',    ru: 'лимон',    ukAcc: 'лимон',    ruAcc: 'лимон' },
+    { id: 'pomidor',  uk: 'помідор',  ru: 'помидор',  ukAcc: 'помідор',  ruAcc: 'помидор' },
+    { id: 'redys',    uk: 'редис',    ru: 'редис',    ukAcc: 'редис',    ruAcc: 'редис' },
+    { id: 'ananas',   uk: 'ананас',   ru: 'ананас',   ukAcc: 'ананас',   ruAcc: 'ананас' },
+    { id: 'malyna',   uk: 'малина',   ru: 'малина',   ukAcc: 'малину',   ruAcc: 'малину' },
+    { id: 'kokos',    uk: 'кокос',    ru: 'кокос',    ukAcc: 'кокос',    ruAcc: 'кокос' },
+    { id: 'keks',     uk: 'кекс',     ru: 'кекс',     ukAcc: 'кекс',     ruAcc: 'кекс' },
+    { id: 'kruasan',  uk: 'круасан',  ru: 'круассан', ukAcc: 'круасан',  ruAcc: 'круассан' },
+    { id: 'marmelad', uk: 'мармелад', ru: 'мармелад', ukAcc: 'мармелад', ruAcc: 'мармелад' },
+    { id: 'makarony', uk: 'макарони', ru: 'макароны', ukAcc: 'макарони', ruAcc: 'макароны' },
+    { id: 'rys',      uk: 'рис',      ru: 'рис',      ukAcc: 'рис',      ruAcc: 'рис' },
+    { id: 'sous',     uk: 'соус',     ru: 'соус',     ukAcc: 'соус',     ruAcc: 'соус' },
+    { id: 'krip',     uk: 'кріп',     ru: 'укроп',    ukAcc: 'кріп',     ruAcc: 'укроп' },
+    { id: 'ikra',     uk: 'ікра',     ru: 'икра',     ukAcc: 'ікру',     ruAcc: 'икру' },
+    { id: 'lymonad',  uk: 'лимонад',  ru: 'лимонад',  ukAcc: 'лимонад',  ruAcc: 'лимонад' },
+    { id: 'kakao',    uk: 'какао',    ru: 'какао',    ukAcc: 'какао',    ruAcc: 'какао' },
+    { id: 'som',      uk: 'сом',      ru: 'сом',      ukAcc: 'сома',     ruAcc: 'сома' }
+  ];
+
+  const FOOD_MAP = Object.fromEntries(FOODS.map(f => [f.id, f]));
+
+  const PLATE_COLORS = [
+    { id: 'red',    ukLoc: 'червоній',   ruLoc: 'красной',    base: '#e84855', light: '#ff7d88', dark: '#a31f2f', rim: '#ffd166' },
+    { id: 'blue',   ukLoc: 'синій',      ruLoc: 'синей',      base: '#2b7de9', light: '#6cb2ff', dark: '#184b9e', rim: '#a5f3fc' },
+    { id: 'yellow', ukLoc: 'жовтій',     ruLoc: 'жёлтой',     base: '#f2b118', light: '#ffe066', dark: '#b37507', rim: '#fff5c2' },
+    { id: 'purple', ukLoc: 'фіолетовій', ruLoc: 'фиолетовой', base: '#8e4ff0', light: '#be91ff', dark: '#5423a8', rim: '#ffc4f7' }
+  ];
+
+  const DEFAULT_PLATES = [
+    { base: '#2ca6a4', light: '#6fe0dc', dark: '#186a6b', rim: '#c7fffb' },
+    { base: '#f08a4b', light: '#ffb784', dark: '#b3531d', rim: '#ffe7b3' },
+    { base: '#e55982', light: '#ff96b4', dark: '#a12a50', rim: '#ffd9e5' },
+    { base: '#5f7de8', light: '#99b0ff', dark: '#344ca6', rim: '#d9e3ff' }
+  ];
+
+  /* Лаконічні загадки, щоб крупний шрифт завжди вміщувався у 1–2 рядки над картинками */
+  const RIDDLES = [
+    { id: 'moloko',   forbid: ['kakao', 'sik', 'lymonad'], uk: 'Дай дракону білий напій у пляшці!',      ru: 'Дай дракону белый напиток в бутылке!' },
+    { id: 'lymon',    forbid: ['ananas', 'syr', 'maslo'],  uk: 'Знайди жовтий і кислий фрукт!',          ru: 'Найди жёлтый и кислый фрукт!' },
+    { id: 'pomidor',  forbid: ['redys', 'malyna', 'sous'], uk: 'Принеси круглий червоний овоч!',         ru: 'Принеси круглый красный овощ!' },
+    { id: 'syr',      forbid: ['maslo', 'lymon'],          uk: 'Схопи жовтий шматочок із дірками!',      ru: 'Схвати жёлтый кусочек с дырками!' },
+    { id: 'keks',     forbid: ['kruasan', 'marmelad'],     uk: 'Знайди солодкий десерт із вишнею!',      ru: 'Найди сладкий десерт с вишней!' },
+    { id: 'kruasan',  forbid: ['keks', 'syr'],             uk: 'Візьми рум’яну випічку півмісяцем!',     ru: 'Возьми румяную выпечку полумесяцем!' },
+    { id: 'som',      forbid: [],                          uk: 'Знайди вусату рибу на тарілці!',         ru: 'Найди усатую рыбу на тарелке!' },
+    { id: 'sup',      forbid: ['rys', 'makarony'],         uk: 'Принеси гарячу страву з ложкою!',        ru: 'Принеси горячее блюдо с ложкой!' },
+    { id: 'malyna',   forbid: ['pomidor', 'redys'],        uk: 'Знайди солодку червону ягоду!',          ru: 'Найди сладкую красную ягоду!' },
+    { id: 'ananas',   forbid: ['lymon', 'kokos'],          uk: 'Дай дракону колючий фрукт із листям!',   ru: 'Дай дракону колючий фрукт с листьями!' },
+    { id: 'krip',     forbid: ['redys'],                   uk: 'Знайди пучок запашної зелені!',          ru: 'Найди пучок душистой зелени!' },
+    { id: 'kakao',    forbid: ['moloko', 'sik', 'sup'],    uk: 'Принеси теплий шоколадний напій!',       ru: 'Принеси тёплый шоколадный напиток!' },
+    { id: 'kokos',    forbid: ['ananas'],                  uk: 'Знайди великий коричневий горіх!',       ru: 'Найди большой коричневый орех!' },
+    { id: 'maslo',    forbid: ['syr', 'moloko'],           uk: 'Візьми вершковий брусочок!',             ru: 'Возьми сливочный брусочек!' },
+    { id: 'ikra',     forbid: ['sous', 'marmelad'],        uk: 'Знайди баночку з рудими кульками!',      ru: 'Найди баночку с рыжими шариками!' },
+    { id: 'marmelad', forbid: ['keks', 'malyna'],          uk: 'Принеси різнокольорові желейки!',        ru: 'Принеси разноцветные мармеладки!' },
+    { id: 'redys',    forbid: ['pomidor', 'malyna'],       uk: 'Знайди рожевий овоч із хвостиком!',      ru: 'Найди розовый овощ с хвостиком!' },
+    { id: 'lymonad',  forbid: ['sik', 'moloko', 'sous'],   uk: 'Візьми шипучий напій із лимоном!',       ru: 'Возьми шипучий напиток с лимоном!' }
+  ];
+
+  /* =========================================================
+     3. КООРДИНАТИ СЦЕНИ 16:9 (1600×900) ТА СТАН ГРИ
+     ========================================================= */
+  const VW = 1600;
+  const VH = 900;
+
+  // Холодильник розташовано нижче Y=255, щоб крупний текст угорі НІКОЛИ не прикривав картинки!
+  const SLOTS = [
+    { x: 975,  y: 472, shelf: 'top',    col: 0 },
+    { x: 1285, y: 472, shelf: 'top',    col: 1 },
+    { x: 975,  y: 702, shelf: 'bottom', col: 0 },
+    { x: 1285, y: 702, shelf: 'bottom', col: 1 }
+  ];
+
+  // Центр килимка = точний центр тіла дракона
+  const RUG_CENTER   = { x: 318, y: 750 };
+  const PENGUIN_HOME = { x: 672, y: 762 };
+
+  const state = {
+    mode: 1,
+    lang: 'uk',
+    round: null,
+    wordBag: [],
+    riddleBag: [],
+    sentTypeIdx: 0,
+    fxIdx: 0,
+    hoverSlot: -1,
+    pointer: { x: 1120, y: 550 },
+    locked: false,
+    nextTimer: null,
+    visorPointerActive: false,
+
+    penguin: {
+      x: PENGUIN_HOME.x,
+      y: PENGUIN_HOME.y,
+      homeX: PENGUIN_HOME.x,
+      homeY: PENGUIN_HOME.y,
+      state: 'idle',
+      timer: 0,
+      startX: PENGUIN_HOME.x,
+      startY: PENGUIN_HOME.y,
+      targetX: PENGUIN_HOME.x,
+      targetY: PENGUIN_HOME.y,
+      targetSlot: -1,
+      facing: 1,
+      hatJump: 0,
+      blinkTimer: 2.3,
+      blinkDur: 0
+    },
+
+    flyingFood: null,
+
+    dragon: {
+      mood: 'sleep',
+      timer: 0,
+      snoreBubbles: [
+        { off: 0,    r: 9 },
+        { off: 0.33, r: 14 },
+        { off: 0.66, r: 19 }
+      ]
+    },
+
+    particles: [],
+    frostMist: Array.from({ length: 18 }, (_, i) => ({
+      x: 825 + Math.random() * 610,
+      y: 310 + Math.random() * 440,
+      r: 22 + Math.random() * 32,
+      spdY: 16 + Math.random() * 18,
+      phase: i * 0.9
+    })),
+    stars: Array.from({ length: 16 }, () => ({
+      x: 75 + Math.random() * 310,
+      y: 220 + Math.random() * 195,
+      r: 1.5 + Math.random() * 2.4,
+      phase: Math.random() * Math.PI * 2
+    }))
+  };
+
+  /* =========================================================
+     4. ГЕНЕРАТОР ЗАВДАНЬ
+     ========================================================= */
+  function shuffle(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function nextFromBag(key, src) {
+    if (!state[key].length) state[key] = shuffle(src);
+    return state[key].pop();
+  }
+
+  function pickDistinctFoods(count, excludeIds = []) {
+    return shuffle(FOODS.filter(f => !excludeIds.includes(f.id))).slice(0, count);
+  }
+
+  function buildRound() {
+    clearTimeout(state.nextTimer);
+    state.locked = false;
+    state.flyingFood = null;
+    state.dragon.mood = 'sleep';
+    state.dragon.timer = 0;
+
+    const p = state.penguin;
+    p.state = 'idle';
+    p.timer = 0;
+    p.x = PENGUIN_HOME.x;
+    p.y = PENGUIN_HOME.y;
+    p.hatJump = 0;
+    p.facing = 1;
+
+    if (state.mode === 1) {
+      const target = nextFromBag('wordBag', FOODS);
+      const others = pickDistinctFoods(3, [target.id]);
+      const plates = shuffle(DEFAULT_PLATES);
+      const options = shuffle([target, ...others]).map((item, idx) => ({
+        item,
+        isTarget: item.id === target.id,
+        plate: plates[idx],
+        shake: 0,
+        taken: false
+      }));
+
+      state.round = {
+        mode: 1,
+        fx: 'none',
+        textUk: target.uk,
+        textRu: target.ru,
+        options
+      };
+    } else {
+      const types = ['shelf', 'plate', 'riddle', 'trap'];
+      const chosenType = types[state.sentTypeIdx++ % types.length];
+      const fxList = ['frozen', 'icicles', 'flashlight', 'frostbars'];
+      const fx = fxList[state.fxIdx++ % fxList.length];
+
+      let options = [];
+      let textUk = '';
+      let textRu = '';
+
+      if (chosenType === 'shelf') {
+        const [fA, fB] = pickDistinctFoods(2);
+        const wantTop = Math.random() < 0.5;
+        const topPair = shuffle([fA, fB]);
+        const botPair = shuffle([fA, fB]);
+        const plates = shuffle(DEFAULT_PLATES);
+        const arr = [
+          { item: topPair[0], isTarget: wantTop && topPair[0].id === fA.id },
+          { item: topPair[1], isTarget: wantTop && topPair[1].id === fA.id },
+          { item: botPair[0], isTarget: !wantTop && botPair[0].id === fA.id },
+          { item: botPair[1], isTarget: !wantTop && botPair[1].id === fA.id }
+        ];
+        options = arr.map((o, idx) => ({
+          item: o.item,
+          isTarget: o.isTarget,
+          plate: plates[idx],
+          shake: 0,
+          taken: false
+        }));
+        if (wantTop) {
+          textUk = `Візьми ${fA.ukAcc} на верхній полиці!`;
+          textRu = `Возьми ${fA.ruAcc} на верхней полке!`;
+        } else {
+          textUk = `Візьми ${fA.ukAcc} на нижній полиці!`;
+          textRu = `Возьми ${fA.ruAcc} на нижней полке!`;
+        }
+      } else if (chosenType === 'plate') {
+        const [fA, fB] = pickDistinctFoods(2);
+        const [cA, cB] = shuffle(PLATE_COLORS).slice(0, 2);
+        const combos = shuffle([
+          { item: fA, plate: cA, isTarget: true },
+          { item: fA, plate: cB, isTarget: false },
+          { item: fB, plate: cA, isTarget: false },
+          { item: fB, plate: cB, isTarget: false }
+        ]);
+        options = combos.map(c => ({
+          item: c.item,
+          isTarget: c.isTarget,
+          plate: c.plate,
+          shake: 0,
+          taken: false
+        }));
+        textUk = `Бери ${fA.ukAcc} на ${cA.ukLoc} тарілці!`;
+        textRu = `Бери ${fA.ruAcc} на ${cA.ruLoc} тарелке!`;
+      } else if (chosenType === 'riddle') {
+        const rid = nextFromBag('riddleBag', RIDDLES);
+        const target = FOOD_MAP[rid.id];
+        const others = pickDistinctFoods(3, [rid.id, ...rid.forbid]);
+        const plates = shuffle(DEFAULT_PLATES);
+        options = shuffle([target, ...others]).map((item, idx) => ({
+          item,
+          isTarget: item.id === target.id,
+          plate: plates[idx],
+          shake: 0,
+          taken: false
+        }));
+        textUk = rid.uk;
+        textRu = rid.ru;
+      } else {
+        const [target, trap1, trap2, extra] = pickDistinctFoods(4);
+        const plates = shuffle(DEFAULT_PLATES);
+        options = shuffle([target, trap1, trap2, extra]).map((item, idx) => ({
+          item,
+          isTarget: item.id === target.id,
+          plate: plates[idx],
+          shake: 0,
+          taken: false
+        }));
+        const v = Math.floor(Math.random() * 2);
+        if (v === 0) {
+          textUk = `Не чіпай ${trap1.ukAcc} — бери ${target.ukAcc}!`;
+          textRu = `Не трогай ${trap1.ruAcc} — бери ${target.ruAcc}!`;
+        } else {
+          textUk = `Дракон хоче не ${trap1.ukAcc}, а ${target.ukAcc}!`;
+          textRu = `Дракон хочет не ${trap1.ruAcc}, а ${target.ruAcc}!`;
+        }
+      }
+
+      state.round = {
+        mode: 2,
+        fx,
+        textUk,
+        textRu,
+        options
+      };
+    }
+
+    renderVisor();
+  }
+
+  /* =========================================================
+     5. ВІДОБРАЖЕННЯ ТАБЛИЧКИ ТА УСКЛАДНЕНЬ
+     ========================================================= */
+  const visorEl = document.getElementById('visor');
+  const textBaseEl = document.getElementById('task-text-base');
+  const textLitEl = document.getElementById('task-text-lit');
+
+  function renderVisor() {
+    if (!state.round) return;
+    const isSent = state.round.mode === 2;
+    const fx = state.round.fx;
+
+    visorEl.className = '';
+    if (isSent) visorEl.classList.add('mode-sentence');
+    if (fx !== 'none') visorEl.classList.add('fx-' + fx);
+
+    void visorEl.offsetWidth;
+    visorEl.classList.add('pop');
+
+    let raw = state.lang === 'uk' ? state.round.textUk : state.round.textRu;
+    if (fx === 'frozen') raw = raw.replace(/\s+/g, '');
+
+    textBaseEl.textContent = raw;
+    textLitEl.textContent = raw;
+  }
+
+  visorEl.addEventListener('pointermove', e => {
+    if (!state.round || state.round.fx !== 'flashlight') return;
+    const r = visorEl.getBoundingClientRect();
+    state.visorPointerActive = true;
+    const fx = ((e.clientX - r.left) / r.width) * 100;
+    const fy = ((e.clientY - r.top) / r.height) * 100;
+    visorEl.style.setProperty('--fx', fx.toFixed(1) + '%');
+    visorEl.style.setProperty('--fy', fy.toFixed(1) + '%');
+  });
+
+  visorEl.addEventListener('pointerleave', () => {
+    state.visorPointerActive = false;
+  });
+
+  function updateFlashlightText(t) {
+    if (!state.round || state.round.fx !== 'flashlight' || state.visorPointerActive) return;
+    const cycle = (t * 0.22) % 1;
+    const xPct = 6 + (cycle < 0.85 ? (cycle / 0.85) * 88 : (1 - (cycle - 0.85) / 0.15) * 88);
+    const yPct = 50 + Math.sin(t * 2.0) * 8;
+    visorEl.style.setProperty('--fx', xPct.toFixed(1) + '%');
+    visorEl.style.setProperty('--fy', yPct.toFixed(1) + '%');
+  }
+
+  /* =========================================================
+     6. ЧАСТИНКИ ТА ВІЗУАЛЬНІ ФІДБЕКИ
+     ========================================================= */
+  function spawnCelebration(x, y) {
+    const colors = ['#7ce3ff', '#ffe270', '#ff7aa2', '#70f5b5', '#c59cff', '#ffad5c'];
+    for (let i = 0; i < 36; i++) {
+      const ang = (Math.PI * 2 * i) / 36 + (Math.random() - 0.5) * 0.3;
+      const spd = 95 + Math.random() * 255;
+      const kinds = ['snow', 'star', 'heart', 'spark'];
+      state.particles.push({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 95,
+        r: 6 + Math.random() * 9,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 7,
+        color: colors[i % colors.length],
+        kind: kinds[i % kinds.length],
+        life: 0,
+        maxLife: 0.95 + Math.random() * 0.7
+      });
+    }
+  }
+
+  function spawnFirePuff(x, y) {
+    const colors = ['#ff5a36', '#ff9f1c', '#ffe66d', '#d9381e'];
+    for (let i = 0; i < 28; i++) {
+      const ang = -0.25 + (Math.random() - 0.5) * 0.8;
+      const spd = 140 + Math.random() * 250;
+      state.particles.push({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 20,
+        r: 8 + Math.random() * 14,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 8,
+        color: colors[i % colors.length],
+        kind: i % 3 === 0 ? 'smoke' : 'flame',
+        life: 0,
+        maxLife: 0.55 + Math.random() * 0.38
+      });
+    }
+  }
+
+  function spawnFrostBurst(x, y, count = 10) {
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 50 + Math.random() * 120;
+      state.particles.push({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 35,
+        r: 4 + Math.random() * 6,
+        rot: Math.random() * Math.PI,
+        vrot: (Math.random() - 0.5) * 6,
+        color: '#b8f3ff',
+        kind: 'snow',
+        life: 0,
+        maxLife: 0.55 + Math.random() * 0.35
+      });
+    }
+  }
+
+  function updateParticles(dt) {
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const p = state.particles[i];
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        state.particles.splice(i, 1);
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      if (p.kind === 'flame' || p.kind === 'smoke' || p.kind === 'heart') {
+        p.vy -= 90 * dt;
+        p.vx *= 0.96;
+      } else {
+        p.vy += 290 * dt;
+        p.vx *= 0.985;
+      }
+      p.rot += p.vrot * dt;
+    }
+  }
+
+  function drawParticles(ctx) {
+    for (const p of state.particles) {
+      const a = Math.max(0, 1 - p.life / p.maxLife);
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+
+      if (p.kind === 'snow') {
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = 'round';
+        for (let k = 0; k < 3; k++) {
+          ctx.rotate(Math.PI / 3);
+          ctx.beginPath(); ctx.moveTo(-p.r, 0); ctx.lineTo(p.r, 0); ctx.stroke();
+        }
+      } else if (p.kind === 'star') {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        for (let k = 0; k < 5; k++) {
+          const a1 = (k * 2 * Math.PI) / 5 - Math.PI / 2;
+          const a2 = a1 + Math.PI / 5;
+          ctx.lineTo(Math.cos(a1) * p.r, Math.sin(a1) * p.r);
+          ctx.lineTo(Math.cos(a2) * p.r * 0.45, Math.sin(a2) * p.r * 0.45);
+        }
+        ctx.closePath(); ctx.fill();
+      } else if (p.kind === 'heart') {
+        ctx.fillStyle = '#ff6b9d';
+        const s = p.r * 0.65;
+        ctx.beginPath();
+        ctx.moveTo(0, s);
+        ctx.bezierCurveTo(-s * 1.6, -s * 0.2, -s * 0.8, -s * 1.4, 0, -s * 0.5);
+        ctx.bezierCurveTo(s * 0.8, -s * 1.4, s * 1.6, -s * 0.2, 0, s);
+        ctx.fill();
+      } else if (p.kind === 'flame') {
+        ctx.fillStyle = p.color;
+        ctx.beginPath(); ctx.arc(0, 0, p.r * (0.6 + a * 0.5), 0, Math.PI * 2); ctx.fill();
+      } else if (p.kind === 'smoke') {
+        ctx.fillStyle = 'rgba(220, 225, 240, 0.55)';
+        ctx.beginPath(); ctx.arc(0, 0, p.r * (1.2 - a * 0.4), 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.fillStyle = p.color;
+        ctx.beginPath(); ctx.arc(0, 0, p.r * 0.6, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  /* =========================================================
+     7. МАЛЮВАННЯ 22 ПРОДУКТІВ
+     ========================================================= */
+  function drawFood(ctx, id, r, t) {
+    ctx.save();
+    const s = r / 64;
+    ctx.scale(s, s);
+
+    switch (id) {
+      case 'syr': {
+        ctx.fillStyle = '#ffe566';
+        ctx.beginPath(); ctx.moveTo(-38, 4); ctx.lineTo(14, -30); ctx.lineTo(40, -4); ctx.lineTo(-10, 12); ctx.closePath(); ctx.fill();
+        const g = ctx.createLinearGradient(-38, 4, 40, 34);
+        g.addColorStop(0, '#ffc928'); g.addColorStop(1, '#e69500');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.moveTo(-38, 4); ctx.lineTo(40, -4); ctx.lineTo(40, 30); ctx.lineTo(-38, 34); ctx.closePath(); ctx.fill();
+        [[-16,18,7.5],[10,15,9.5],[27,7,5.2],[0,26,4.8],[3,-12,5.8]].forEach(([x,y,hr])=>{
+          ctx.fillStyle = '#c47600'; ctx.beginPath(); ctx.arc(x,y,hr,0,Math.PI*2); ctx.fill();
+          ctx.fillStyle = '#f2a900'; ctx.beginPath(); ctx.arc(x+1.5,y+1.5,hr*0.7,0,Math.PI*2); ctx.fill();
+        });
+        break;
+      }
+      case 'sup': {
+        ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 3.2; ctx.lineCap = 'round';
+        [-14,0,14].forEach((sx,i)=>{
+          const sh = Math.sin(t*3+i*1.3)*5;
+          ctx.beginPath(); ctx.moveTo(sx,-16); ctx.quadraticCurveTo(sx+sh,-29,sx-sh*0.6,-42); ctx.stroke();
+        });
+        ctx.strokeStyle = '#d7e2ed'; ctx.lineWidth = 5.5;
+        ctx.beginPath(); ctx.moveTo(16,-5); ctx.lineTo(38,-30); ctx.stroke();
+        const bg = ctx.createLinearGradient(-40,0,40,36);
+        bg.addColorStop(0,'#ff6b6b'); bg.addColorStop(1,'#b82237');
+        ctx.fillStyle = bg;
+        ctx.beginPath(); ctx.moveTo(-40,-2); ctx.lineTo(40,-2); ctx.bezierCurveTo(38,38,-38,38,-40,-2); ctx.fill();
+        ctx.fillStyle = '#ff9f1c';
+        ctx.beginPath(); ctx.ellipse(0,-2,36,11.5,0,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#e85d04';
+        ctx.beginPath(); ctx.arc(-13,-2,5,0,Math.PI*2); ctx.arc(11,1,4.8,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#52b788';
+        ctx.beginPath(); ctx.ellipse(0,-4,6,2.8,0.3,0,Math.PI*2); ctx.ellipse(-21,1,5,2.4,-0.3,0,Math.PI*2); ctx.fill();
+        break;
+      }
+      case 'sik': {
+        ctx.strokeStyle = '#ff4d6d'; ctx.lineWidth = 5.5; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(8,6); ctx.lineTo(18,-42); ctx.lineTo(33,-38); ctx.stroke();
+        ctx.fillStyle = '#ff922b'; ctx.beginPath(); ctx.arc(-22,-18,12,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#ffd43b'; ctx.beginPath(); ctx.arc(-22,-18,8.5,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle = 'rgba(220,248,255,0.55)';
+        ctx.beginPath(); ctx.moveTo(-25,-20); ctx.lineTo(25,-20); ctx.lineTo(19,36); ctx.lineTo(-19,36); ctx.closePath(); ctx.fill();
+        const jg = ctx.createLinearGradient(0,-10,0,34);
+        jg.addColorStop(0,'#ffbe0b'); jg.addColorStop(1,'#fb5607');
+        ctx.fillStyle = jg;
+        ctx.beginPath(); ctx.moveTo(-22,-10); ctx.lineTo(22,-10); ctx.lineTo(17,33); ctx.lineTo(-17,33); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(-14,-12); ctx.lineTo(-10,24); ctx.stroke();
+        break;
+      }
+      case 'moloko': {
+        const mg = ctx.createLinearGradient(-22,-16,22,36);
+        mg.addColorStop(0,'#ffffff'); mg.addColorStop(0.6,'#edf7ff'); mg.addColorStop(1,'#c7e0f5');
+        ctx.fillStyle = mg;
+        ctx.beginPath();
+        ctx.moveTo(-11,-40); ctx.lineTo(11,-40); ctx.lineTo(12,-22);
+        ctx.quadraticCurveTo(24,-10,24,6); ctx.lineTo(24,32);
+        ctx.quadraticCurveTo(24,38,16,38); ctx.lineTo(-16,38);
+        ctx.quadraticCurveTo(-24,38,-24,32); ctx.lineTo(-24,6);
+        ctx.quadraticCurveTo(-24,-10,-12,-22); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = '#92c5eb'; ctx.lineWidth = 2.5; ctx.stroke();
+        ctx.fillStyle = '#38a3f1';
+        ctx.beginPath(); ctx.roundRect(-13,-46,26,9,4); ctx.fill();
+        ctx.fillStyle = '#48b2ff';
+        ctx.fillRect(-22,2,44,18);
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(0,11,5.5,0,Math.PI*2); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(-15,0); ctx.lineTo(-15,28); ctx.stroke();
+        break;
+      }
+      case 'maslo': {
+        ctx.fillStyle = '#d9eeff';
+        ctx.beginPath(); ctx.ellipse(0,24,42,13,0,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#9ac8eb';
+        ctx.beginPath(); ctx.ellipse(0,22,34,9,0,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#fff399';
+        ctx.beginPath(); ctx.moveTo(-30,-4); ctx.lineTo(-10,-18); ctx.lineTo(26,-14); ctx.lineTo(10,0); ctx.closePath(); ctx.fill();
+        const bg = ctx.createLinearGradient(-30,-4,10,22);
+        bg.addColorStop(0,'#ffe159'); bg.addColorStop(1,'#f2bf24');
+        ctx.fillStyle = bg;
+        ctx.beginPath(); ctx.moveTo(-30,-4); ctx.lineTo(10,0); ctx.lineTo(10,22); ctx.lineTo(-30,18); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#e6a817';
+        ctx.beginPath(); ctx.moveTo(10,0); ctx.lineTo(26,-14); ctx.lineTo(26,8); ctx.lineTo(10,22); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#ffeb73';
+        ctx.beginPath(); ctx.roundRect(14,8,20,14,3); ctx.fill();
+        break;
+      }
+      case 'lymon': {
+        ctx.fillStyle = '#38b000';
+        ctx.beginPath(); ctx.ellipse(-16,-26,17,8.5,-0.5,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#70e000';
+        ctx.beginPath(); ctx.ellipse(5,-30,13,6.5,0.35,0,Math.PI*2); ctx.fill();
+        ctx.save(); ctx.rotate(-0.2);
+        const lg = ctx.createRadialGradient(-10,-12,5,0,2,40);
+        lg.addColorStop(0,'#fff991'); lg.addColorStop(0.55,'#ffe01b'); lg.addColorStop(1,'#d9a404');
+        ctx.fillStyle = lg;
+        ctx.beginPath();
+        ctx.moveTo(-42,0); ctx.bezierCurveTo(-34,-32,34,-32,42,0); ctx.bezierCurveTo(34,32,-34,32,-42,0); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.55)';
+        ctx.beginPath(); ctx.ellipse(-10,-12,14,5.5,-0.15,0,Math.PI*2); ctx.fill();
+        ctx.restore();
+        break;
+      }
+      case 'pomidor': {
+        const tg = ctx.createRadialGradient(-12,-10,5,0,6,38);
+        tg.addColorStop(0,'#ff7a6b'); tg.addColorStop(0.5,'#e62929'); tg.addColorStop(1,'#9e0e15');
+        ctx.fillStyle = tg;
+        ctx.beginPath(); ctx.ellipse(0,6,35,31,0,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        ctx.beginPath(); ctx.ellipse(-15,-7,10,5.5,-0.55,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#2d9348';
+        [[-16,-22,-0.5],[16,-22,0.5],[-8,-24,-0.15],[8,-24,0.15]].forEach(([x,y,rot])=>{
+          ctx.save(); ctx.translate(x,y); ctx.rotate(rot);
+          ctx.beginPath(); ctx.ellipse(0,0,12,4.5,0,0,Math.PI*2); ctx.fill();
+          ctx.restore();
+        });
+        ctx.strokeStyle = '#1d6e32'; ctx.lineWidth = 4.5; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(0,-22); ctx.quadraticCurveTo(4,-34,10,-36); ctx.stroke();
+        break;
+      }
+      case 'redys': {
+        ctx.fillStyle = '#38b000';
+        [[-14,-28,-0.45],[0,-34,0],[14,-28,0.45]].forEach(([x,y,rot])=>{
+          ctx.save(); ctx.translate(x,y); ctx.rotate(rot);
+          ctx.beginPath(); ctx.ellipse(0,0,9,18,0,0,Math.PI*2); ctx.fill();
+          ctx.restore();
+        });
+        const rg = ctx.createRadialGradient(-8,-2,4,0,6,30);
+        rg.addColorStop(0,'#ff7aa8'); rg.addColorStop(0.55,'#e01e5a'); rg.addColorStop(1,'#940b38');
+        ctx.fillStyle = rg;
+        ctx.beginPath(); ctx.arc(0,6,26,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#fff5f8';
+        ctx.beginPath(); ctx.moveTo(-12,24); ctx.quadraticCurveTo(0,44,12,24); ctx.quadraticCurveTo(0,30,-12,24); ctx.fill();
+        ctx.strokeStyle = '#f2d9e2'; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.moveTo(0,35); ctx.quadraticCurveTo(5,43,10,45); ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        ctx.beginPath(); ctx.ellipse(-10,-3,7,4,-0.5,0,Math.PI*2); ctx.fill();
+        break;
+      }
+      case 'ananas': {
+        ctx.fillStyle = '#2d9348';
+        [[-20,-24,-0.55],[20,-24,0.55],[-10,-34,-0.25],[10,-34,0.25],[0,-38,0]].forEach(([x,y,rot])=>{
+          ctx.save(); ctx.translate(x,y); ctx.rotate(rot);
+          ctx.beginPath(); ctx.moveTo(-7,18); ctx.quadraticCurveTo(0,-22,7,18); ctx.closePath(); ctx.fill();
+          ctx.restore();
+        });
+        ctx.save();
+        ctx.beginPath(); ctx.ellipse(0,13,26,31,0,0,Math.PI*2); ctx.clip();
+        const ag = ctx.createRadialGradient(-8,2,4,0,13,34);
+        ag.addColorStop(0,'#ffe169'); ag.addColorStop(0.6,'#f29e18'); ag.addColorStop(1,'#b85d08');
+        ctx.fillStyle = ag; ctx.fillRect(-34,-22,68,76);
+        ctx.strokeStyle = 'rgba(130,58,0,0.44)'; ctx.lineWidth = 2.2;
+        for (let d=-46; d<=46; d+=13) {
+          ctx.beginPath(); ctx.moveTo(d,-20); ctx.lineTo(d+42,48); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(d+42,-20); ctx.lineTo(d,48); ctx.stroke();
+        }
+        ctx.restore();
+        break;
+      }
+      case 'malyna': {
+        ctx.fillStyle = '#38b000';
+        [[-16,-26,-0.5],[0,-32,0],[16,-26,0.5]].forEach(([x,y,rot])=>{
+          ctx.save(); ctx.translate(x,y); ctx.rotate(rot);
+          ctx.beginPath(); ctx.ellipse(0,0,13,6,0,0,Math.PI*2); ctx.fill();
+          ctx.restore();
+        });
+        [[-17,-13],[0,-15],[17,-13],[-22,0],[-7,-2],[7,-2],[22,0],[-16,13],[0,13],[16,13],[-9,25],[9,25],[0,33]].forEach(([bx,by])=>{
+          const mg = ctx.createRadialGradient(bx-3,by-3,1,bx,by,11);
+          mg.addColorStop(0,'#ff75a0'); mg.addColorStop(0.55,'#e01e5a'); mg.addColorStop(1,'#8c0d39');
+          ctx.fillStyle = mg; ctx.beginPath(); ctx.arc(bx,by,10.5,0,Math.PI*2); ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.beginPath(); ctx.arc(bx-3,by-3,2.7,0,Math.PI*2); ctx.fill();
+        });
+        break;
+      }
+      case 'kokos': {
+        const kg = ctx.createRadialGradient(-9,-8,5,0,4,40);
+        kg.addColorStop(0,'#9c6644'); kg.addColorStop(1,'#582f0e');
+        ctx.fillStyle = kg; ctx.beginPath(); ctx.arc(0,4,34,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#fff9f0'; ctx.beginPath(); ctx.ellipse(4,2,25,27,0.15,0,Math.PI*2); ctx.fill();
+        const wg = ctx.createRadialGradient(2,0,2,4,4,18);
+        wg.addColorStop(0,'#e0f7ff'); wg.addColorStop(1,'#9be0f7');
+        ctx.fillStyle = wg; ctx.beginPath(); ctx.ellipse(5,3,17,19,0.15,0,Math.PI*2); ctx.fill();
+        ctx.strokeStyle = '#ff595e'; ctx.lineWidth = 4.5; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(8,6); ctx.lineTo(23,-34); ctx.lineTo(36,-30); ctx.stroke();
+        break;
+      }
+      case 'keks': {
+        const fg = ctx.createLinearGradient(-24,4,24,36);
+        fg.addColorStop(0,'#4cc9f0'); fg.addColorStop(1,'#3a86ff');
+        ctx.fillStyle = fg;
+        ctx.beginPath(); ctx.moveTo(-26,6); ctx.lineTo(26,6); ctx.lineTo(19,36); ctx.lineTo(-19,36); ctx.closePath(); ctx.fill();
+        const cr = ctx.createRadialGradient(-7,-12,4,0,-4,32);
+        cr.addColorStop(0,'#ffd6e8'); cr.addColorStop(1,'#ff70a6');
+        ctx.fillStyle = cr;
+        ctx.beginPath(); ctx.arc(-15,0,15,0,Math.PI*2); ctx.arc(15,0,15,0,Math.PI*2); ctx.arc(0,-10,19,0,Math.PI*2); ctx.fill();
+        [['#ffe66d',-15,-4],['#4ef5c4',13,-6],['#fff',-4,-15],['#ff9f1c',9,4]].forEach(([col,x,y])=>{
+          ctx.fillStyle = col; ctx.beginPath(); ctx.roundRect(x,y,6.5,3,1.5); ctx.fill();
+        });
+        ctx.strokeStyle = '#38b000'; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.moveTo(2,-32); ctx.quadraticCurveTo(9,-45,16,-41); ctx.stroke();
+        ctx.fillStyle = '#e01e37'; ctx.beginPath(); ctx.arc(0,-28,9,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.beginPath(); ctx.arc(-3,-31,2.6,0,Math.PI*2); ctx.fill();
+        break;
+      }
+      case 'kruasan': {
+        const cg = ctx.createLinearGradient(-38,-22,38,26);
+        cg.addColorStop(0,'#ffcf6b'); cg.addColorStop(0.55,'#e38b29'); cg.addColorStop(1,'#a85210');
+        ctx.fillStyle = cg;
+        ctx.beginPath();
+        ctx.moveTo(-38,20);
+        ctx.bezierCurveTo(-44,-22,44,-22,38,20);
+        ctx.bezierCurveTo(28,30,18,16,0,14);
+        ctx.bezierCurveTo(-18,16,-28,30,-38,20);
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = '#99470d'; ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-18,-10); ctx.quadraticCurveTo(-12,6,-16,18);
+        ctx.moveTo(18,-10);  ctx.quadraticCurveTo(12,6,16,18);
+        ctx.moveTo(-29,2);   ctx.quadraticCurveTo(-24,14,-26,22);
+        ctx.moveTo(29,2);    ctx.quadraticCurveTo(24,14,26,22);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255,244,200,0.48)';
+        ctx.beginPath(); ctx.ellipse(0,-7,13,5,0,0,Math.PI*2); ctx.fill();
+        break;
+      }
+      case 'marmelad': {
+        [
+          { x: -18, y: 12, rot: -0.35, c1: '#ff96b4', c2: '#e62e6b' },
+          { x: 18,  y: 12, rot: 0.35,  c1: '#ffe670', c2: '#f29f05' },
+          { x: 0,   y: -6, rot: 0.04,  c1: '#72f5b5', c2: '#16b877' }
+        ].forEach(pc => {
+          ctx.save(); ctx.translate(pc.x, pc.y); ctx.rotate(pc.rot);
+          const g = ctx.createRadialGradient(-4,-6,2,0,0,22);
+          g.addColorStop(0, pc.c1); g.addColorStop(1, pc.c2);
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.roundRect(-20,-14,40,28,12); ctx.fill();
+          ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 2; ctx.stroke();
+          ctx.fillStyle = 'rgba(255,255,255,0.75)';
+          [[-10,-4],[4,-6],[10,4],[-4,6],[0,0]].forEach(([sx,sy])=>{
+            ctx.beginPath(); ctx.arc(sx,sy,1.8,0,Math.PI*2); ctx.fill();
+          });
+          ctx.restore();
+        });
+        break;
+      }
+      case 'makarony': {
+        ctx.fillStyle = '#3b82f6';
+        ctx.beginPath(); ctx.moveTo(-38,4); ctx.lineTo(38,4); ctx.bezierCurveTo(32,36,-32,36,-38,4); ctx.fill();
+        ctx.fillStyle = '#93c5fd';
+        ctx.beginPath(); ctx.ellipse(0,4,38,10,0,0,Math.PI*2); ctx.fill();
+        [[-18,0,-0.4],[0,-8,0.2],[18,0,0.5],[-10,-14,0.8],[12,-12,-0.7],[0,2,-0.1]].forEach(([nx,ny,rot])=>{
+          ctx.save(); ctx.translate(nx,ny); ctx.rotate(rot);
+          ctx.strokeStyle = '#ffd15c'; ctx.lineWidth = 8.5; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.arc(0,0,11,Math.PI*0.9,Math.PI*2.1); ctx.stroke();
+          ctx.strokeStyle = '#e09a19'; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(0,0,11,Math.PI*0.9,Math.PI*2.1); ctx.stroke();
+          ctx.restore();
+        });
+        ctx.fillStyle = '#e63946';
+        ctx.beginPath(); ctx.ellipse(0,-8,14,7,0,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#38b000';
+        ctx.beginPath(); ctx.ellipse(-5,-14,6,3,-0.4,0,Math.PI*2); ctx.ellipse(6,-13,6,3,0.4,0,Math.PI*2); ctx.fill();
+        break;
+      }
+      case 'rys': {
+        ctx.strokeStyle = '#a86432'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(6,-10); ctx.lineTo(38,-38); ctx.moveTo(14,-6); ctx.lineTo(42,-24); ctx.stroke();
+        ctx.fillStyle = '#fffef7';
+        ctx.beginPath(); ctx.arc(0,0,28,Math.PI,Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#e3e8f0';
+        [[-14,-8],[0,-16],[12,-10],[-6,-4],[8,-4],[-18,-2],[16,-2]].forEach(([rx,ry])=>{
+          ctx.beginPath(); ctx.ellipse(rx,ry,4,2,0.4,0,Math.PI*2); ctx.fill();
+        });
+        const bg = ctx.createLinearGradient(-38,0,38,34);
+        bg.addColorStop(0,'#2ec4b6'); bg.addColorStop(1,'#157a73');
+        ctx.fillStyle = bg;
+        ctx.beginPath(); ctx.moveTo(-36,-1); ctx.lineTo(36,-1); ctx.bezierCurveTo(34,36,-34,36,-36,-1); ctx.fill();
+        ctx.strokeStyle = '#ffe66d'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(-30,12); ctx.quadraticCurveTo(0,22,30,12); ctx.stroke();
+        break;
+      }
+      case 'sous': {
+        const sg = ctx.createLinearGradient(-20,-18,20,38);
+        sg.addColorStop(0,'#ff595e'); sg.addColorStop(0.55,'#d91e2a'); sg.addColorStop(1,'#8f0f1a');
+        ctx.fillStyle = sg;
+        ctx.beginPath(); ctx.roundRect(-22,-14,44,52,14); ctx.fill();
+        ctx.fillStyle = '#ffe159';
+        ctx.beginPath(); ctx.roundRect(-14,-24,28,12,4); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(-7,-24); ctx.lineTo(7,-24); ctx.lineTo(3,-42); ctx.lineTo(-3,-42); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#fff3d6';
+        ctx.beginPath(); ctx.roundRect(-16,0,32,24,6); ctx.fill();
+        ctx.fillStyle = '#e62929';
+        ctx.beginPath(); ctx.arc(0,13,7,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#38b000';
+        ctx.beginPath(); ctx.arc(0,6,2.8,0,Math.PI*2); ctx.fill();
+        break;
+      }
+      case 'krip': {
+        ctx.strokeStyle = '#2d8a4e'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+        [[-22,-28,-4,34],[-8,-36,-1,34],[8,-36,2,34],[22,-26,5,34]].forEach(([x1,y1,x2,y2])=>{
+          ctx.beginPath(); ctx.moveTo(x2,y2); ctx.quadraticCurveTo((x1+x2)/2-4,(y1+y2)/2,x1,y1); ctx.stroke();
+          ctx.strokeStyle = '#52d169'; ctx.lineWidth = 2.6;
+          for (let k=0; k<5; k++) {
+            const ang = -Math.PI*0.85 + k*0.42;
+            ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x1+Math.cos(ang)*16, y1+Math.sin(ang)*14); ctx.stroke();
+          }
+          ctx.strokeStyle = '#2d8a4e'; ctx.lineWidth = 4;
+        });
+        ctx.fillStyle = '#ff595e';
+        ctx.beginPath(); ctx.roundRect(-11,14,22,9,4); ctx.fill();
+        break;
+      }
+      case 'ikra': {
+        ctx.fillStyle = 'rgba(210,242,255,0.45)';
+        ctx.beginPath(); ctx.roundRect(-28,-16,56,52,14); ctx.fill();
+        [[-16,-4],[-4,-6],[8,-5],[17,-2],[-18,8],[-6,6],[6,7],[16,9],[-15,20],[-3,19],[9,20],[17,21],[-10,29],[2,29],[12,28]].forEach(([px,py])=>{
+          const pg = ctx.createRadialGradient(px-2,py-2,1,px,py,7.5);
+          pg.addColorStop(0,'#ffb74d'); pg.addColorStop(0.55,'#ff5722'); pg.addColorStop(1,'#bf2600');
+          ctx.fillStyle = pg; ctx.beginPath(); ctx.arc(px,py,7.2,0,Math.PI*2); ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.beginPath(); ctx.arc(px-2.2,py-2.2,2.1,0,Math.PI*2); ctx.fill();
+        });
+        ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 2.6;
+        ctx.beginPath(); ctx.roundRect(-28,-16,56,52,14); ctx.stroke();
+        const lg = ctx.createLinearGradient(-30,-28,30,-14);
+        lg.addColorStop(0,'#ffe57f'); lg.addColorStop(1,'#d99511');
+        ctx.fillStyle = lg;
+        ctx.beginPath(); ctx.roundRect(-30,-27,60,13,5); ctx.fill();
+        break;
+      }
+      case 'lymonad': {
+        ctx.strokeStyle = 'rgba(210,245,255,0.85)'; ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.arc(24,4,13,-Math.PI*0.45,Math.PI*0.45); ctx.stroke();
+        ctx.fillStyle = 'rgba(220,248,255,0.5)';
+        ctx.beginPath(); ctx.moveTo(-18,-34); ctx.lineTo(18,-34); ctx.lineTo(26,32); ctx.quadraticCurveTo(0,40,-26,32); ctx.closePath(); ctx.fill();
+        const lg = ctx.createLinearGradient(0,-14,0,34);
+        lg.addColorStop(0,'#fff370'); lg.addColorStop(1,'#ffd000');
+        ctx.fillStyle = lg;
+        ctx.beginPath(); ctx.moveTo(-19,-14); ctx.lineTo(19,-14); ctx.lineTo(24,30); ctx.quadraticCurveTo(0,37,-24,30); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#f59f00'; ctx.beginPath(); ctx.arc(-4,10,10,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#fff9bd'; ctx.beginPath(); ctx.arc(-4,10,7,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.82)';
+        [[10,2,3],[12,18,2.5],[-12,20,3],[4,-6,2.2]].forEach(([bx,by,br])=>{
+          ctx.beginPath(); ctx.arc(bx,by - ((t*18 + bx)%10),br,0,Math.PI*2); ctx.fill();
+        });
+        ctx.fillStyle = '#38b000';
+        ctx.beginPath(); ctx.ellipse(4,-34,11,5,-0.3,0,Math.PI*2); ctx.fill();
+        break;
+      }
+      case 'kakao': {
+        ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+        [-10,6].forEach((sx,i)=>{
+          const sh = Math.sin(t*2.8+i*1.5)*4;
+          ctx.beginPath(); ctx.moveTo(sx,-18); ctx.quadraticCurveTo(sx+sh,-30,sx-sh,-40); ctx.stroke();
+        });
+        ctx.strokeStyle = '#ff922b'; ctx.lineWidth = 6.5;
+        ctx.beginPath(); ctx.arc(24,8,13,-Math.PI*0.48,Math.PI*0.48); ctx.stroke();
+        const cg = ctx.createLinearGradient(-28,-12,28,36);
+        cg.addColorStop(0,'#ffb84d'); cg.addColorStop(1,'#e86f1c');
+        ctx.fillStyle = cg;
+        ctx.beginPath(); ctx.roundRect(-28,-12,56,48,[6,6,20,20]); ctx.fill();
+        ctx.fillStyle = '#6b3a1e';
+        ctx.beginPath(); ctx.ellipse(0,-10,24,8,0,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#fff8f0';
+        ctx.beginPath(); ctx.roundRect(-12,-15,10,8,3); ctx.roundRect(2,-14,10,8,3); ctx.fill();
+        ctx.fillStyle = '#fff2b2';
+        ctx.beginPath(); ctx.arc(0,14,6,0,Math.PI*2); ctx.fill();
+        break;
+      }
+      case 'som': {
+        ctx.fillStyle = '#3d6368';
+        ctx.beginPath(); ctx.moveTo(20,0); ctx.lineTo(48,-19); ctx.quadraticCurveTo(39,0,48,19); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(-6,-16); ctx.quadraticCurveTo(6,-34,16,-14); ctx.closePath(); ctx.fill();
+        const sg = ctx.createLinearGradient(-40,-20,22,22);
+        sg.addColorStop(0,'#5d9491'); sg.addColorStop(1,'#294d4e');
+        ctx.fillStyle = sg;
+        ctx.beginPath(); ctx.ellipse(-8,2,36,20,0,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#c5e2d5';
+        ctx.beginPath(); ctx.ellipse(-10,12,25,8,0,0,Math.PI*2); ctx.fill();
+        ctx.strokeStyle = '#1b3838'; ctx.lineWidth = 2.8; ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-34,4); ctx.bezierCurveTo(-50,2,-54,22,-42,32);
+        ctx.moveTo(-32,9); ctx.bezierCurveTo(-45,15,-43,30,-29,36);
+        ctx.stroke();
+        ctx.fillStyle = '#ffe97f'; ctx.beginPath(); ctx.arc(-25,-4,5,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#142224'; ctx.beginPath(); ctx.arc(-26,-4,2.6,0,Math.PI*2); ctx.fill();
+        break;
+      }
+    }
+    ctx.restore();
+  }
+
+  /* =========================================================
+     8. ОПІВНІЧНА КУХНЯ, КИЛИМОК ТА ХОЛОДИЛЬНИК
+     ========================================================= */
+  function drawKitchenBackground(ctx, t) {
+    // 1. Глибокі нічні стіни кухні
+    const wallG = ctx.createLinearGradient(0, 0, 0, 660);
+    wallG.addColorStop(0, '#0d1933');
+    wallG.addColorStop(0.55, '#162b52');
+    wallG.addColorStop(1, '#1e3968');
+    ctx.fillStyle = wallG;
+    ctx.fillRect(0, 0, VW, VH);
+
+    ctx.strokeStyle = 'rgba(130, 185, 255, 0.06)';
+    ctx.lineWidth = 1.5;
+    for (let x = 0; x < VW; x += 64) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 660); ctx.stroke();
+    }
+    for (let y = 0; y < 660; y += 64) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(VW, y); ctx.stroke();
+    }
+
+    // 2. Нічне вікно (опущене трохи нижче, щоб місяць і зорі гарно виднілися під табличкою)
+    ctx.save();
+    ctx.translate(65, 206);
+    const winG = ctx.createLinearGradient(0, 0, 0, 230);
+    winG.addColorStop(0, '#071126');
+    winG.addColorStop(1, '#152d5c');
+    ctx.fillStyle = winG;
+    ctx.beginPath(); ctx.roundRect(0, 0, 325, 224, 16); ctx.fill();
+
+    state.stars.forEach(st => {
+      const a = 0.35 + 0.65 * Math.abs(Math.sin(t * 1.8 + st.phase));
+      ctx.fillStyle = `rgba(255, 246, 195, ${a.toFixed(2)})`;
+      ctx.beginPath(); ctx.arc(st.x - 65, st.y - 206, st.r, 0, Math.PI * 2); ctx.fill();
+    });
+
+    ctx.fillStyle = '#fff2a6';
+    ctx.beginPath(); ctx.arc(240, 68, 31, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#0c1c3d';
+    ctx.beginPath(); ctx.arc(253, 61, 27, 0, Math.PI * 2); ctx.fill();
+
+    ctx.strokeStyle = '#38598b';
+    ctx.lineWidth = 9;
+    ctx.strokeRect(4, 4, 317, 216);
+    ctx.beginPath(); ctx.moveTo(162, 4); ctx.lineTo(162, 220); ctx.moveTo(4, 118); ctx.lineTo(321, 118); ctx.stroke();
+
+    ctx.fillStyle = '#3b4e87';
+    ctx.beginPath(); ctx.moveTo(-10, -8); ctx.lineTo(70, -8); ctx.quadraticCurveTo(32, 112, 46, 232); ctx.lineTo(-10, 232); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(335, -8); ctx.lineTo(255, -8); ctx.quadraticCurveTo(293, 112, 279, 232); ctx.lineTo(335, 232); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#c28b4e';
+    ctx.beginPath(); ctx.roundRect(-22, -13, 369, 11, 5); ctx.fill();
+    ctx.restore();
+
+    // 3. Кухонна тумба ліворуч
+    ctx.fillStyle = '#233961';
+    ctx.fillRect(0, 515, 780, 155);
+    ctx.fillStyle = '#385282';
+    ctx.fillRect(0, 505, 780, 16);
+    ctx.fillStyle = '#c84b5c';
+    ctx.beginPath(); ctx.arc(122, 486, 22, Math.PI, Math.PI * 2); ctx.fill();
+    ctx.fillRect(100, 486, 44, 19);
+    ctx.strokeStyle = '#ff9494'; ctx.lineWidth = 3.5;
+    ctx.beginPath(); ctx.arc(122, 470, 13, Math.PI, Math.PI * 2); ctx.stroke();
+
+    // 4. Нічна клітчаста підлога
+    const flG = ctx.createLinearGradient(0, 650, 0, VH);
+    flG.addColorStop(0, '#1c2c4c');
+    flG.addColorStop(1, '#0e172b');
+    ctx.fillStyle = flG;
+    ctx.fillRect(0, 650, VW, VH - 650);
+
+    ctx.fillStyle = 'rgba(110, 165, 225, 0.085)';
+    for (let r = 0; r < 4; r++) {
+      const y = 656 + r * 60;
+      for (let c = 0; c < 14; c++) {
+        if ((r + c) % 2 === 0) ctx.fillRect(c * 122 - r * 24, y, 120, 58);
+      }
+    }
+
+    // Холодне сяйво холодильника на підлогу
+    const spill = ctx.createRadialGradient(1120, 765, 45, 1020, 790, 520);
+    spill.addColorStop(0, 'rgba(138, 238, 255, 0.34)');
+    spill.addColorStop(0.55, 'rgba(72, 188, 235, 0.14)');
+    spill.addColorStop(1, 'rgba(72, 188, 235, 0)');
+    ctx.fillStyle = spill;
+    ctx.fillRect(430, 635, 1170, 265);
+
+    // 5. Текстурний плетений овальний килимок — точно під RUG_CENTER!
+    ctx.save();
+    ctx.translate(RUG_CENTER.x, RUG_CENTER.y);
+
+    // М'яка тінь килимка
+    ctx.fillStyle = 'rgba(5, 8, 20, 0.45)';
+    ctx.beginPath(); ctx.ellipse(0, 10, 272, 82, 0, 0, Math.PI * 2); ctx.fill();
+
+    // Бахрома по контуру
+    ctx.strokeStyle = '#e8c488';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 48; i++) {
+      const a = (i / 48) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 260, Math.sin(a) * 74);
+      ctx.lineTo(Math.cos(a) * 275, Math.sin(a) * 81);
+      ctx.stroke();
+    }
+
+    // Концентричні плетені доріжки килимка
+    const bands = [
+      { rx: 264, ry: 76, col: '#692d52' },
+      { rx: 238, ry: 67, col: '#8f3f65' },
+      { rx: 210, ry: 58, col: '#d49a48' },
+      { rx: 186, ry: 50, col: '#7d345c' },
+      { rx: 145, ry: 38, col: '#9e476e' }
+    ];
+    bands.forEach(b => {
+      ctx.fillStyle = b.col;
+      ctx.beginPath(); ctx.ellipse(0, 0, b.rx, b.ry, 0, 0, Math.PI * 2); ctx.fill();
+    });
+
+    // Стібки плетіння
+    ctx.strokeStyle = 'rgba(255, 224, 155, 0.42)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([12, 9]);
+    ctx.beginPath(); ctx.ellipse(0, 0, 224, 62, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(0, 0, 166, 44, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.restore();
+  }
+
+  function drawFridge(ctx, t) {
+    ctx.save();
+
+    // Тінь холодильника
+    ctx.fillStyle = 'rgba(4, 10, 25, 0.52)';
+    ctx.beginPath(); ctx.roundRect(772, 260, 720, 582, 42); ctx.fill();
+
+    // Корпус бірюзового холодильника (опущено до Y=248!)
+    const bodyG = ctx.createLinearGradient(780, 248, 1475, 830);
+    bodyG.addColorStop(0, '#38a3b0');
+    bodyG.addColorStop(0.5, '#257c8c');
+    bodyG.addColorStop(1, '#195a69');
+    ctx.fillStyle = bodyG;
+    ctx.beginPath(); ctx.roundRect(780, 248, 698, 582, 36); ctx.fill();
+
+    ctx.strokeStyle = '#8ef0f7';
+    ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.roundRect(784, 252, 690, 574, 34); ctx.stroke();
+
+    // Відкриті дверцята справа
+    const doorG = ctx.createLinearGradient(1468, 258, 1588, 825);
+    doorG.addColorStop(0, '#2a8c9c');
+    doorG.addColorStop(1, '#174f5e');
+    ctx.fillStyle = doorG;
+    ctx.beginPath();
+    ctx.moveTo(1474, 258);
+    ctx.lineTo(1580, 286);
+    ctx.lineTo(1580, 808);
+    ctx.lineTo(1474, 822);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#7ce3ff';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    [405, 585, 735].forEach(dy => {
+      ctx.fillStyle = 'rgba(180, 245, 255, 0.36)';
+      ctx.beginPath();
+      ctx.moveTo(1485, dy); ctx.lineTo(1566, dy + 14); ctx.lineTo(1566, dy + 31); ctx.lineTo(1485, dy + 21);
+      ctx.closePath(); ctx.fill();
+    });
+
+    // Внутрішня камера
+    const inG = ctx.createRadialGradient(1130, 320, 30, 1130, 545, 455);
+    inG.addColorStop(0, '#ccf8ff');
+    inG.addColorStop(0.28, '#7ad7f0');
+    inG.addColorStop(0.7, '#3493bd');
+    inG.addColorStop(1, '#1d6087');
+    ctx.fillStyle = inG;
+    ctx.beginPath(); ctx.roundRect(816, 282, 624, 514, 24); ctx.fill();
+
+    // Лампочка всередині холодильника
+    const flicker = 0.94 + Math.sin(t * 9) * 0.04;
+    const lampG = ctx.createRadialGradient(1128, 302, 6, 1128, 325, 185);
+    lampG.addColorStop(0, `rgba(255, 250, 200, ${(0.88 * flicker).toFixed(2)})`);
+    lampG.addColorStop(0.45, `rgba(255, 240, 175, ${(0.25 * flicker).toFixed(2)})`);
+    lampG.addColorStop(1, 'rgba(255, 240, 175, 0)');
+    ctx.fillStyle = lampG;
+    ctx.beginPath(); ctx.arc(1128, 320, 185, 0, Math.PI * 2); ctx.fill();
+
+    ctx.fillStyle = '#fff5b8';
+    ctx.beginPath(); ctx.ellipse(1128, 296, 36, 12, 0, 0, Math.PI); ctx.fill();
+    ctx.fillStyle = '#486e82';
+    ctx.beginPath(); ctx.roundRect(1088, 284, 80, 13, 6); ctx.fill();
+
+    // Морозний туман
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect(816, 282, 624, 514, 24); ctx.clip();
+    state.frostMist.forEach(m => {
+      const a = 0.08 + 0.06 * Math.sin(t * 1.4 + m.phase);
+      ctx.fillStyle = `rgba(220, 252, 255, ${a.toFixed(2)})`;
+      ctx.beginPath(); ctx.arc(m.x + Math.sin(t + m.phase) * 18, m.y, m.r, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.restore();
+
+    // Дві скляні полиці (верхня Y=540, нижня Y=770)
+    [540, 770].forEach(sy => {
+      ctx.fillStyle = 'rgba(11, 42, 66, 0.28)';
+      ctx.fillRect(822, sy + 12, 612, 12);
+      const shG = ctx.createLinearGradient(822, sy - 6, 822, sy + 14);
+      shG.addColorStop(0, 'rgba(225, 252, 255, 0.85)');
+      shG.addColorStop(0.5, 'rgba(130, 224, 245, 0.72)');
+      shG.addColorStop(1, 'rgba(62, 168, 204, 0.9)');
+      ctx.fillStyle = shG;
+      ctx.beginPath(); ctx.roundRect(822, sy - 4, 612, 18, 6); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(828, sy - 1); ctx.lineTo(1428, sy - 1); ctx.stroke();
+    });
+
+    ctx.restore();
+  }
+
+  function drawShelfItems(ctx, t) {
+    if (!state.round) return;
+
+    state.round.options.forEach((opt, idx) => {
+      const slot = SLOTS[idx];
+      const isHover = (state.hoverSlot === idx && !state.locked);
+      const shakeX = opt.shake > 0 ? Math.sin(opt.shake * 44) * opt.shake * 14 : 0;
+      const sc = isHover ? 1.07 : 1;
+      const p = opt.plate;
+
+      ctx.save();
+      ctx.translate(slot.x + shakeX, slot.y);
+      ctx.scale(sc, sc);
+
+      ctx.fillStyle = 'rgba(10, 38, 64, 0.3)';
+      ctx.beginPath(); ctx.ellipse(0, 62, 108, 22, 0, 0, Math.PI * 2); ctx.fill();
+
+      const pg = ctx.createRadialGradient(-24, 42, 8, 0, 52, 114);
+      pg.addColorStop(0, p.light);
+      pg.addColorStop(0.65, p.base);
+      pg.addColorStop(1, p.dark);
+      ctx.fillStyle = pg;
+      ctx.beginPath(); ctx.ellipse(0, 52, 108, 28, 0, 0, Math.PI * 2); ctx.fill();
+
+      ctx.strokeStyle = isHover ? '#fff6a6' : p.rim;
+      ctx.lineWidth = isHover ? 5 : 3.5;
+      ctx.beginPath(); ctx.ellipse(0, 50, 94, 21, 0, 0, Math.PI * 2); ctx.stroke();
+
+      if (isHover) {
+        const hg = ctx.createRadialGradient(0, 4, 15, 0, 10, 118);
+        hg.addColorStop(0, 'rgba(255, 244, 168, 0.34)');
+        hg.addColorStop(1, 'rgba(255, 244, 168, 0)');
+        ctx.fillStyle = hg;
+        ctx.beginPath(); ctx.arc(0, 8, 118, 0, Math.PI * 2); ctx.fill();
+      }
+
+      if (!opt.taken) {
+        const bob = Math.sin(t * 2.4 + idx * 1.3) * 2.5;
+        ctx.save();
+        ctx.translate(0, 2 + bob);
+        drawFood(ctx, opt.item.id, 66, t);
+        ctx.restore();
+      }
+
+      ctx.restore();
+    });
+  }
+
+  /* =========================================================
+     9. РЕАЛІСТИЧНИЙ СОННИЙ ДРАКОН (РІВНО ПО ЦЕНТРУ КИЛИМКА!)
+     ========================================================= */
+  function drawDragon(ctx, t) {
+    const d = state.dragon;
+    const breath = Math.sin(t * 1.85);
+    const breathLift = breath * 4.5;
+
+    ctx.save();
+    // Прив'язка рівно до RUG_CENTER!
+    ctx.translate(RUG_CENTER.x, RUG_CENTER.y);
+
+    // 1. Контактна тінь точно по центру килимка
+    const shG = ctx.createRadialGradient(0, 10, 35, 0, 12, 210);
+    shG.addColorStop(0, 'rgba(12, 6, 22, 0.56)');
+    shG.addColorStop(0.75, 'rgba(12, 6, 22, 0.32)');
+    shG.addColorStop(1, 'rgba(12, 6, 22, 0)');
+    ctx.fillStyle = shG;
+    ctx.beginPath(); ctx.ellipse(0, 12, 208, 48, 0, 0, Math.PI * 2); ctx.fill();
+
+    // 2. Хвіст, що граційно огинає лівий і передній край килимка (симетрія з головою справа!)
+    const tailTipMove = d.mood === 'happy' ? Math.sin(t * 11) * 14 : Math.sin(t * 1.5) * 4;
+    ctx.save();
+    // Основа хвоста (звужується природно)
+    const tailG = ctx.createLinearGradient(-195, -20, -60, 30);
+    tailG.addColorStop(0, '#1c6348');
+    tailG.addColorStop(0.5, '#2b8a64');
+    tailG.addColorStop(1, '#195740');
+    ctx.fillStyle = tailG;
+    ctx.beginPath();
+    ctx.moveTo(-115, 16);
+    ctx.bezierCurveTo(-195, 26, -212, -26, -152, -48 + tailTipMove * 0.5);
+    ctx.bezierCurveTo(-168, -22, -162, 4, -108, -8);
+    ctx.closePath();
+    ctx.fill();
+
+    // Спинні гребінці на хвості
+    ctx.fillStyle = '#d9a441';
+    [[-168, 12, -0.8], [-186, -8, -1.5], [-174, -32, -2.2]].forEach(([tx, ty, rot]) => {
+      ctx.save(); ctx.translate(tx, ty + tailTipMove * 0.2); ctx.rotate(rot);
+      ctx.beginPath(); ctx.moveTo(-6, 4); ctx.lineTo(0, -11); ctx.lineTo(6, 4); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    });
+
+    // Скульптурна лопатка на кінчику хвоста
+    ctx.save();
+    ctx.translate(-152, -48 + tailTipMove * 0.5);
+    ctx.rotate(-0.55 + tailTipMove * 0.02);
+    const spG = ctx.createLinearGradient(-14, -18, 14, 12);
+    spG.addColorStop(0, '#f4c762'); spG.addColorStop(1, '#b87624');
+    ctx.fillStyle = spG;
+    ctx.beginPath();
+    ctx.moveTo(0, 6);
+    ctx.bezierCurveTo(-18, -2, -16, -22, 0, -28);
+    ctx.bezierCurveTo(16, -22, 18, -2, 0, 6);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+    ctx.restore();
+
+    // 3. Дальнє (ліве) крило, що виглядає з-за спини
+    ctx.save();
+    ctx.translate(-22, -74 - breathLift);
+    ctx.fillStyle = '#194f3c';
+    ctx.beginPath();
+    ctx.moveTo(-20, 12);
+    ctx.quadraticCurveTo(-68, -42, -98, -8);
+    ctx.quadraticCurveTo(-55, -2, -32, 24);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+
+    // 4. Спинні пластини вздовж хребта (анатомічний гребінь)
+    const ridgePts = [
+      [-118, -32, -0.75, 0.85], [-92, -58, -0.45, 0.95], [-58, -77, -0.2, 1.05],
+      [-20, -86, 0, 1.1], [20, -84, 0.2, 1.0], [56, -74, 0.42, 0.9]
+    ];
+    ridgePts.forEach(([rx, ry, rot, sc]) => {
+      ctx.save();
+      ctx.translate(rx, ry - breathLift);
+      ctx.rotate(rot);
+      ctx.scale(sc, sc);
+      const rg = ctx.createLinearGradient(0, -18, 0, 8);
+      rg.addColorStop(0, '#f5d27a'); rg.addColorStop(0.6, '#c78932'); rg.addColorStop(1, '#7d4c14');
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.moveTo(-11, 8);
+      ctx.quadraticCurveTo(-4, -14, 3, -18);
+      ctx.quadraticCurveTo(9, -6, 12, 8);
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
+    });
+
+    // 5. Мускулистий згорнутий тулуб (центрований навколо x = -12)
+    const torsoG = ctx.createRadialGradient(-20, -54 - breathLift, 16, -8, -16, 165);
+    torsoG.addColorStop(0, '#5ac48d');
+    torsoG.addColorStop(0.42, '#2d8b63');
+    torsoG.addColorStop(0.82, '#1c6348');
+    torsoG.addColorStop(1, '#124231');
+    ctx.fillStyle = torsoG;
+    ctx.beginPath();
+    ctx.moveTo(-148, 8);
+    ctx.bezierCurveTo(-152, -70 - breathLift, -48, -96 - breathLift, 38, -82 - breathLift);
+    ctx.bezierCurveTo(104, -70 - breathLift, 122, -26, 108, 18);
+    ctx.bezierCurveTo(80, 34, -95, 36, -148, 8);
+    ctx.closePath();
+    ctx.fill();
+
+    // Текстура луски на спині та боці (м'які напівпрозорі лусочки)
+    ctx.save();
+    ctx.strokeStyle = 'rgba(130, 232, 180, 0.22)';
+    ctx.lineWidth = 2;
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 7; col++) {
+        const sx = -95 + col * 26 + (row % 2) * 12;
+        const sy = -64 + row * 17 - breathLift * 0.8;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 10, 0.25, Math.PI - 0.25);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+
+    // 6. Рельєфні черевні щитки (кремово-охряний животик, що прилягає до килимка)
+    const bellyG = ctx.createLinearGradient(-35, -14, 15, 32);
+    bellyG.addColorStop(0, '#f7e4a8');
+    bellyG.addColorStop(0.65, '#dfc072');
+    bellyG.addColorStop(1, '#ab843d');
+    ctx.fillStyle = bellyG;
+    ctx.beginPath();
+    ctx.moveTo(-58, 18);
+    ctx.bezierCurveTo(-38, -16 - breathLift * 0.4, 58, -16 - breathLift * 0.4, 82, 18);
+    ctx.bezierCurveTo(45, 34, -22, 34, -58, 18);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(130, 88, 26, 0.42)';
+    ctx.lineWidth = 2.6;
+    [-32, -8, 16, 40, 62].forEach(bx => {
+      ctx.beginPath();
+      ctx.moveTo(bx - 4, -8 - breathLift * 0.3);
+      ctx.quadraticCurveTo(bx + 6, 10, bx - 2, 26);
+      ctx.stroke();
+    });
+
+    // 7. Підібгане заднє стегно (зліва) з кігтистою лапою
+    const haunchG = ctx.createRadialGradient(-105, -20, 8, -96, -2, 62);
+    haunchG.addColorStop(0, '#4bb37e');
+    haunchG.addColorStop(0.6, '#267d59');
+    haunchG.addColorStop(1, '#144c36');
+    ctx.fillStyle = haunchG;
+    ctx.beginPath();
+    ctx.ellipse(-98, -6, 52, 38, -0.22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(12, 54, 38, 0.45)';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(-96, -6, 45, -0.6, 1.3); ctx.stroke();
+
+    // Задня лапка спереду стегна
+    ctx.fillStyle = '#247553';
+    ctx.beginPath(); ctx.ellipse(-74, 24, 34, 14, 0.08, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#efe2be';
+    [-48, -56, -65].forEach(cx => {
+      ctx.beginPath(); ctx.moveTo(cx, 22); ctx.lineTo(cx + 9, 29); ctx.lineTo(cx - 2, 31); ctx.closePath(); ctx.fill();
+    });
+
+    // 8. Складене шкіряне крило з кістками й перетинками
+    ctx.save();
+    ctx.translate(10, -48 - breathLift);
+    ctx.rotate(d.mood === 'happy' ? Math.sin(t * 10) * 0.14 : 0);
+
+    // Шкіряна напівпрозора бурштиново-оливкова перетинка
+    const memG = ctx.createLinearGradient(-115, -35, 25, 45);
+    memG.addColorStop(0, '#c87d3b');
+    memG.addColorStop(0.5, '#e8a85a');
+    memG.addColorStop(1, '#8c4b1e');
+    ctx.fillStyle = memG;
+    ctx.beginPath();
+    ctx.moveTo(14, -4);
+    ctx.quadraticCurveTo(-36, -54, -84, -36);
+    ctx.quadraticCurveTo(-116, -22, -124, 22);
+    ctx.quadraticCurveTo(-88, 12, -62, 34);
+    ctx.quadraticCurveTo(-32, 18, 4, 34);
+    ctx.closePath();
+    ctx.fill();
+
+    // Прожилки на перетинці
+    ctx.strokeStyle = 'rgba(110, 48, 12, 0.35)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-36, -26); ctx.quadraticCurveTo(-68, -6, -98, 18);
+    ctx.moveTo(-24, -18); ctx.quadraticCurveTo(-48, 4, -62, 32);
+    ctx.moveTo(-12, -10); ctx.quadraticCurveTo(-18, 12, -22, 26);
+    ctx.stroke();
+
+    // Плечова кістка й "пальці" крила
+    ctx.strokeStyle = '#1f6c4e';
+    ctx.lineWidth = 9;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(16, -4);
+    ctx.quadraticCurveTo(-36, -56, -84, -36);
+    ctx.lineTo(-124, 22);
+    ctx.stroke();
+
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(-84, -36); ctx.lineTo(-62, 32);
+    ctx.moveTo(-58, -32); ctx.lineTo(-22, 26);
+    ctx.stroke();
+
+    // Кігтик на згині крила
+    ctx.fillStyle = '#f2e4bd';
+    ctx.beginPath(); ctx.moveTo(-84, -38); ctx.lineTo(-95, -50); ctx.lineTo(-76, -40); ctx.closePath(); ctx.fill();
+    ctx.restore();
+
+    // 9. Передні лапи, витягнуті праворуч на килимку (на них спирається голова)
+    const pawG = ctx.createLinearGradient(55, 8, 155, 36);
+    pawG.addColorStop(0, '#2e8d65'); pawG.addColorStop(1, '#1a5d42');
+    ctx.fillStyle = pawG;
+    ctx.beginPath(); ctx.ellipse(116, 22, 46, 15, 0.04, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(76, 28, 42, 14, -0.04, 0, Math.PI * 2); ctx.fill();
+    // Кігтики передніх лап
+    ctx.fillStyle = '#f3e5bf';
+    [[154,18],[158,24],[152,30],[112,25],[116,32],[108,36]].forEach(([kx, ky]) => {
+      ctx.beginPath(); ctx.moveTo(kx - 4, ky - 3); ctx.lineTo(kx + 8, ky + 2); ctx.lineTo(kx - 5, ky + 4); ctx.closePath(); ctx.fill();
+    });
+
+    // 10. Скульптурна шия і голова дракона (справа на килимку)
+    ctx.save();
+    const headShake = d.mood === 'sneeze' ? Math.sin(t * 36) * 7 : 0;
+    const headBob = d.mood === 'happy' ? Math.sin(t * 10) * 5 : breath * 2.2;
+    ctx.translate(106 + headShake, -24 + headBob);
+
+    // Вигнута м'язиста шия
+    const neckG = ctx.createLinearGradient(-46, -16, 16, 26);
+    neckG.addColorStop(0, '#267d59'); neckG.addColorStop(1, '#3ca675');
+    ctx.fillStyle = neckG;
+    ctx.beginPath();
+    ctx.moveTo(-48, -10);
+    ctx.quadraticCurveTo(-20, -34, 12, -26);
+    ctx.lineTo(14, 24);
+    ctx.quadraticCurveTo(-24, 34, -52, 22);
+    ctx.closePath(); ctx.fill();
+
+    // Кільчасті загнуті роги (назад і вгору)
+    const drawHorn = (ox, oy, sc, rot) => {
+      ctx.save(); ctx.translate(ox, oy); ctx.rotate(rot); ctx.scale(sc, sc);
+      const hg = ctx.createLinearGradient(0, 0, -45, -36);
+      hg.addColorStop(0, '#9c6e2c'); hg.addColorStop(0.5, '#e8c47a'); hg.addColorStop(1, '#fff3c4');
+      ctx.fillStyle = hg;
+      ctx.beginPath();
+      ctx.moveTo(-6, 8);
+      ctx.bezierCurveTo(-18, -16, -34, -34, -54, -32);
+      ctx.bezierCurveTo(-36, -18, -22, -2, 8, 2);
+      ctx.closePath(); ctx.fill();
+      // Кільця текстури на розі
+      ctx.strokeStyle = 'rgba(110, 68, 18, 0.45)';
+      ctx.lineWidth = 2;
+      [[-10,-4],[-20,-13],[-30,-21],[-40,-26]].forEach(([rx,ry])=>{
+        ctx.beginPath(); ctx.moveTo(rx - 4, ry + 5); ctx.lineTo(rx + 4, ry - 3); ctx.stroke();
+      });
+      ctx.restore();
+    };
+    drawHorn(-20, -28, 0.88, 0.14); // дальній ріг
+    drawHorn(-4, -26, 1.0, 0);      // ближній ріг
+
+    // Загострене лускате вушко-плавничок
+    ctx.fillStyle = '#257c58';
+    ctx.beginPath();
+    ctx.moveTo(-18, -12); ctx.quadraticCurveTo(-42, -16, -48, -2); ctx.quadraticCurveTo(-30, 6, -14, 4);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#d9984a';
+    ctx.beginPath();
+    ctx.moveTo(-20, -8); ctx.quadraticCurveTo(-36, -10, -40, -2); ctx.quadraticCurveTo(-28, 2, -18, 0);
+    ctx.closePath(); ctx.fill();
+
+    // Оксамитовий нічний ковпачок між рогами (додає затишку історії)
+    const capG = ctx.createLinearGradient(-10, -34, -85, -75);
+    capG.addColorStop(0, '#4f65cc'); capG.addColorStop(1, '#26347d');
+    ctx.fillStyle = capG;
+    ctx.beginPath();
+    ctx.moveTo(-26, -24);
+    ctx.bezierCurveTo(-40, -68, -72, -78, -98, -52);
+    ctx.bezierCurveTo(-72, -46, -46, -28, -4, -30);
+    ctx.closePath(); ctx.fill();
+    // Пухнастий помпон і хутряна облямівка
+    ctx.fillStyle = '#ffe588';
+    ctx.beginPath(); ctx.arc(-99, -51, 9.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#dce6ff';
+    ctx.beginPath(); ctx.ellipse(-15, -27, 22, 7.5, -0.18, 0, Math.PI * 2); ctx.fill();
+
+    // Скульптурний череп і витягнута драконяча морда
+    const headG = ctx.createRadialGradient(8, -14, 8, 24, 0, 74);
+    headG.addColorStop(0, '#6bd49c');
+    headG.addColorStop(0.55, '#2f9167');
+    headG.addColorStop(1, '#195a40');
+    ctx.fillStyle = headG;
+    ctx.beginPath();
+    ctx.moveTo(-24, -14);
+    ctx.bezierCurveTo(-18, -36, 18, -38, 36, -22); // лоб і надбрівна дуга
+    ctx.bezierCurveTo(56, -16, 78, -12, 84, 4);    // верх морди й ніс
+    ctx.bezierCurveTo(86, 18, 72, 26, 46, 26);     // верхня щелепа
+    ctx.bezierCurveTo(22, 32, -8, 30, -24, 16);    // щока й нижня щелепа
+    ctx.closePath();
+    ctx.fill();
+
+    // Світліше підборіддя та нижня щелепа
+    ctx.fillStyle = '#e5cf88';
+    ctx.beginPath();
+    ctx.moveTo(4, 24);
+    ctx.quadraticCurveTo(38, 33, 70, 21);
+    ctx.quadraticCurveTo(40, 24, 4, 19);
+    ctx.closePath(); ctx.fill();
+
+    // Скульптурна надбрівна дуга
+    ctx.fillStyle = '#48b882';
+    ctx.beginPath();
+    ctx.ellipse(18, -20, 20, 7.5, 0.14, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Виразні ніздрі
+    ctx.fillStyle = d.mood === 'sneeze' ? '#ff9f1c' : '#103b2a';
+    ctx.beginPath(); ctx.ellipse(72, 1, 6, 3.8, -0.3, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(58, -1, 4.5, 3, -0.25, 0, Math.PI * 2); ctx.fill();
+
+    // Легка тепла пара з ніздрі під час мирного сну
+    if (d.mood === 'sleep') {
+      const puff = (t * 0.55) % 1;
+      ctx.fillStyle = `rgba(215, 240, 255, ${(Math.sin(puff * Math.PI) * 0.28).toFixed(2)})`;
+      ctx.beginPath(); ctx.arc(76 + puff * 26, -2 - puff * 24, 5 + puff * 11, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Око й рот залежно від настрою
+    if (d.mood === 'sleep') {
+      // Реалістична заплющена повіка з м'якою складкою
+      ctx.fillStyle = '#257956';
+      ctx.beginPath(); ctx.ellipse(18, -8, 15, 11, 0.08, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#0f3b29';
+      ctx.lineWidth = 3.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(4, -7); ctx.quadraticCurveTo(18, 2, 32, -6); ctx.stroke();
+      // Лінія рота з легким посмішковим згином
+      ctx.lineWidth = 2.8;
+      ctx.beginPath(); ctx.moveTo(22, 18); ctx.quadraticCurveTo(50, 22, 74, 15); ctx.stroke();
+      // Крихітний білий іклик виглядає з-під губи
+      ctx.fillStyle = '#fff9e6';
+      ctx.beginPath(); ctx.moveTo(48, 19); ctx.lineTo(52, 26); ctx.lineTo(56, 19); ctx.closePath(); ctx.fill();
+    } else if (d.mood === 'happy') {
+      ctx.strokeStyle = '#0f3b29';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(5, -6); ctx.quadraticCurveTo(18, -17, 32, -6); ctx.stroke();
+      ctx.fillStyle = 'rgba(255, 125, 145, 0.42)';
+      ctx.beginPath(); ctx.ellipse(2, 6, 11, 6, 0, 0, Math.PI * 2); ctx.fill();
+      // Задоволено жує смаколик
+      const chew = Math.abs(Math.sin(t * 14)) * 8;
+      ctx.fillStyle = '#8f1b38';
+      ctx.beginPath(); ctx.ellipse(50, 17, 19, 4 + chew, 0.06, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff9e6';
+      ctx.beginPath(); ctx.moveTo(40, 13); ctx.lineTo(44, 19); ctx.lineTo(48, 13); ctx.closePath(); ctx.fill();
+    } else {
+      // Напіврозплющене золотисте драконяче око з вертикальною зіницею!
+      const eyeG = ctx.createRadialGradient(18, -8, 2, 18, -8, 14);
+      eyeG.addColorStop(0, '#fff4a3'); eyeG.addColorStop(0.55, '#f59f00'); eyeG.addColorStop(1, '#b84200');
+      ctx.fillStyle = eyeG;
+      ctx.beginPath(); ctx.ellipse(18, -8, 14.5, 12, 0.06, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#140c06';
+      ctx.beginPath(); ctx.ellipse(20, -8, 3.6, 10, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(14, -12, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#0f3b29'; ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.moveTo(3, -17); ctx.lineTo(33, -13); ctx.stroke();
+      // Вогняний чх!
+      ctx.fillStyle = '#ff6b35';
+      ctx.beginPath(); ctx.ellipse(54, 17, 17, 9, 0.08, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Сонні бульбашки підіймаються від голови дракона вгору
+    if (d.mood === 'sleep') {
+      d.snoreBubbles.forEach((sb, i) => {
+        const prog = (t * 0.24 + sb.off) % 1;
+        const bx = 46 + prog * 92 + Math.sin(t * 2 + i) * 12;
+        const by = -46 - prog * 230;
+        const a = Math.sin(prog * Math.PI) * 0.68;
+        ctx.fillStyle = `rgba(175, 238, 255, ${a.toFixed(2)})`;
+        ctx.beginPath(); ctx.arc(bx, by, sb.r * (0.7 + prog * 0.5), 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = `rgba(255, 255, 255, ${(a * 0.8).toFixed(2)})`;
+        ctx.beginPath(); ctx.arc(bx - sb.r * 0.28, by - sb.r * 0.28, sb.r * 0.26, 0, Math.PI * 2); ctx.fill();
+      });
+    }
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  /* =========================================================
+     10. РЕАЛІСТИЧНИЙ ПІНГВІН-КУХАР ІЗ ЛІХТАРИКОМ
+     ========================================================= */
+  function drawPenguin(ctx, t) {
+    const p = state.penguin;
+    const waddle = p.state === 'dash' ? Math.sin(t * 26) * 0.13 : Math.sin(t * 2.5) * 0.025;
+    const slipRot = p.state === 'slip' ? Math.sin(p.timer * 18) * 0.36 : 0;
+
+    // 1. Теплий об'ємний промінь ліхтарика
+    const lampOriginX = p.x + p.facing * 44;
+    const lampOriginY = p.y - 12;
+    const aimX = p.state === 'dash' ? p.targetX : Math.max(790, state.pointer.x);
+    const aimY = p.state === 'dash' ? p.targetY : Math.min(780, Math.max(280, state.pointer.y));
+    const ang = Math.atan2(aimY - lampOriginY, aimX - lampOriginX);
+
+    if (p.state !== 'slip') {
+      ctx.save();
+      ctx.translate(lampOriginX, lampOriginY);
+      ctx.rotate(ang);
+      const beamLen = Math.min(540, Math.max(230, Math.hypot(aimX - lampOriginX, aimY - lampOriginY)));
+      const bg = ctx.createLinearGradient(0, 0, beamLen, 0);
+      bg.addColorStop(0, 'rgba(255, 242, 165, 0.48)');
+      bg.addColorStop(0.55, 'rgba(255, 232, 130, 0.16)');
+      bg.addColorStop(1, 'rgba(255, 232, 130, 0)');
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.moveTo(6, -7);
+      ctx.lineTo(beamLen, -86);
+      ctx.lineTo(beamLen, 86);
+      ctx.lineTo(6, 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(waddle + slipRot);
+
+    // М'яка контактна тінь на підлозі
+    ctx.fillStyle = 'rgba(4, 12, 28, 0.46)';
+    ctx.beginPath(); ctx.ellipse(0, 62, 46, 13, 0, 0, Math.PI * 2); ctx.fill();
+
+    ctx.scale(p.facing, 1);
+
+    // 2. Реалістичні перетинчасті лапки з 3 пальцями й кігтиками
+    const drawFoot = (fx, fy, sc) => {
+      ctx.save(); ctx.translate(fx, fy); ctx.scale(sc, sc);
+      const fg = ctx.createLinearGradient(-16, -4, 24, 10);
+      fg.addColorStop(0, '#d97724'); fg.addColorStop(0.6, '#f59e3d'); fg.addColorStop(1, '#b55612');
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.moveTo(-12, -2);
+      ctx.quadraticCurveTo(4, -6, 22, 0);
+      ctx.quadraticCurveTo(18, 4, 26, 6);
+      ctx.quadraticCurveTo(12, 10, 20, 12);
+      ctx.quadraticCurveTo(-2, 12, -14, 7);
+      ctx.closePath(); ctx.fill();
+      // Кігтики
+      ctx.fillStyle = '#3d2817';
+      [[22,0],[26,6],[20,12]].forEach(([cx,cy])=>{
+        ctx.beginPath(); ctx.ellipse(cx + 2, cy, 3, 1.5, 0.1, 0, Math.PI * 2); ctx.fill();
+      });
+      ctx.restore();
+    };
+    drawFoot(-14, 54, 0.94);
+    drawFoot(12, 56, 1.0);
+
+    // 3. Короткий гострий пінгвінячий хвостик ззаду
+    ctx.fillStyle = '#18243d';
+    ctx.beginPath();
+    ctx.moveTo(-26, 36); ctx.lineTo(-46, 50); ctx.lineTo(-20, 50); ctx.closePath(); ctx.fill();
+
+    // 4. Заднє крило-ласт
+    const flap = p.state === 'chirp' ? Math.sin(t * 28) * 0.55 : 0;
+    ctx.save();
+    ctx.translate(-26, -10);
+    ctx.rotate(0.32 + flap);
+    const flBack = ctx.createLinearGradient(-10, 0, 10, 48);
+    flBack.addColorStop(0, '#273859'); flBack.addColorStop(1, '#0e172a');
+    ctx.fillStyle = flBack;
+    ctx.beginPath();
+    ctx.moveTo(4, -6);
+    ctx.bezierCurveTo(-14, 8, -16, 38, -2, 54);
+    ctx.bezierCurveTo(10, 40, 14, 14, 8, -6);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+
+    // 5. Обтічний анатомічний тулуб імператорського пінгвіна (краплеподібна форма)
+    const bodyG = ctx.createRadialGradient(-16, -24, 10, -4, 6, 78);
+    bodyG.addColorStop(0, '#445982');
+    bodyG.addColorStop(0.45, '#223254');
+    bodyG.addColorStop(0.85, '#121d36');
+    bodyG.addColorStop(1, '#0b1224');
+    ctx.fillStyle = bodyG;
+    ctx.beginPath();
+    ctx.moveTo(-22, -40);
+    ctx.bezierCurveTo(-44, -14, -46, 36, -18, 54);
+    ctx.bezierCurveTo(10, 62, 38, 50, 40, 20);
+    ctx.bezierCurveTo(42, -14, 30, -34, 18, -44);
+    ctx.closePath();
+    ctx.fill();
+
+    // Сріблясто-блакитний відблиск пір'я на спинці
+    ctx.fillStyle = 'rgba(130, 178, 235, 0.22)';
+    ctx.beginPath(); ctx.ellipse(-22, 6, 9, 34, 0.14, 0, Math.PI * 2); ctx.fill();
+
+    // 6. Шовковистий білий животик із теплим золотисто-персиковим переходом угорі (як в імператорського пінгвіна!)
+    const belG = ctx.createLinearGradient(6, -34, 6, 56);
+    belG.addColorStop(0, '#ffcf70');
+    belG.addColorStop(0.24, '#fff2cf');
+    belG.addColorStop(0.55, '#f7fbff');
+    belG.addColorStop(1, '#cdddec');
+    ctx.fillStyle = belG;
+    ctx.beginPath();
+    ctx.moveTo(-8, -32);
+    ctx.bezierCurveTo(-24, -4, -22, 42, 4, 54);
+    ctx.bezierCurveTo(28, 56, 38, 34, 37, 8);
+    ctx.bezierCurveTo(36, -16, 22, -32, 12, -36);
+    ctx.closePath();
+    ctx.fill();
+
+    // Текстурні риски пуху на грудці
+    ctx.strokeStyle = 'rgba(145, 175, 205, 0.28)';
+    ctx.lineWidth = 1.6;
+    [[-2, 8], [14, 16], [4, 28], [18, 34]].forEach(([fx, fy]) => {
+      ctx.beginPath(); ctx.arc(fx, fy, 6, 0.4, 2.3); ctx.stroke();
+    });
+
+    // 7. Червона кухарська хустинка зі складками й вузлом
+    const scarfG = ctx.createLinearGradient(-22, -32, 28, -14);
+    scarfG.addColorStop(0, '#b82332'); scarfG.addColorStop(0.5, '#e83f4f'); scarfG.addColorStop(1, '#ff6e7a');
+    ctx.fillStyle = scarfG;
+    ctx.beginPath();
+    ctx.moveTo(-23, -32);
+    ctx.quadraticCurveTo(6, -21, 28, -30);
+    ctx.lineTo(25, -18);
+    ctx.quadraticCurveTo(6, -10, -21, -20);
+    ctx.closePath(); ctx.fill();
+    // Кінчики зав'язаної хустинки
+    ctx.fillStyle = '#c92a3a';
+    ctx.beginPath(); ctx.moveTo(-16, -20); ctx.lineTo(-30, -2); ctx.lineTo(-14, -4); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ff5967';
+    ctx.beginPath(); ctx.arc(-13, -18, 6.5, 0, Math.PI * 2); ctx.fill();
+
+    // 8. Голова пінгвіна з природною лінією лоба й золотистою плямою на щоці
+    const hdG = ctx.createRadialGradient(-4, -64, 6, 2, -52, 36);
+    hdG.addColorStop(0, '#3d5178');
+    hdG.addColorStop(0.55, '#192745');
+    hdG.addColorStop(1, '#0c1426');
+    ctx.fillStyle = hdG;
+    ctx.beginPath();
+    ctx.ellipse(2, -52, 29, 27, -0.08, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Фірмова золотаво-помаранчева вушна пляма імператорського пінгвіна
+    const cheekG = ctx.createLinearGradient(-4, -58, 12, -32);
+    cheekG.addColorStop(0, '#ffae34');
+    cheekG.addColorStop(0.65, '#ffe082');
+    cheekG.addColorStop(1, 'rgba(255, 240, 195, 0)');
+    ctx.fillStyle = cheekG;
+    ctx.beginPath();
+    ctx.moveTo(-4, -54);
+    ctx.bezierCurveTo(10, -56, 18, -42, 12, -30);
+    ctx.bezierCurveTo(0, -30, -8, -40, -4, -54);
+    ctx.closePath(); ctx.fill();
+
+    // 9. Реалістичний витягнутий двоколірний дзьоб (темний верх + коралово-помаранчевий низ)
+    ctx.fillStyle = '#1b2436';
+    ctx.beginPath();
+    ctx.moveTo(24, -56);
+    ctx.quadraticCurveTo(42, -54, 52, -45);
+    ctx.quadraticCurveTo(38, -45, 24, -46);
+    ctx.closePath(); ctx.fill();
+
+    const beakLow = ctx.createLinearGradient(24, -47, 50, -42);
+    beakLow.addColorStop(0, '#ff7b3b'); beakLow.addColorStop(1, '#ffb347');
+    ctx.fillStyle = beakLow;
+    ctx.beginPath();
+    ctx.moveTo(24, -47);
+    ctx.quadraticCurveTo(39, -46, 51, -45);
+    ctx.quadraticCurveTo(38, -38, 23, -41);
+    ctx.closePath(); ctx.fill();
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(27, -53); ctx.quadraticCurveTo(38, -51, 46, -47); ctx.stroke();
+
+    // 10. Глянцеве виразне око з повікою
+    if (p.blinkDur > 0) {
+      ctx.strokeStyle = '#d4e6ff'; ctx.lineWidth = 2.8; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(6, -54); ctx.quadraticCurveTo(13, -51, 20, -54); ctx.stroke();
+    } else {
+      ctx.fillStyle = '#0c1220';
+      ctx.beginPath(); ctx.arc(13, -54, 7.2, 0, Math.PI * 2); ctx.fill();
+      const irisG = ctx.createRadialGradient(13, -54, 1, 13, -54, 6);
+      irisG.addColorStop(0, '#5e3c23'); irisG.addColorStop(1, '#1a0e06');
+      ctx.fillStyle = irisG;
+      ctx.beginPath(); ctx.arc(13.5, -54, 5.8, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#05070c';
+      ctx.beginPath(); ctx.arc(14, -54, 3.3, 0, Math.PI * 2); ctx.fill();
+      // Подвійний живий блік
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(11.6, -56.4, 2.2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(16, -52.2, 1.0, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // 11. Реалістичний кухарський ковпак зі складками тканини (підстрибує при чханні дракона!)
+    ctx.save();
+    ctx.translate(0, -76 - p.hatJump);
+    ctx.rotate(-0.08 + p.hatJump * 0.008);
+    const hatG = ctx.createRadialGradient(-6, -24, 4, 0, -14, 32);
+    hatG.addColorStop(0, '#ffffff'); hatG.addColorStop(0.75, '#e3eef7'); hatG.addColorStop(1, '#b8cde0');
+    ctx.fillStyle = hatG;
+    ctx.beginPath();
+    ctx.moveTo(-21, -2);
+    ctx.bezierCurveTo(-30, -18, -22, -36, -8, -32);
+    ctx.bezierCurveTo(-4, -44, 10, -44, 12, -32);
+    ctx.bezierCurveTo(26, -34, 30, -14, 20, -2);
+    ctx.closePath(); ctx.fill();
+    // Складки на ковпаку
+    ctx.strokeStyle = 'rgba(135, 165, 195, 0.52)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-10, -8); ctx.quadraticCurveTo(-12, -22, -8, -30);
+    ctx.moveTo(2, -8);   ctx.quadraticCurveTo(3, -24, 2, -34);
+    ctx.moveTo(12, -8);  ctx.quadraticCurveTo(14, -20, 12, -28);
+    ctx.stroke();
+    // Обідок ковпака
+    const bandG = ctx.createLinearGradient(-22, -8, 22, 8);
+    bandG.addColorStop(0, '#d6e5f2'); bandG.addColorStop(0.5, '#ffffff'); bandG.addColorStop(1, '#c4d8eb');
+    ctx.fillStyle = bandG;
+    ctx.beginPath(); ctx.roundRect(-22, -9, 44, 14, 4); ctx.fill();
+    ctx.strokeStyle = '#a8c0d6'; ctx.lineWidth = 1.6; ctx.stroke();
+    ctx.restore();
+
+    // 12. Переднє крило-ласт із металевим ліхтариком
+    ctx.save();
+    ctx.translate(18, -12);
+    ctx.rotate(-0.22 - flap * 0.4);
+    const flFront = ctx.createLinearGradient(0, -4, 18, 36);
+    flFront.addColorStop(0, '#2d4066'); flFront.addColorStop(1, '#101a30');
+    ctx.fillStyle = flFront;
+    ctx.beginPath();
+    ctx.moveTo(-6, -4);
+    ctx.bezierCurveTo(16, -2, 24, 16, 16, 32);
+    ctx.bezierCurveTo(4, 28, -8, 12, -6, -4);
+    ctx.closePath(); ctx.fill();
+    // Світла кромка крила
+    ctx.strokeStyle = 'rgba(215, 232, 248, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-2, -3); ctx.quadraticCurveTo(16, 4, 16, 28); ctx.stroke();
+
+    // Деталізований латунний ліхтарик
+    const flBody = ctx.createLinearGradient(8, -8, 8, 8);
+    flBody.addColorStop(0, '#ff785a'); flBody.addColorStop(0.5, '#d93d2b'); flBody.addColorStop(1, '#8c1e14');
+    ctx.fillStyle = flBody;
+    ctx.beginPath(); ctx.roundRect(6, -7, 24, 14, 4); ctx.fill();
+    ctx.fillStyle = '#2d3748';
+    ctx.fillRect(14, -9, 7, 3); // кнопка
+    const flHead = ctx.createLinearGradient(28, -12, 28, 12);
+    flHead.addColorStop(0, '#ffe484'); flHead.addColorStop(0.5, '#d99a26'); flHead.addColorStop(1, '#8f5d0c');
+    ctx.fillStyle = flHead;
+    ctx.beginPath(); ctx.moveTo(28, -8); ctx.lineTo(39, -13); ctx.lineTo(39, 13); ctx.lineTo(28, 8); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#fffbd1';
+    ctx.beginPath(); ctx.ellipse(39, 0, 3.6, 11.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  /* =========================================================
+     11. ОНОВЛЕННЯ АНІМАЦІЙ
+     ========================================================= */
+  function updateActors(dt) {
+    const p = state.penguin;
+
+    p.blinkTimer -= dt;
+    if (p.blinkTimer <= 0) {
+      p.blinkDur = 0.14;
+      p.blinkTimer = 2.2 + Math.random() * 2.8;
+    }
+    if (p.blinkDur > 0) p.blinkDur -= dt;
+
+    state.frostMist.forEach(m => {
+      m.y += m.spdY * dt;
+      if (m.y > 785) {
+        m.y = 295;
+        m.x = 825 + Math.random() * 600;
+      }
+    });
+
+    if (state.round) {
+      state.round.options.forEach(o => {
+        if (o.shake > 0) o.shake = Math.max(0, o.shake - dt * 2.4);
+      });
+    }
+
+    // Політ смаколика точно в пащу дракона на центрі килимка
+    if (state.flyingFood) {
+      const f = state.flyingFood;
+      f.t += dt;
+      const u = Math.min(1, f.t / f.dur);
+      const endX = RUG_CENTER.x + 158;
+      const endY = RUG_CENTER.y - 6;
+      f.x = f.startX + (endX - f.startX) * u;
+      f.y = f.startY + (endY - f.startY) * u - Math.sin(u * Math.PI) * 200;
+      if (u >= 1) {
+        state.flyingFood = null;
+        state.dragon.mood = 'happy';
+        state.dragon.timer = 0;
+        SFX.chomp();
+        setTimeout(() => SFX.celebrate(), 150);
+        spawnCelebration(endX - 10, endY - 12);
+        state.nextTimer = setTimeout(() => buildRound(), 1850);
+      }
+    }
+
+    if (p.state === 'idle') {
+      p.x += (p.homeX - p.x) * Math.min(1, dt * 7);
+      p.y += (p.homeY - p.y) * Math.min(1, dt * 7);
+      p.hatJump *= Math.max(0, 1 - dt * 10);
+      p.facing = 1;
+    } else if (p.state === 'chirp') {
+      p.timer += dt;
+      p.y = p.homeY - Math.abs(Math.sin(p.timer * 14)) * 24 * Math.max(0, 1 - p.timer * 1.4);
+      if (p.timer >= 0.7) {
+        p.state = 'idle';
+        p.timer = 0;
+      }
+    } else if (p.state === 'dash') {
+      p.timer += dt;
+      const dur = 0.36;
+      const u = Math.min(1, p.timer / dur);
+      const ease = 1 - Math.pow(1 - u, 2);
+      p.x = p.startX + (p.targetX - 95 - p.startX) * ease;
+      p.y = p.startY + (p.targetY + 18 - p.startY) * ease - Math.sin(u * Math.PI) * 90;
+      p.facing = 1;
+
+      if (u >= 1) {
+        const opt = state.round.options[p.targetSlot];
+        const slot = SLOTS[p.targetSlot];
+        if (opt.isTarget) {
+          opt.taken = true;
+          p.state = 'toss';
+          p.timer = 0;
+          p.facing = -1;
+          SFX.toss();
+          spawnFrostBurst(slot.x, slot.y, 12);
+          state.flyingFood = {
+            item: opt.item,
+            startX: slot.x,
+            startY: slot.y,
+            x: slot.x,
+            y: slot.y,
+            t: 0,
+            dur: 0.56
+          };
+        } else {
+          opt.shake = 1;
+          p.state = 'slip';
+          p.timer = 0;
+          state.dragon.mood = 'sneeze';
+          state.dragon.timer = 0;
+          SFX.sneezeFire();
+          spawnFirePuff(RUG_CENTER.x + 178, RUG_CENTER.y - 20);
+          spawnFrostBurst(slot.x, slot.y + 30, 8);
+        }
+      }
+    } else if (p.state === 'toss') {
+      p.timer += dt;
+      if (p.timer > 0.25) {
+        p.x += (p.homeX - p.x) * Math.min(1, dt * 6);
+        p.y += (p.homeY - p.y) * Math.min(1, dt * 6);
+      }
+    } else if (p.state === 'slip') {
+      p.timer += dt;
+      p.hatJump = Math.sin(Math.min(1, p.timer / 0.65) * Math.PI) * 58;
+      if (p.timer > 0.45) {
+        p.x += (p.homeX - p.x) * Math.min(1, dt * 7);
+        p.y += (p.homeY - p.y) * Math.min(1, dt * 7);
+      }
+      if (p.timer >= 0.92) {
+        p.state = 'idle';
+        p.timer = 0;
+        p.hatJump = 0;
+        state.dragon.mood = 'sleep';
+        state.locked = false;
+      }
+    }
+
+    if (state.dragon.mood !== 'sleep' && !state.locked) {
+      state.dragon.timer += dt;
+      if (state.dragon.timer > 1.1) {
+        state.dragon.mood = 'sleep';
+        state.dragon.timer = 0;
+      }
+    }
+  }
+
+  /* =========================================================
+     12. АДАПТАЦІЯ ПІД ШИРОКИЙ ЕКРАН ТА ВЗАЄМОДІЯ
+     ========================================================= */
+  const canvas = document.getElementById('scene');
+  const ctx = canvas.getContext('2d');
+  let view = { w: 1600, h: 900, scale: 1, offX: 0, offY: 0, coverScale: 1, coverOffX: 0, coverOffY: 0, dpr: 1 };
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+
+    const scale = Math.min(w / VW, h / VH);
+    const coverScale = Math.max(w / VW, h / VH);
+    view = {
+      w, h, dpr, scale, coverScale,
+      offX: (w - VW * scale) / 2,
+      offY: (h - VH * scale) / 2,
+      coverOffX: (w - VW * coverScale) / 2,
+      coverOffY: (h - VH * coverScale) / 2
+    };
+  }
+
+  function toVirtual(cx, cy) {
+    const r = canvas.getBoundingClientRect();
+    return {
+      x: (cx - r.left - view.offX) / view.scale,
+      y: (cy - r.top - view.offY) / view.scale
+    };
+  }
+
+  function hitSlot(vx, vy) {
+    for (let i = 0; i < SLOTS.length; i++) {
+      const s = SLOTS[i];
+      const dx = (vx - s.x) / 118;
+      const dy = (vy - (s.y + 8)) / 92;
+      if (dx * dx + dy * dy <= 1) return i;
+    }
+    return -1;
+  }
+
+  canvas.addEventListener('pointermove', e => {
+    const pt = toVirtual(e.clientX, e.clientY);
+    state.pointer = pt;
+    const hit = hitSlot(pt.x, pt.y);
+    if (hit !== state.hoverSlot && hit !== -1 && !state.locked) SFX.clink();
+    state.hoverSlot = hit;
+  });
+
+  canvas.addEventListener('pointerdown', e => {
+    const pt = toVirtual(e.clientX, e.clientY);
+    state.pointer = pt;
+
+    const slotIdx = hitSlot(pt.x, pt.y);
+    if (slotIdx !== -1 && !state.locked && state.round) {
+      state.locked = true;
+      const p = state.penguin;
+      p.state = 'dash';
+      p.timer = 0;
+      p.startX = p.x;
+      p.startY = p.y;
+      p.targetX = SLOTS[slotIdx].x;
+      p.targetY = SLOTS[slotIdx].y;
+      p.targetSlot = slotIdx;
+      SFX.dash();
+      return;
+    }
+
+    if (!state.locked && Math.hypot(pt.x - state.penguin.x, pt.y - state.penguin.y) < 72) {
+      state.penguin.state = 'chirp';
+      state.penguin.timer = 0;
+      SFX.penguinChirp();
+      spawnFrostBurst(state.penguin.x, state.penguin.y - 40, 8);
+      return;
+    }
+
+    if (!state.locked && Math.hypot(pt.x - RUG_CENTER.x, pt.y - (RUG_CENTER.y - 20)) < 170) {
+      SFX.dragonSnore();
+      spawnFrostBurst(RUG_CENTER.x + 170, RUG_CENTER.y - 25, 8);
+    }
+  });
+
+  /* =========================================================
+     13. КНОПКИ КЕРУВАННЯ
+     ========================================================= */
+  const btnMode1 = document.getElementById('btn-mode-1');
+  const btnMode2 = document.getElementById('btn-mode-2');
+  const btnLang  = document.getElementById('btn-lang');
+  const btnSound = document.getElementById('btn-sound');
+  const btnNext  = document.getElementById('btn-next');
+  const iconOn   = document.getElementById('icon-sound-on');
+  const iconOff  = document.getElementById('icon-sound-off');
+
+  function setMode(m) {
+    if (state.mode === m) return;
+    state.mode = m;
+    btnMode1.classList.toggle('active', m === 1);
+    btnMode2.classList.toggle('active', m === 2);
+    SFX.mode();
+    buildRound();
+  }
+
+  btnMode1.addEventListener('click', () => setMode(1));
+  btnMode2.addEventListener('click', () => setMode(2));
+
+  btnLang.addEventListener('click', () => {
+    state.lang = state.lang === 'uk' ? 'ru' : 'uk';
+    btnLang.textContent = state.lang === 'uk' ? 'укр' : 'рус';
+    SFX.clink();
+    renderVisor();
+  });
+
+  btnSound.addEventListener('click', () => {
+    const m = !SFX.isMuted();
+    SFX.setMuted(m);
+    btnSound.classList.toggle('muted', m);
+    iconOn.style.display = m ? 'none' : 'block';
+    iconOff.style.display = m ? 'block' : 'none';
+    if (!m) SFX.clink();
+  });
+
+  btnNext.addEventListener('click', () => {
+    SFX.clink();
+    buildRound();
+  });
+
+  /* =========================================================
+     14. ГОЛОВНИЙ ЦИКЛ АНІМАЦІЇ
+     ========================================================= */
+  let lastTs = performance.now();
+
+  function tick(ts) {
+    const dt = Math.min(0.05, (ts - lastTs) / 1000);
+    lastTs = ts;
+    const t = ts / 1000;
+
+    updateActors(dt);
+    updateParticles(dt);
+    updateFlashlightText(t);
+
+    ctx.save();
+    ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+    ctx.clearRect(0, 0, view.w, view.h);
+
+    ctx.save();
+    ctx.translate(view.coverOffX, view.coverOffY);
+    ctx.scale(view.coverScale, view.coverScale);
+    drawKitchenBackground(ctx, t);
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(view.offX, view.offY);
+    ctx.scale(view.scale, view.scale);
+
+    drawFridge(ctx, t);
+    drawShelfItems(ctx, t);
+    drawDragon(ctx, t);
+    drawPenguin(ctx, t);
+
+    if (state.flyingFood) {
+      ctx.save();
+      ctx.translate(state.flyingFood.x, state.flyingFood.y);
+      ctx.rotate(state.flyingFood.t * 8);
+      drawFood(ctx, state.flyingFood.item.id, 62, t);
+      ctx.restore();
+    }
+
+    drawParticles(ctx);
+
+    ctx.restore();
+    ctx.restore();
+
+    requestAnimationFrame(tick);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+  buildRound();
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
