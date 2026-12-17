@@ -1,0 +1,1898 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Гра</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: "Trebuchet MS", "Nunito", "Segoe UI", system-ui, sans-serif;
+      background: #1b4965;
+    }
+
+    #worldCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      z-index: 1;
+    }
+
+    /* Головний ігровий шар поверх живого пейзажу */
+    .stage {
+      position: fixed;
+      inset: 0;
+      z-index: 5;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: clamp(12px, 1.8vh, 22px) clamp(16px, 2.5vw, 40px) clamp(16px, 2.4vh, 28px);
+      pointer-events: none;
+    }
+
+    /* Мінімалістична верхня панель (без зайвих слів) */
+    .hud-top {
+      width: 100%;
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 10px;
+      pointer-events: auto;
+    }
+
+    .hud-btn {
+      height: 44px;
+      min-width: 44px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 2.5px solid #e6b85c;
+      background: linear-gradient(180deg, rgba(36, 59, 83, 0.88), rgba(18, 34, 52, 0.92));
+      color: #fff6dc;
+      font-weight: 800;
+      font-size: 1rem;
+      letter-spacing: 0.03em;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 6px 16px rgba(10, 25, 42, 0.35), inset 0 1px 0 rgba(255, 240, 200, 0.3);
+      transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+    }
+
+    .hud-btn:hover {
+      transform: translateY(-2px) scale(1.04);
+      filter: brightness(1.1);
+    }
+
+    .hud-btn:active {
+      transform: translateY(1px) scale(0.97);
+    }
+
+    .hud-btn.active-state {
+      border-color: #6ee7b7;
+      background: linear-gradient(180deg, rgba(16, 86, 82, 0.92), rgba(11, 56, 58, 0.95));
+    }
+
+    .hud-btn svg {
+      width: 21px;
+      height: 21px;
+      stroke: #fff6dc;
+      fill: none;
+      stroke-width: 2.3;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    /* Сцена терезів-балансира */
+    .balance-arena {
+      position: relative;
+      width: min(1220px, 95vw);
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    /* Центральна латунна опора терезів */
+    .fulcrum-pillar {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -18%);
+      width: 28px;
+      height: clamp(140px, 24vh, 220px);
+      background: linear-gradient(90deg, #7c4a1d, #d99b38 35%, #f8d878 52%, #b06e24 78%, #5e3410);
+      border-radius: 14px;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.3);
+      z-index: 1;
+    }
+
+    .fulcrum-base {
+      position: absolute;
+      bottom: -14px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 112px;
+      height: 28px;
+      border-radius: 20px 20px 8px 8px;
+      background: linear-gradient(180deg, #e5b34b, #8b541d);
+      border: 2px solid #fbe39b;
+      box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35);
+    }
+
+    /* Горизонтальна балка, що нахиляється й вирівнюється */
+    .balance-beam {
+      position: relative;
+      width: 100%;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: clamp(28px, 6vw, 96px);
+      align-items: center;
+      transform-origin: 50% 42%;
+      transform: rotate(-3.4deg);
+      transition: transform 0.78s cubic-bezier(0.34, 1.56, 0.64, 1);
+      z-index: 3;
+    }
+
+    .balance-beam.balanced {
+      transform: rotate(0deg);
+    }
+
+    .balance-beam.wobble {
+      animation: beamWobble 0.52s ease;
+    }
+
+    /* Латунна перекладина між двома ілюмінаторами */
+    .beam-rod {
+      position: absolute;
+      top: 40%;
+      left: 16%;
+      right: 16%;
+      height: 18px;
+      transform: translateY(-50%);
+      border-radius: 999px;
+      background: linear-gradient(180deg, #f9df8b 0%, #c8892c 48%, #7a4814 100%);
+      border: 2px solid #fff0ba;
+      box-shadow: 0 8px 18px rgba(0, 0, 0, 0.28);
+      z-index: 1;
+    }
+
+    .beam-hub {
+      position: absolute;
+      top: 40%;
+      left: 50%;
+      width: 58px;
+      height: 58px;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #fff4c2, #dfa038 55%, #7c4913 100%);
+      border: 4px solid #fff3c4;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+      z-index: 4;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .beam-hub::after {
+      content: "";
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #5eead4, #0f766e);
+      border: 2px solid #fef3c7;
+      transition: background 0.35s ease, box-shadow 0.35s ease;
+    }
+
+    .balance-beam.balanced .beam-hub::after {
+      background: radial-gradient(circle at 35% 35%, #fef08a, #22c55e);
+      box-shadow: 0 0 18px #4ade80;
+    }
+
+    /* Окремі сторони терезів */
+    .scale-side {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: clamp(10px, 1.8vh, 18px);
+      z-index: 5;
+      pointer-events: auto;
+      transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.35s ease;
+    }
+
+    .scale-side.entering {
+      animation: slideSwap 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Стилізований морський ілюмінатор замість білих прямокутників */
+    .porthole {
+      position: relative;
+      width: clamp(200px, 26vh, 275px);
+      height: clamp(200px, 26vh, 275px);
+      border-radius: 50%;
+      padding: 15px;
+      background:
+        conic-gradient(from 30deg, #b87424, #f7d97b, #c8852b, #fbe69b, #9c5d18, #e8b84f, #b87424);
+      box-shadow:
+        0 18px 36px rgba(10, 29, 48, 0.38),
+        inset 0 3px 6px rgba(255, 250, 220, 0.7),
+        inset 0 -5px 10px rgba(85, 42, 6, 0.55);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.35s ease;
+    }
+
+    /* Заклепки на латунній рамі */
+    .porthole::before {
+      content: "";
+      position: absolute;
+      inset: 5px;
+      border-radius: 50%;
+      border: 4px dotted rgba(255, 244, 196, 0.72);
+      pointer-events: none;
+    }
+
+    .porthole-glass {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: inset 0 8px 22px rgba(14, 42, 68, 0.25), inset 0 -6px 14px rgba(255, 255, 255, 0.45);
+    }
+
+    /* Ліве скло — теплий сонячний бурштин-пергамент з візерунком променів */
+    .side-left .porthole-glass {
+      background:
+        radial-gradient(circle at 32% 24%, rgba(255, 250, 224, 0.92) 0%, rgba(253, 230, 174, 0.88) 54%, rgba(235, 194, 118, 0.92) 100%),
+        repeating-conic-gradient(from 0deg, rgba(255, 255, 255, 0.14) 0deg 15deg, transparent 15deg 30deg);
+    }
+
+    /* Праве скло — свіжий морський аквамарин з м'яким сяйвом */
+    .side-right .porthole-glass {
+      background:
+        radial-gradient(circle at 32% 24%, rgba(236, 254, 255, 0.94) 0%, rgba(186, 238, 245, 0.88) 56%, rgba(125, 206, 222, 0.92) 100%),
+        repeating-conic-gradient(from 8deg, rgba(255, 255, 255, 0.15) 0deg 15deg, transparent 15deg 30deg);
+    }
+
+    .porthole-glass::after {
+      content: "";
+      position: absolute;
+      top: 9%;
+      left: 16%;
+      width: 44%;
+      height: 22%;
+      border-radius: 50%;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0));
+      transform: rotate(-18deg);
+      pointer-events: none;
+    }
+
+    .side-right.drop-hover .porthole {
+      transform: scale(1.07);
+      box-shadow: 0 0 36px rgba(250, 204, 21, 0.9), 0 18px 36px rgba(10, 29, 48, 0.35);
+    }
+
+    .scale-side.celebrate .porthole {
+      animation: portholeJoy 0.7s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    /* Композиція прозорих векторних картинок всередині ілюмінатора */
+    .scene-art {
+      position: relative;
+      width: 78%;
+      height: 78%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      animation: gentleFloat 3.6s ease-in-out infinite;
+    }
+
+    .side-right .scene-art {
+      animation-delay: -1.6s;
+    }
+
+    .art-main {
+      width: 88%;
+      height: 88%;
+      object-fit: contain;
+      filter: drop-shadow(0 8px 12px rgba(15, 35, 55, 0.24));
+      position: relative;
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    .art-main.shifted {
+      width: 72%;
+      height: 72%;
+      transform: translate(-11%, 6%);
+    }
+
+    .art-sub {
+      position: absolute;
+      width: 52%;
+      height: 52%;
+      right: 2%;
+      top: 6%;
+      object-fit: contain;
+      filter: drop-shadow(0 6px 10px rgba(15, 35, 55, 0.28));
+      z-index: 3;
+      pointer-events: none;
+      animation: subBob 2.6s ease-in-out infinite;
+    }
+
+    .art-sub.bottom-right {
+      top: auto;
+      bottom: 4%;
+      right: 2%;
+    }
+
+    .art-sub.top-left {
+      right: auto;
+      left: 2%;
+      top: 4%;
+    }
+
+    .art-overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 4;
+      pointer-events: none;
+    }
+
+    /* Різьблена дерев'яна табличка для крупного тексту */
+    .wood-plaque {
+      position: relative;
+      min-width: clamp(270px, 31vw, 460px);
+      max-width: 96%;
+      padding: clamp(12px, 1.5vh, 18px) clamp(22px, 2.4vw, 34px);
+      border-radius: 24px;
+      border: 3.5px solid #f4ca6c;
+      background:
+        repeating-linear-gradient(
+          92deg,
+          rgba(255, 255, 255, 0.04) 0px,
+          rgba(255, 255, 255, 0.04) 14px,
+          rgba(0, 0, 0, 0.04) 14px,
+          rgba(0, 0, 0, 0.04) 28px
+        ),
+        linear-gradient(180deg, #3c2a21 0%, #261913 100%);
+      box-shadow:
+        0 14px 28px rgba(10, 20, 35, 0.42),
+        inset 0 2px 0 rgba(255, 236, 179, 0.45),
+        inset 0 -3px 8px rgba(0, 0, 0, 0.45);
+      text-align: center;
+      color: #fff9e6;
+      font-size: clamp(1.55rem, 2.55vw, 2.55rem);
+      font-weight: 800;
+      line-height: 1.24;
+      letter-spacing: 0.01em;
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    .side-right .wood-plaque {
+      background:
+        repeating-linear-gradient(
+          92deg,
+          rgba(255, 255, 255, 0.04) 0px,
+          rgba(255, 255, 255, 0.04) 14px,
+          rgba(0, 0, 0, 0.05) 14px,
+          rgba(0, 0, 0, 0.05) 28px
+        ),
+        linear-gradient(180deg, #163a52 0%, #0e2436 100%);
+      border-color: #7dd3fc;
+    }
+
+    .side-right.solved .wood-plaque {
+      border-color: #6ee7b7;
+      box-shadow: 0 0 28px rgba(52, 211, 153, 0.55), 0 14px 28px rgba(10, 20, 35, 0.42);
+    }
+
+    .verb-highlight {
+      color: #fde047;
+    }
+
+    /* Інтерактивне золоте віконце для пропущеної дії */
+    .answer-slot {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: clamp(120px, 14vw, 210px);
+      padding: 4px 18px;
+      border-radius: 16px;
+      border: 3px dashed #fde047;
+      background: linear-gradient(180deg, rgba(250, 204, 21, 0.22), rgba(217, 119, 6, 0.28));
+      color: #fef08a;
+      cursor: pointer;
+      transition: all 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+      animation: slotPulse 2.1s ease-in-out infinite;
+    }
+
+    .answer-slot:hover {
+      background: linear-gradient(180deg, rgba(250, 204, 21, 0.36), rgba(217, 119, 6, 0.42));
+      transform: scale(1.04);
+    }
+
+    .side-right.drop-hover .answer-slot {
+      transform: scale(1.1);
+      border-style: solid;
+      background: rgba(250, 204, 21, 0.45);
+      box-shadow: 0 0 20px rgba(253, 224, 71, 0.85);
+    }
+
+    .answer-slot.revealed {
+      animation: popLock 0.48s cubic-bezier(0.34, 1.56, 0.64, 1);
+      border-style: solid;
+      border-color: #6ee7b7;
+      background: linear-gradient(180deg, #10b981, #047857);
+      color: #ffffff;
+      box-shadow: 0 0 20px rgba(52, 211, 153, 0.7);
+    }
+
+    /* Нижній док з 4 кольоровими морськими прапорцями-буйками */
+    .dock-row {
+      width: 100%;
+      max-width: 1180px;
+      min-height: clamp(84px, 13vh, 116px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: clamp(12px, 1.8vw, 24px);
+      flex-wrap: wrap;
+      padding-right: 78px;
+      padding-left: 78px;
+      pointer-events: auto;
+      transition: opacity 0.3s ease, transform 0.3s ease;
+    }
+
+    .dock-row.hidden-oral {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(28px);
+    }
+
+    .word-buoy {
+      position: relative;
+      padding: clamp(13px, 1.7vh, 19px) clamp(24px, 2.8vw, 38px);
+      border-radius: 999px;
+      border: 3.5px solid rgba(255, 247, 214, 0.9);
+      color: #fffdf5;
+      font-size: clamp(1.35rem, 2.2vw, 2.05rem);
+      font-weight: 800;
+      letter-spacing: 0.015em;
+      text-shadow: 0 2px 5px rgba(0, 0, 0, 0.38);
+      cursor: grab;
+      touch-action: none;
+      box-shadow:
+        0 10px 22px rgba(9, 25, 42, 0.38),
+        inset 0 3px 0 rgba(255, 255, 255, 0.38),
+        inset 0 -5px 0 rgba(0, 0, 0, 0.22);
+      transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.3s ease, filter 0.2s ease;
+      animation: buoyBob 3.1s ease-in-out infinite;
+    }
+
+    .word-buoy:nth-child(1) {
+      background: linear-gradient(180deg, #f97316, #c2410c);
+      animation-delay: 0s;
+    }
+
+    .word-buoy:nth-child(2) {
+      background: linear-gradient(180deg, #0ea5e9, #0369a1);
+      animation-delay: -0.8s;
+    }
+
+    .word-buoy:nth-child(3) {
+      background: linear-gradient(180deg, #ec4899, #be185d);
+      animation-delay: -1.6s;
+    }
+
+    .word-buoy:nth-child(4) {
+      background: linear-gradient(180deg, #8b5cf6, #5b21b6);
+      animation-delay: -2.4s;
+    }
+
+    .word-buoy:hover:not(.used):not(.wrong-out) {
+      transform: translateY(-6px) scale(1.06);
+      filter: brightness(1.1);
+    }
+
+    .word-buoy.dragging {
+      cursor: grabbing;
+      animation: none;
+      z-index: 999;
+      box-shadow: 0 20px 38px rgba(0, 0, 0, 0.45);
+      filter: brightness(1.12);
+    }
+
+    .word-buoy.wrong-out {
+      animation: buoySplashOut 0.48s ease forwards;
+      pointer-events: none;
+    }
+
+    .word-buoy.used {
+      opacity: 0;
+      transform: scale(0.4);
+      pointer-events: none;
+    }
+
+    /* Мінімалістична кнопка "Далі" (завжди доступна внизу праворуч) */
+    .next-btn {
+      position: fixed;
+      right: clamp(16px, 2.4vw, 32px);
+      bottom: clamp(16px, 2.4vh, 28px);
+      z-index: 20;
+      width: clamp(60px, 7.5vh, 76px);
+      height: clamp(60px, 7.5vh, 76px);
+      border-radius: 50%;
+      border: 3.5px solid #fef08a;
+      background: radial-gradient(circle at 32% 28%, #34d399, #059669 62%, #065f46 100%);
+      box-shadow:
+        0 10px 24px rgba(5, 45, 36, 0.48),
+        inset 0 3px 5px rgba(255, 255, 255, 0.48);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.22s ease;
+    }
+
+    .next-btn:hover {
+      transform: scale(1.1) translateX(3px);
+      box-shadow: 0 14px 28px rgba(5, 45, 36, 0.58), 0 0 24px rgba(110, 231, 183, 0.75);
+    }
+
+    .next-btn:active {
+      transform: scale(0.95);
+    }
+
+    .next-btn.pulse-ready {
+      animation: nextPulse 1.35s ease-in-out infinite;
+    }
+
+    .next-btn svg {
+      width: 52%;
+      height: 52%;
+      stroke: #fffef5;
+      fill: none;
+      stroke-width: 3.2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    @keyframes gentleFloat {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-6px); }
+    }
+
+    @keyframes subBob {
+      0%, 100% { transform: translateY(0px) rotate(-3deg); }
+      50% { transform: translateY(-5px) rotate(4deg); }
+    }
+
+    @keyframes buoyBob {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-5px); }
+    }
+
+    @keyframes slotPulse {
+      0%, 100% { box-shadow: 0 0 0 rgba(253, 224, 71, 0); }
+      50% { box-shadow: 0 0 18px rgba(253, 224, 71, 0.65); }
+    }
+
+    @keyframes popLock {
+      0% { transform: scale(0.7); }
+      55% { transform: scale(1.14); }
+      100% { transform: scale(1); }
+    }
+
+    @keyframes portholeJoy {
+      0% { transform: scale(1) rotate(0deg); }
+      35% { transform: scale(1.1) rotate(-4deg); }
+      70% { transform: scale(1.05) rotate(3deg); }
+      100% { transform: scale(1) rotate(0deg); }
+    }
+
+    @keyframes beamWobble {
+      0% { transform: rotate(-3.4deg); }
+      25% { transform: rotate(-6.2deg); }
+      55% { transform: rotate(-1.5deg); }
+      80% { transform: rotate(-4.5deg); }
+      100% { transform: rotate(-3.4deg); }
+    }
+
+    @keyframes buoySplashOut {
+      0% { transform: translateX(0) rotate(0deg); opacity: 1; }
+      25% { transform: translateX(-10px) rotate(-8deg); }
+      55% { transform: translateX(10px) rotate(8deg); opacity: 0.7; }
+      100% { transform: translateY(28px) scale(0.72); opacity: 0.24; filter: grayscale(0.75); }
+    }
+
+    @keyframes slideSwap {
+      0% { opacity: 0; transform: translateY(26px) scale(0.9); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    @keyframes nextPulse {
+      0%, 100% { box-shadow: 0 10px 24px rgba(5, 45, 36, 0.48), 0 0 0 0 rgba(110, 231, 183, 0.7); }
+      60% { box-shadow: 0 10px 28px rgba(5, 45, 36, 0.52), 0 0 0 16px rgba(110, 231, 183, 0); }
+    }
+
+    @media (max-width: 860px) {
+      .balance-beam {
+        gap: 18px;
+      }
+      .porthole {
+        width: clamp(145px, 23vw, 195px);
+        height: clamp(145px, 23vw, 195px);
+        padding: 10px;
+      }
+      .wood-plaque {
+        min-width: auto;
+        font-size: clamp(1.15rem, 3.1vw, 1.65rem);
+        padding: 10px 14px;
+      }
+      .dock-row {
+        padding-left: 12px;
+        padding-right: 76px;
+        gap: 10px;
+      }
+      .word-buoy {
+        font-size: clamp(1.05rem, 3vw, 1.45rem);
+        padding: 10px 18px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="worldCanvas"></canvas>
+
+  <div class="stage">
+    <div class="hud-top">
+      <button class="hud-btn" id="btnLang">укр</button>
+      <button class="hud-btn active-state" id="btnOralToggle" aria-label="Слова">
+        <svg id="eyeIcon" viewBox="0 0 24 24">
+          <path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7-10-7-10-7Z"/>
+          <circle cx="12" cy="12" r="3"/>
+        </svg>
+      </button>
+      <button class="hud-btn" id="btnShuffle" aria-label="Перемішати">
+        <svg viewBox="0 0 24 24">
+          <path d="M16 3h5v5"/>
+          <path d="M4 20L21 3"/>
+          <path d="M21 16v5h-5"/>
+          <path d="M15 15l6 6"/>
+          <path d="M4 4l5 5"/>
+        </svg>
+      </button>
+      <button class="hud-btn active-state" id="btnSound" aria-label="Звук">
+        <svg id="soundIcon" viewBox="0 0 24 24">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+          <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
+          <path d="M19 5a9.5 9.5 0 0 1 0 14"/>
+        </svg>
+      </button>
+    </div>
+
+    <div class="balance-arena">
+      <div class="fulcrum-pillar">
+        <div class="fulcrum-base"></div>
+      </div>
+
+      <div class="balance-beam" id="balanceBeam">
+        <div class="beam-rod"></div>
+        <div class="beam-hub"></div>
+
+        <!-- Ліва сторона: перша картинка + перша частина -->
+        <div class="scale-side side-left" id="sideLeft">
+          <div class="porthole">
+            <div class="porthole-glass">
+              <div class="scene-art" id="artLeft"></div>
+            </div>
+          </div>
+          <div class="wood-plaque" id="plaqueLeft"></div>
+        </div>
+
+        <!-- Права сторона: друга картинка + пропуск дії -->
+        <div class="scale-side side-right" id="sideRight">
+          <div class="porthole">
+            <div class="porthole-glass">
+              <div class="scene-art" id="artRight"></div>
+            </div>
+          </div>
+          <div class="wood-plaque" id="plaqueRight"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="dock-row" id="dockRow"></div>
+  </div>
+
+  <button class="next-btn" id="btnNext" aria-label="Далі">
+    <svg viewBox="0 0 24 24">
+      <path d="M5 12h14"/>
+      <path d="M13 5l7 7-7 7"/>
+    </svg>
+  </button>
+
+  <script>
+    // =========================================================================
+    // 1. ВЕКТОРНІ ПОСИЛАННЯ (Iconify CDN: прозорі SVG + миттєвий резервний CDN)
+    // =========================================================================
+    const FE = (slug) => `https://api.iconify.design/fluent-emoji/${slug}.svg`;
+    const NOTO = (slug) => `https://api.iconify.design/noto/${slug}.svg`;
+    const MDI = (slug, hex) => `https://api.iconify.design/mdi/${slug}.svg?color=%23${hex}`;
+
+    // Тонкі векторні акценти там, де важливий сам ефект дії (подряпини, розкол, спиці, пластилін)
+    const ART_OVERLAYS = {
+      scratch: `
+        <svg class="art-overlay" viewBox="0 0 200 200">
+          <path d="M44 26 Q98 84 150 172" stroke="#e11d48" stroke-width="10" stroke-linecap="round" fill="none"/>
+          <path d="M74 20 Q126 78 172 154" stroke="#e11d48" stroke-width="10" stroke-linecap="round" fill="none"/>
+          <path d="M22 50 Q72 108 122 178" stroke="#be123c" stroke-width="8.5" stroke-linecap="round" fill="none"/>
+        </svg>`,
+      knit: `
+        <svg class="art-overlay" viewBox="0 0 200 200">
+          <line x1="22" y1="28" x2="174" y2="170" stroke="#475569" stroke-width="7" stroke-linecap="round"/>
+          <circle cx="22" cy="28" r="10" fill="#f59e0b" stroke="#92400e" stroke-width="2"/>
+          <line x1="178" y1="28" x2="26" y2="170" stroke="#475569" stroke-width="7" stroke-linecap="round"/>
+          <circle cx="178" cy="28" r="10" fill="#f59e0b" stroke="#92400e" stroke-width="2"/>
+        </svg>`,
+      clayBase: `
+        <svg class="art-overlay" viewBox="0 0 200 200">
+          <rect x="20" y="150" width="84" height="19" rx="9" fill="#ef4444" transform="rotate(-9 62 160)"/>
+          <rect x="58" y="162" width="94" height="19" rx="9" fill="#f59e0b" transform="rotate(5 105 171)"/>
+          <rect x="94" y="148" width="82" height="19" rx="9" fill="#3b82f6" transform="rotate(-6 135 157)"/>
+          <circle cx="34" cy="118" r="12" fill="#ec4899"/>
+          <circle cx="166" cy="122" r="10" fill="#22c55e"/>
+        </svg>`,
+      crackChair: `
+        <svg class="art-overlay" viewBox="0 0 200 200">
+          <path d="M74 114 L98 134 L86 154 L116 174" stroke="#7c2d12" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+          <path d="M44 86 L62 72 M146 84 L166 72 M152 104 L172 102" stroke="#f59e0b" stroke-width="6" stroke-linecap="round"/>
+        </svg>`,
+      shatterVase: `
+        <svg class="art-overlay" viewBox="0 0 200 200">
+          <path d="M108 38 L92 78 L114 106 L86 142 L106 174" stroke="#1e293b" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+          <path d="M98 94 L62 110 M112 106 L142 96" stroke="#1e293b" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+          <polygon points="28,162 56,144 62,174" fill="#c2410c" stroke="#7c2d12" stroke-width="2.5"/>
+          <polygon points="150,152 178,164 146,178" fill="#ea580c" stroke="#7c2d12" stroke-width="2.5"/>
+        </svg>`
+    };
+
+    // =========================================================================
+    // 2. 20 ДВОМОВНИХ ЗАВДАНЬ (ОБИДВІ КАРТИНКИ НА КОЖНЕ РЕЧЕННЯ, МІНІМУМ СЛІВ)
+    // =========================================================================
+    const BASE_TASKS = [
+      {
+        uk: { leftObj: "Волосся", leftVerb: "підстригають", rightObj: "а траву", answer: "косять", options: ["косять", "підстригають", "пиляють", "рубають"] },
+        ru: { leftObj: "Волосы", leftVerb: "стригут", rightObj: "а траву", answer: "косят", options: ["косят", "стригут", "пилят", "рубят"] },
+        leftImg: { main: FE("person-getting-haircut"), fallback: NOTO("scissors"), sub: FE("scissors"), subPos: "bottom-right" },
+        rightImg: { main: MDI("mower", "dc2626"), fallback: FE("tractor"), sub: FE("herb"), subPos: "bottom-right" }
+      },
+      {
+        uk: { leftObj: "Посуд", leftVerb: "миють", rightObj: "а одяг", answer: "перуть", options: ["перуть", "миють", "варять", "труть"] },
+        ru: { leftObj: "Посуду", leftVerb: "моют", rightObj: "а одежду", answer: "стирают", options: ["стирают", "моют", "варят", "трут"] },
+        leftImg: { main: FE("fork-and-knife-with-plate"), fallback: NOTO("fork-and-knife-with-plate"), sub: FE("sponge"), subPos: "bottom-right" },
+        rightImg: { main: MDI("washing-machine", "0284c7"), fallback: FE("basket"), sub: FE("t-shirt"), subPos: "bottom-right" }
+      },
+      {
+        uk: { leftObj: "Зубами", leftVerb: "кусають", rightObj: "а кігтями", answer: "дряпають", options: ["дряпають", "кусають", "гладять", "б’ють"] },
+        ru: { leftObj: "Зубами", leftVerb: "кусают", rightObj: "а когтями", answer: "царапают", options: ["царапают", "кусают", "гладят", "бьют"] },
+        leftImg: { main: FE("tooth"), fallback: NOTO("tooth"), sub: FE("red-apple"), subPos: "bottom-right" },
+        rightImg: { main: FE("paw-prints"), fallback: NOTO("paw-prints"), overlay: "scratch" }
+      },
+      {
+        uk: { leftObj: "Сукню", leftVerb: "шиють", rightObj: "а светр", answer: "в’яжуть", options: ["в’яжуть", "шиють", "клеять", "ліплять"] },
+        ru: { leftObj: "Платье", leftVerb: "шьют", rightObj: "а свитер", answer: "вяжут", options: ["вяжут", "шьют", "клеят", "лепят"] },
+        leftImg: { main: FE("dress"), fallback: NOTO("dress"), sub: FE("sewing-needle"), subPos: "bottom-right" },
+        rightImg: { main: FE("yarn"), fallback: NOTO("yarn"), overlay: "knit" }
+      },
+      {
+        uk: { leftObj: "Фарбами", leftVerb: "малюють", rightObj: "а з пластиліну", answer: "ліплять", options: ["ліплять", "малюють", "пишуть", "ріжуть"] },
+        ru: { leftObj: "Красками", leftVerb: "рисуют", rightObj: "а из пластилина", answer: "лепят", options: ["лепят", "рисуют", "пишут", "режут"] },
+        leftImg: { main: FE("artist-palette"), fallback: NOTO("artist-palette"), sub: FE("paintbrush"), subPos: "bottom-right" },
+        rightImg: { main: FE("snail"), fallback: NOTO("snail"), overlay: "clayBase" }
+      },
+      {
+        uk: { leftObj: "У рюкзаку", leftVerb: "несуть", rightObj: "а у візочку", answer: "везуть", options: ["везуть", "несуть", "кидають", "котять"] },
+        ru: { leftObj: "В рюкзаке", leftVerb: "несут", rightObj: "а в тележке", answer: "везут", options: ["везут", "несут", "бросают", "катят"] },
+        leftImg: { main: FE("backpack"), fallback: NOTO("backpack") },
+        rightImg: { main: FE("shopping-cart"), fallback: NOTO("shopping-cart") }
+      },
+      {
+        uk: { leftObj: "Стільчик", leftVerb: "ламають", rightObj: "а вазу", answer: "розбивають", options: ["розбивають", "ламають", "рвуть", "гнуть"] },
+        ru: { leftObj: "Стул", leftVerb: "ломают", rightObj: "а вазу", answer: "разбивают", options: ["разбивают", "ломают", "рвут", "гнут"] },
+        leftImg: { main: FE("chair"), fallback: NOTO("chair"), overlay: "crackChair" },
+        rightImg: { main: FE("amphora"), fallback: NOTO("amphora"), overlay: "shatterVase" }
+      },
+      {
+        uk: { leftObj: "Свічку", leftVerb: "задувають", rightObj: "а пожежу", answer: "гасять", options: ["гасять", "задувають", "миють", "сушать"] },
+        ru: { leftObj: "Свечу", leftVerb: "задувают", rightObj: "а пожар", answer: "тушат", options: ["тушат", "задувают", "моют", "сушат"] },
+        leftImg: { main: FE("candle"), fallback: NOTO("candle"), sub: FE("dashing-away"), subPos: "top-left" },
+        rightImg: { main: FE("fire"), fallback: NOTO("fire"), sub: FE("fire-extinguisher"), subPos: "bottom-right" }
+      },
+      {
+        uk: { leftObj: "Суп", leftVerb: "варять", rightObj: "а котлети", answer: "смажать", options: ["смажать", "варять", "ллють", "печуть"] },
+        ru: { leftObj: "Суп", leftVerb: "варят", rightObj: "а котлеты", answer: "жарят", options: ["жарят", "варят", "льют", "пекут"] },
+        leftImg: { main: FE("pot-of-food"), fallback: NOTO("pot-of-food") },
+        rightImg: { main: FE("cooking"), fallback: NOTO("cooking") }
+      },
+      {
+        uk: { leftObj: "Підлогу", leftVerb: "миють", rightObj: "а сміття", answer: "підмітають", options: ["підмітають", "миють", "копають", "прасують"] },
+        ru: { leftObj: "Пол", leftVerb: "моют", rightObj: "а мусор", answer: "подметают", options: ["подметают", "моют", "копают", "гладят"] },
+        leftImg: { main: FE("bucket"), fallback: NOTO("bucket"), sub: FE("sponge"), subPos: "bottom-right" },
+        rightImg: { main: FE("broom"), fallback: NOTO("broom") }
+      },
+      {
+        uk: { leftObj: "Папір", leftVerb: "ріжуть", rightObj: "а дрова", answer: "рубають", options: ["рубають", "ріжуть", "косять", "шиють"] },
+        ru: { leftObj: "Бумагу", leftVerb: "режут", rightObj: "а дрова", answer: "рубят", options: ["рубят", "режут", "косят", "шьют"] },
+        leftImg: { main: FE("page-facing-up"), fallback: NOTO("page-facing-up"), sub: FE("scissors"), subPos: "bottom-right" },
+        rightImg: { main: FE("wood"), fallback: NOTO("wood"), sub: FE("axe"), subPos: "top-left" }
+      },
+      {
+        uk: { leftObj: "Хліб", leftVerb: "ріжуть", rightObj: "а дошку", answer: "пиляють", options: ["пиляють", "ріжуть", "забивають", "крутять"] },
+        ru: { leftObj: "Хлеб", leftVerb: "режут", rightObj: "а доску", answer: "пилят", options: ["пилят", "режут", "забивают", "крутят"] },
+        leftImg: { main: FE("bread"), fallback: NOTO("bread"), sub: FE("kitchen-knife"), subPos: "bottom-right" },
+        rightImg: { main: FE("wood"), fallback: NOTO("wood"), sub: FE("carpentry-saw"), subPos: "bottom-right" }
+      },
+      {
+        uk: { leftObj: "Кашу", leftVerb: "їдять", rightObj: "а сік", answer: "п’ють", options: ["п’ють", "їдять", "гризуть", "жують"] },
+        ru: { leftObj: "Кашу", leftVerb: "едят", rightObj: "а сок", answer: "пьют", options: ["пьют", "едят", "грызут", "жуют"] },
+        leftImg: { main: FE("bowl-with-spoon"), fallback: NOTO("bowl-with-spoon") },
+        rightImg: { main: FE("cup-with-straw"), fallback: NOTO("cup-with-straw") }
+      },
+      {
+        uk: { leftObj: "Лист", leftVerb: "пишуть", rightObj: "а книжку", answer: "читають", options: ["читають", "пишуть", "малюють", "співають"] },
+        ru: { leftObj: "Письмо", leftVerb: "пишут", rightObj: "а книгу", answer: "читают", options: ["читают", "пишут", "рисуют", "поют"] },
+        leftImg: { main: FE("memo"), fallback: NOTO("memo") },
+        rightImg: { main: FE("open-book"), fallback: NOTO("open-book") }
+      },
+      {
+        uk: { leftObj: "Казку", leftVerb: "розповідають", rightObj: "а пісню", answer: "співають", options: ["співають", "читають", "пишуть", "шепочуть"] },
+        ru: { leftObj: "Сказку", leftVerb: "рассказывают", rightObj: "а песню", answer: "поют", options: ["поют", "читают", "пишут", "шепчут"] },
+        leftImg: { main: FE("speaking-head"), fallback: NOTO("speaking-head") },
+        rightImg: { main: FE("microphone"), fallback: NOTO("microphone"), sub: FE("musical-notes"), subPos: "top-left" }
+      },
+      {
+        uk: { leftObj: "Цвях", leftVerb: "забивають", rightObj: "а шуруп", answer: "закручують", options: ["закручують", "забивають", "пиляють", "клеять"] },
+        ru: { leftObj: "Гвоздь", leftVerb: "забивают", rightObj: "а шуруп", answer: "закручивают", options: ["закручивают", "забивают", "пилят", "клеят"] },
+        leftImg: { main: FE("hammer"), fallback: NOTO("hammer"), sub: FE("wood"), subPos: "bottom-right" },
+        rightImg: { main: FE("screwdriver"), fallback: NOTO("screwdriver"), sub: FE("nut-and-bolt"), subPos: "bottom-right" }
+      },
+      {
+        uk: { leftObj: "Пташка", leftVerb: "літає", rightObj: "а рибка", answer: "плаває", options: ["плаває", "бігає", "літає", "повзає"] },
+        ru: { leftObj: "Птичка", leftVerb: "летает", rightObj: "а рыбка", answer: "плавает", options: ["плавает", "бегает", "летает", "ползает"] },
+        leftImg: { main: FE("bird"), fallback: NOTO("bird") },
+        rightImg: { main: FE("tropical-fish"), fallback: NOTO("tropical-fish") }
+      },
+      {
+        uk: { leftObj: "М’яч", leftVerb: "кидають", rightObj: "а кульку", answer: "надувають", options: ["надувають", "наливають", "ліплять", "задувають"] },
+        ru: { leftObj: "Мяч", leftVerb: "бросают", rightObj: "а шарик", answer: "надувают", options: ["надувают", "наливают", "лепят", "задувают"] },
+        leftImg: { main: FE("soccer-ball"), fallback: NOTO("soccer-ball") },
+        rightImg: { main: FE("balloon"), fallback: NOTO("balloon") }
+      },
+      {
+        uk: { leftObj: "Замок", leftVerb: "відмикають", rightObj: "а у дзвоник", answer: "дзвонять", options: ["дзвонять", "стукають", "свистять", "плескають"] },
+        ru: { leftObj: "Замок", leftVerb: "открывают", rightObj: "а в колокольчик", answer: "звонят", options: ["звонят", "стучат", "свистят", "хлопают"] },
+        leftImg: { main: FE("unlocked"), fallback: NOTO("unlocked"), sub: FE("key"), subPos: "bottom-right" },
+        rightImg: { main: FE("bell"), fallback: NOTO("bell") }
+      },
+      {
+        uk: { leftObj: "Вогнище", leftVerb: "розпалюють", rightObj: "а лампочку", answer: "вмикають", options: ["вмикають", "розпалюють", "підігрівають", "задувають"] },
+        ru: { leftObj: "Костёр", leftVerb: "разжигают", rightObj: "а лампочку", answer: "включают", options: ["включают", "разжигают", "греют", "задувают"] },
+        leftImg: { main: FE("fire"), fallback: NOTO("fire"), sub: FE("wood"), subPos: "bottom-right" },
+        rightImg: { main: FE("light-bulb"), fallback: NOTO("light-bulb") }
+      }
+    ];
+
+    // =========================================================================
+    // 3. ЗВУКОВИЙ РУШІЙ (Web Audio API — 5 різних переможних мелодій + ефекти)
+    // =========================================================================
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    let audioCtx = null;
+    let soundOn = true;
+
+    function ensureAudio() {
+      if (!soundOn) return null;
+      if (!audioCtx) audioCtx = new AudioCtx();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      return audioCtx;
+    }
+
+    function playNote(ctx, freq, start, dur, type = "triangle", vol = 0.14) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(vol, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0008, start + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + dur + 0.02);
+    }
+
+    function playVictorySound(variant) {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      const patterns = [
+        // 0: Маяк + конфетті — яскрава маримба
+        () => [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => playNote(ctx, f, t + i * 0.085, 0.34, "triangle", 0.16)),
+        // 1: Феєрверк — дзвінкий арпеджіо-салют
+        () => [587.33, 739.99, 880, 1174.66, 1479.98].forEach((f, i) => playNote(ctx, f, t + i * 0.07, 0.28, "sine", 0.14)),
+        // 2: Мильні бульбашки — грайливе глісандо арфи
+        () => [440, 554.37, 659.25, 880, 1108.73].forEach((f, i) => playNote(ctx, f, t + i * 0.065, 0.32, "sine", 0.15)),
+        // 3: Метелики — святкова фанфара
+        () => {
+          playNote(ctx, 523.25, t, 0.14, "triangle", 0.15);
+          playNote(ctx, 659.25, t + 0.11, 0.14, "triangle", 0.15);
+          playNote(ctx, 783.99, t + 0.22, 0.42, "triangle", 0.18);
+          playNote(ctx, 1046.5, t + 0.22, 0.46, "sine", 0.12);
+        },
+        // 4: Дельфіни — веселий ксилофон із морським підйомом
+        () => [493.88, 622.25, 739.99, 987.77, 1244.51].forEach((f, i) => playNote(ctx, f, t + i * 0.075, 0.3, "triangle", 0.15))
+      ];
+      patterns[variant % patterns.length]();
+    }
+
+    function playWrongSound() {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(320, t);
+      osc.frequency.exponentialRampToValueAtTime(145, t + 0.22);
+      gain.gain.setValueAtTime(0.14, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.26);
+    }
+
+    function playSwipeSound() {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      playNote(ctx, 392, t, 0.11, "sine", 0.08);
+      playNote(ctx, 523.25, t + 0.06, 0.14, "sine", 0.08);
+    }
+
+    function playPickSound() {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      playNote(ctx, 620, ctx.currentTime, 0.08, "triangle", 0.09);
+    }
+
+    // =========================================================================
+    // 4. ЖИВИЙ СЮЖЕТНИЙ ФОН НА CANVAS (Сонячна бухта, маяк, вітряк, море, салюти)
+    // =========================================================================
+    const canvas = document.getElementById("worldCanvas");
+    const ctx = canvas.getContext("2d");
+    let W = window.innerWidth;
+    let H = window.innerHeight;
+
+    function resizeCanvas() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      W = window.innerWidth;
+      H = window.innerHeight;
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener("resize", resizeCanvas);
+    resizeCanvas();
+
+    // Постійні живі елементи світу
+    const clouds = Array.from({ length: 6 }, (_, i) => ({
+      x: (i / 6) * W + Math.random() * 140,
+      y: 45 + Math.random() * (H * 0.24),
+      scale: 0.65 + Math.random() * 0.75,
+      speed: 8 + Math.random() * 12
+    }));
+
+    const gulls = Array.from({ length: 5 }, (_, i) => ({
+      x: Math.random() * W,
+      y: 70 + Math.random() * (H * 0.24),
+      speed: 26 + Math.random() * 24,
+      wingPhase: Math.random() * Math.PI * 2,
+      size: 9 + Math.random() * 6
+    }));
+
+    const boat = { x: W * 0.22, speed: 18, boost: 0 };
+    let lighthouseBoost = 0;
+
+    // Динамічні частинки святкових реакцій та сплесків
+    const particles = [];
+    const dolphins = [];
+    const butterflies = [];
+
+    function spawnSplash(x, y) {
+      for (let i = 0; i < 16; i++) {
+        const ang = -Math.PI * (0.15 + Math.random() * 0.7);
+        const spd = 110 + Math.random() * 190;
+        particles.push({
+          kind: "drop",
+          x, y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          r: 3 + Math.random() * 4.5,
+          life: 0.7 + Math.random() * 0.35,
+          maxLife: 1.0,
+          color: "#bae6fd"
+        });
+      }
+    }
+
+    function triggerCelebration(variant) {
+      lighthouseBoost = 2.6;
+      boat.boost = 110;
+
+      const palette = ["#fde047", "#34d399", "#fb7185", "#38bdf8", "#f97316", "#c084fc"];
+
+      if (variant === 0) {
+        // 0: Золотий промінь маяка + рясне конфетті з неба
+        for (let i = 0; i < 85; i++) {
+          particles.push({
+            kind: "confetti",
+            x: W * (0.15 + Math.random() * 0.7),
+            y: H * (0.12 + Math.random() * 0.35),
+            vx: (Math.random() - 0.5) * 260,
+            vy: -120 - Math.random() * 240,
+            w: 8 + Math.random() * 8,
+            h: 5 + Math.random() * 5,
+            rot: Math.random() * Math.PI * 2,
+            vrot: (Math.random() - 0.5) * 10,
+            color: palette[i % palette.length],
+            life: 2.0 + Math.random() * 0.9,
+            maxLife: 2.9
+          });
+        }
+      } else if (variant === 1) {
+        // 1: Три барвисті феєрверки над бухтою
+        const centers = [
+          { x: W * 0.25, y: H * 0.24 },
+          { x: W * 0.5, y: H * 0.17 },
+          { x: W * 0.75, y: H * 0.23 }
+        ];
+        centers.forEach((c, idx) => {
+          for (let i = 0; i < 34; i++) {
+            const ang = (i / 34) * Math.PI * 2 + Math.random() * 0.12;
+            const spd = 85 + Math.random() * 195;
+            particles.push({
+              kind: "spark",
+              x: c.x, y: c.y,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd,
+              r: 3.5 + Math.random() * 3.5,
+              color: palette[(i + idx * 2) % palette.length],
+              life: 1.4 + Math.random() * 0.6,
+              maxLife: 2.0
+            });
+          }
+        });
+      } else if (variant === 2) {
+        // 2: Веселковий фонтан мильних бульбашок з моря
+        for (let i = 0; i < 46; i++) {
+          particles.push({
+            kind: "bubble",
+            x: W * (0.1 + Math.random() * 0.8),
+            y: H * (0.72 + Math.random() * 0.25),
+            vx: (Math.random() - 0.5) * 45,
+            vy: -95 - Math.random() * 145,
+            r: 9 + Math.random() * 20,
+            wobble: Math.random() * Math.PI * 2,
+            life: 2.4 + Math.random() * 1.1,
+            maxLife: 3.5
+          });
+        }
+      } else if (variant === 3) {
+        // 3: Зграя яскравих метеликів + золоті іскри
+        for (let i = 0; i < 18; i++) {
+          butterflies.push({
+            x: W * (0.35 + Math.random() * 0.3),
+            y: H * (0.42 + Math.random() * 0.2),
+            vx: (Math.random() - 0.5) * 210,
+            vy: -70 - Math.random() * 110,
+            size: 11 + Math.random() * 9,
+            wing: Math.random() * Math.PI * 2,
+            color: palette[i % palette.length],
+            life: 2.8 + Math.random() * 0.8
+          });
+        }
+        for (let i = 0; i < 40; i++) {
+          const ang = Math.random() * Math.PI * 2;
+          const spd = 70 + Math.random() * 180;
+          particles.push({
+            kind: "spark",
+            x: W * 0.5, y: H * 0.45,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            r: 4 + Math.random() * 3,
+            color: "#fef08a",
+            life: 1.5,
+            maxLife: 1.5
+          });
+        }
+      } else {
+        // 4: Стрибки двох веселих дельфінів із бризками над хвилями!
+        [0.32, 0.64].forEach((ratio, idx) => {
+          dolphins.push({
+            x: W * ratio,
+            y: H * 0.8,
+            vx: (idx === 0 ? 1 : -1) * (135 + Math.random() * 35),
+            vy: -340 - Math.random() * 55,
+            life: 1.9,
+            splashedIn: false
+          });
+          spawnSplash(W * ratio, H * 0.78);
+        });
+      }
+    }
+
+    function drawCloud(x, y, s) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(s, s);
+      ctx.fillStyle = "rgba(255, 252, 244, 0.86)";
+      ctx.beginPath();
+      ctx.arc(0, 0, 26, 0, Math.PI * 2);
+      ctx.arc(28, -10, 32, 0, Math.PI * 2);
+      ctx.arc(62, -4, 27, 0, Math.PI * 2);
+      ctx.arc(84, 6, 20, 0, Math.PI * 2);
+      ctx.arc(-22, 8, 19, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawWindmill(x, y, t) {
+      ctx.save();
+      ctx.translate(x, y);
+      // Вежа млина
+      ctx.fillStyle = "#b45309";
+      ctx.beginPath();
+      ctx.moveTo(-17, 0);
+      ctx.lineTo(-10, -56);
+      ctx.lineTo(10, -56);
+      ctx.lineTo(17, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      // Купол
+      ctx.fillStyle = "#7c2d12";
+      ctx.beginPath();
+      ctx.arc(0, -56, 11, Math.PI, 0);
+      ctx.fill();
+
+      // Віконце
+      ctx.fillStyle = "#fef08a";
+      ctx.fillRect(-4, -34, 8, 12);
+
+      // Лопаті, що плавно обертаються
+      ctx.translate(0, -54);
+      ctx.rotate(t * 0.65);
+      for (let i = 0; i < 4; i++) {
+        ctx.rotate(Math.PI / 2);
+        ctx.strokeStyle = "#451a03";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -40);
+        ctx.stroke();
+
+        ctx.fillStyle = "rgba(255, 248, 230, 0.88)";
+        ctx.fillRect(2, -38, 10, 28);
+      }
+      ctx.fillStyle = "#f59e0b";
+      ctx.beginPath();
+      ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawLighthouse(x, y, t) {
+      ctx.save();
+      ctx.translate(x, y);
+
+      // Світловий промінь маяка (посилюється на перемозі!)
+      const sweep = Math.sin(t * 1.1) * 0.35;
+      const beamAlpha = 0.14 + Math.min(lighthouseBoost, 1.5) * 0.24;
+      const beamLen = W * (0.28 + Math.min(lighthouseBoost, 1.2) * 0.22);
+      ctx.save();
+      ctx.translate(0, -108);
+      ctx.rotate(sweep);
+      const gradL = ctx.createLinearGradient(0, 0, -beamLen, -40);
+      gradL.addColorStop(0, `rgba(254, 240, 138, ${beamAlpha})`);
+      gradL.addColorStop(1, "rgba(254, 240, 138, 0)");
+      ctx.fillStyle = gradL;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-beamLen, -85);
+      ctx.lineTo(-beamLen, 45);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // Смугаста вежа маяка
+      const stripes = [
+        { y1: 0, y2: -24, w1: 23, w2: 20, col: "#f8fafc" },
+        { y1: -24, y2: -48, w1: 20, w2: 17, col: "#dc2626" },
+        { y1: -48, y2: -72, w1: 17, w2: 14, col: "#f8fafc" },
+        { y1: -72, y2: -94, w1: 14, w2: 12, col: "#dc2626" }
+      ];
+      stripes.forEach((s) => {
+        ctx.fillStyle = s.col;
+        ctx.beginPath();
+        ctx.moveTo(-s.w1, s.y1);
+        ctx.lineTo(-s.w2, s.y2);
+        ctx.lineTo(s.w2, s.y2);
+        ctx.lineTo(s.w1, s.y1);
+        ctx.closePath();
+        ctx.fill();
+      });
+
+      // Балкончик + ліхтарня
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(-16, -98, 32, 5);
+      ctx.fillStyle = lighthouseBoost > 0.1 ? "#fef08a" : "#fde68a";
+      ctx.fillRect(-10, -114, 20, 16);
+
+      // Червоний дах
+      ctx.fillStyle = "#b91c1c";
+      ctx.beginPath();
+      ctx.moveTo(-14, -114);
+      ctx.lineTo(0, -129);
+      ctx.lineTo(14, -114);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function drawSailboat(x, y, t) {
+      ctx.save();
+      const bob = Math.sin(t * 2.4) * 3.5;
+      const rock = Math.sin(t * 1.9) * 0.055;
+      ctx.translate(x, y + bob);
+      ctx.rotate(rock);
+
+      // Корпус човна
+      ctx.fillStyle = "#9a3412";
+      ctx.beginPath();
+      ctx.moveTo(-36, 0);
+      ctx.lineTo(38, 0);
+      ctx.lineTo(27, 14);
+      ctx.lineTo(-26, 14);
+      ctx.closePath();
+      ctx.fill();
+
+      // Біла смуга
+      ctx.fillStyle = "#fef3c7";
+      ctx.fillRect(-31, 3, 62, 3);
+
+      // Щогла
+      ctx.strokeStyle = "#451a03";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, -58);
+      ctx.stroke();
+
+      // Головне вітрило
+      ctx.fillStyle = "#fffbeb";
+      ctx.beginPath();
+      ctx.moveTo(2, -54);
+      ctx.quadraticCurveTo(32, -30, 26, -5);
+      ctx.lineTo(2, -5);
+      ctx.closePath();
+      ctx.fill();
+
+      // Переднє вітрило (коралове)
+      ctx.fillStyle = "#fb7185";
+      ctx.beginPath();
+      ctx.moveTo(-3, -46);
+      ctx.quadraticCurveTo(-24, -26, -24, -5);
+      ctx.lineTo(-3, -5);
+      ctx.closePath();
+      ctx.fill();
+
+      // Прапорець на верхівці
+      ctx.fillStyle = "#facc15";
+      ctx.beginPath();
+      ctx.moveTo(0, -58);
+      ctx.lineTo(15, -53 + Math.sin(t * 8) * 2);
+      ctx.lineTo(0, -49);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function drawDolphin(d) {
+      ctx.save();
+      ctx.translate(d.x, d.y);
+      const ang = Math.atan2(d.vy, d.vx);
+      ctx.rotate(ang);
+      if (d.vx < 0) ctx.scale(1, -1);
+
+      // Тіло дельфіна
+      ctx.fillStyle = "#0369a1";
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 26, 11, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Світлий животик
+      ctx.fillStyle = "#bae6fd";
+      ctx.beginPath();
+      ctx.ellipse(2, 4, 17, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Дзьобик і хвостик
+      ctx.fillStyle = "#0284c7";
+      ctx.beginPath();
+      ctx.moveTo(22, -2);
+      ctx.lineTo(35, 2);
+      ctx.lineTo(22, 6);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(-22, 0);
+      ctx.lineTo(-36, -10);
+      ctx.lineTo(-31, 0);
+      ctx.lineTo(-36, 10);
+      ctx.closePath();
+      ctx.fill();
+
+      // Плавник зверху
+      ctx.beginPath();
+      ctx.moveTo(-4, -9);
+      ctx.quadraticCurveTo(-10, -21, 5, -10);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    let lastFrame = performance.now();
+    function animateWorld(now) {
+      const dt = Math.min((now - lastFrame) / 1000, 0.05);
+      lastFrame = now;
+      const t = now / 1000;
+
+      // 1. Тепле сонячне небо
+      const sky = ctx.createLinearGradient(0, 0, 0, H * 0.7);
+      sky.addColorStop(0, "#1d6fa5");
+      sky.addColorStop(0.45, "#56b4e9");
+      sky.addColorStop(0.82, "#bae6fd");
+      sky.addColorStop(1, "#fef3c7");
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, W, H);
+
+      // 2. Сонце з м'якими променями
+      const sunX = W * 0.14;
+      const sunY = H * 0.16;
+      const sunGlow = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 170);
+      sunGlow.addColorStop(0, "rgba(255, 250, 205, 0.96)");
+      sunGlow.addColorStop(0.32, "rgba(253, 224, 71, 0.45)");
+      sunGlow.addColorStop(1, "rgba(253, 224, 71, 0)");
+      ctx.fillStyle = sunGlow;
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, 170, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#fef9c3";
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, 34, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 3. Хмари
+      clouds.forEach((c) => {
+        c.x += c.speed * dt;
+        if (c.x > W + 140) c.x = -140;
+        drawCloud(c.x, c.y, c.scale);
+      });
+
+      // 4. Чайки, що ширяють у небі
+      gulls.forEach((g) => {
+        g.x += g.speed * dt;
+        if (g.x > W + 40) {
+          g.x = -40;
+          g.y = 65 + Math.random() * (H * 0.22);
+        }
+        const flap = Math.sin(t * 5.2 + g.wingPhase) * 6;
+        ctx.strokeStyle = "rgba(30, 58, 95, 0.72)";
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(g.x - g.size, g.y - flap);
+        ctx.quadraticCurveTo(g.x - g.size * 0.4, g.y - 6, g.x, g.y);
+        ctx.quadraticCurveTo(g.x + g.size * 0.4, g.y - 6, g.x + g.size, g.y - flap);
+        ctx.stroke();
+      });
+
+      // 5. Далекі пагорби
+      const horizonY = H * 0.67;
+      ctx.fillStyle = "#4d9e89";
+      ctx.beginPath();
+      ctx.moveTo(0, horizonY);
+      ctx.quadraticCurveTo(W * 0.18, horizonY - H * 0.16, W * 0.42, horizonY);
+      ctx.quadraticCurveTo(W * 0.68, horizonY - H * 0.13, W, horizonY - H * 0.04);
+      ctx.lineTo(W, H);
+      ctx.lineTo(0, H);
+      ctx.closePath();
+      ctx.fill();
+
+      // Лівий зелений мис + вітряк
+      ctx.fillStyle = "#2d8a68";
+      ctx.beginPath();
+      ctx.moveTo(-20, horizonY + 12);
+      ctx.quadraticCurveTo(W * 0.12, horizonY - H * 0.13, W * 0.28, horizonY + 12);
+      ctx.closePath();
+      ctx.fill();
+      drawWindmill(W * 0.1, horizonY - H * 0.052, t);
+
+      // Правий скелястий мис + маяк
+      ctx.fillStyle = "#3f7d68";
+      ctx.beginPath();
+      ctx.moveTo(W * 0.74, horizonY + 14);
+      ctx.quadraticCurveTo(W * 0.9, horizonY - H * 0.13, W + 30, horizonY + 10);
+      ctx.closePath();
+      ctx.fill();
+      if (lighthouseBoost > 0) lighthouseBoost = Math.max(0, lighthouseBoost - dt * 0.9);
+      drawLighthouse(W * 0.9, horizonY - H * 0.045, t);
+
+      // 6. Море з живими хвилями
+      const seaGrad = ctx.createLinearGradient(0, horizonY, 0, H);
+      seaGrad.addColorStop(0, "#0284c7");
+      seaGrad.addColorStop(0.45, "#0369a1");
+      seaGrad.addColorStop(1, "#0c4a6e");
+      ctx.fillStyle = seaGrad;
+      ctx.fillRect(0, horizonY, W, H - horizonY);
+
+      // Вітрильник на далеких хвилях
+      boat.boost = Math.max(0, boat.boost - dt * 55);
+      boat.x += (boat.speed + boat.boost) * dt;
+      if (boat.x > W + 70) boat.x = -70;
+      drawSailboat(boat.x, horizonY + H * 0.055, t);
+
+      // Багатошарові переливчасті хвилі
+      for (let layer = 0; layer < 4; layer++) {
+        const baseY = horizonY + 28 + layer * ((H - horizonY) / 4.2);
+        ctx.fillStyle = `rgba(125, 211, 252, ${0.14 + layer * 0.04})`;
+        ctx.beginPath();
+        ctx.moveTo(0, H);
+        for (let x = 0; x <= W + 24; x += 24) {
+          const y = baseY + Math.sin(x * 0.014 + t * (1.5 + layer * 0.4) + layer * 2) * (6 + layer * 2);
+          ctx.lineTo(x, y);
+        }
+        ctx.lineTo(W, H);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // 7. Дельфіни (святкова реакція)
+      for (let i = dolphins.length - 1; i >= 0; i--) {
+        const d = dolphins[i];
+        d.x += d.vx * dt;
+        d.y += d.vy * dt;
+        d.vy += 470 * dt;
+        d.life -= dt;
+        if (d.vy > 0 && d.y > H * 0.79 && !d.splashedIn) {
+          d.splashedIn = true;
+          spawnSplash(d.x, H * 0.79);
+        }
+        if (d.y < H * 0.86) drawDolphin(d);
+        if (d.life <= 0) dolphins.splice(i, 1);
+      }
+
+      // 8. Метелики (святкова реакція)
+      for (let i = butterflies.length - 1; i >= 0; i--) {
+        const b = butterflies[i];
+        b.x += (b.vx + Math.sin(t * 7 + b.wing) * 45) * dt;
+        b.y += b.vy * dt;
+        b.vy *= 0.99;
+        b.life -= dt;
+
+        const flap = Math.abs(Math.sin(t * 16 + b.wing));
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        ctx.globalAlpha = Math.min(1, b.life);
+        ctx.fillStyle = b.color;
+        ctx.beginPath();
+        ctx.ellipse(-b.size * 0.55 * flap, -3, b.size * 0.65 * flap, b.size * 0.45, -0.35, 0, Math.PI * 2);
+        ctx.ellipse(b.size * 0.55 * flap, -3, b.size * 0.65 * flap, b.size * 0.45, 0.35, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        if (b.life <= 0) butterflies.splice(i, 1);
+      }
+
+      // 9. Частинки (конфетті, іскри, бульбашки, бризки)
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.life -= dt;
+        if (p.life <= 0) {
+          particles.splice(i, 1);
+          continue;
+        }
+        const alpha = Math.min(1, p.life / (p.maxLife * 0.35));
+
+        if (p.kind === "confetti") {
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vy += 320 * dt;
+          p.vx *= 0.985;
+          p.rot += p.vrot * dt;
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = p.color;
+          ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+          ctx.restore();
+        } else if (p.kind === "spark") {
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vy += 150 * dt;
+          p.vx *= 0.97;
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        } else if (p.kind === "bubble") {
+          p.x += (p.vx + Math.sin(t * 4 + p.wobble) * 28) * dt;
+          p.y += p.vy * dt;
+          ctx.save();
+          ctx.globalAlpha = alpha * 0.85;
+          ctx.strokeStyle = "#e0f2fe";
+          ctx.lineWidth = 2.2;
+          ctx.fillStyle = "rgba(186, 230, 253, 0.28)";
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "rgba(255, 255, 255, 0.78)";
+          ctx.beginPath();
+          ctx.arc(p.x - p.r * 0.32, p.y - p.r * 0.32, p.r * 0.24, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        } else if (p.kind === "drop") {
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vy += 460 * dt;
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      requestAnimationFrame(animateWorld);
+    }
+    requestAnimationFrame(animateWorld);
+
+    // =========================================================================
+    // 5. ЛОГІКА ГРИ (Клік + Drag-and-Drop + Двомовність + Безкінечний цикл)
+    // =========================================================================
+    let lang = "uk"; // "uk" | "ru"
+    let showWords = true;
+    let deck = BASE_TASKS.map((t, i) => ({ ...t, id: i }));
+    let idx = 0;
+    let solved = false;
+    let celebrationIndex = 0;
+
+    const balanceBeam = document.getElementById("balanceBeam");
+    const sideLeft = document.getElementById("sideLeft");
+    const sideRight = document.getElementById("sideRight");
+    const artLeft = document.getElementById("artLeft");
+    const artRight = document.getElementById("artRight");
+    const plaqueLeft = document.getElementById("plaqueLeft");
+    const plaqueRight = document.getElementById("plaqueRight");
+    const dockRow = document.getElementById("dockRow");
+    const btnLang = document.getElementById("btnLang");
+    const btnOralToggle = document.getElementById("btnOralToggle");
+    const btnShuffle = document.getElementById("btnShuffle");
+    const btnSound = document.getElementById("btnSound");
+    const btnNext = document.getElementById("btnNext");
+
+    function shuffle(arr) {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    function buildArtHTML(spec) {
+      const hasSub = Boolean(spec.sub);
+      const subClass = spec.subPos ? `art-sub ${spec.subPos}` : "art-sub";
+      return `
+        <img
+          class="art-main ${hasSub ? "shifted" : ""}"
+          src="${spec.main}"
+          data-fallback="${spec.fallback || ""}"
+          alt=""
+          draggable="false"
+        />
+        ${hasSub ? `<img class="${subClass}" src="${spec.sub}" alt="" draggable="false" />` : ""}
+        ${spec.overlay ? ART_OVERLAYS[spec.overlay] : ""}
+      `;
+    }
+
+    function attachFallbacks(container) {
+      container.querySelectorAll("img[data-fallback]").forEach((img) => {
+        img.onerror = () => {
+          const fb = img.getAttribute("data-fallback");
+          if (fb && img.src !== fb) img.src = fb;
+        };
+      });
+    }
+
+    function renderTask(animate = true) {
+      const task = deck[idx];
+      const text = task[lang];
+      solved = false;
+
+      balanceBeam.classList.remove("balanced", "wobble");
+      sideRight.classList.remove("solved", "celebrate", "drop-hover");
+      sideLeft.classList.remove("celebrate");
+      btnNext.classList.remove("pulse-ready");
+
+      if (animate) {
+        sideLeft.classList.remove("entering");
+        sideRight.classList.remove("entering");
+        void sideLeft.offsetWidth;
+        sideLeft.classList.add("entering");
+        sideRight.classList.add("entering");
+      }
+
+      // Обидві векторні картинки
+      artLeft.innerHTML = buildArtHTML(task.leftImg);
+      artRight.innerHTML = buildArtHTML(task.rightImg);
+      attachFallbacks(artLeft);
+      attachFallbacks(artRight);
+
+      // Мінімум слів, крупно
+      plaqueLeft.innerHTML = `<span>${text.leftObj}</span> <span class="verb-highlight">${text.leftVerb}</span>`;
+      plaqueRight.innerHTML = `<span>${text.rightObj}</span> <span class="answer-slot" id="answerSlot">?</span>`;
+
+      const slot = document.getElementById("answerSlot");
+      slot.addEventListener("click", () => {
+        if (!solved) completeTask(text.answer);
+      });
+
+      // 4 живі буйки-слова
+      dockRow.innerHTML = "";
+      dockRow.classList.toggle("hidden-oral", !showWords);
+      const opts = shuffle(text.options);
+
+      opts.forEach((word) => {
+        const buoy = document.createElement("div");
+        buoy.className = "word-buoy";
+        buoy.textContent = word;
+        buoy.dataset.word = word;
+        enableDragOrClick(buoy, word);
+        dockRow.appendChild(buoy);
+      });
+    }
+
+    function completeTask(word, usedBuoy = null) {
+      if (solved) return;
+      solved = true;
+
+      const slot = document.getElementById("answerSlot");
+      slot.textContent = word;
+      slot.classList.add("revealed");
+
+      balanceBeam.classList.remove("wobble");
+      balanceBeam.classList.add("balanced");
+      sideRight.classList.add("solved", "celebrate");
+      sideLeft.classList.add("celebrate");
+      btnNext.classList.add("pulse-ready");
+
+      if (usedBuoy) usedBuoy.classList.add("used");
+      dockRow.querySelectorAll(".word-buoy").forEach((b) => {
+        if (b !== usedBuoy) b.style.pointerEvents = "none";
+      });
+
+      const variant = celebrationIndex % 5;
+      celebrationIndex++;
+      playVictorySound(variant);
+      triggerCelebration(variant);
+    }
+
+    function handleWrong(buoy, clientX, clientY) {
+      playWrongSound();
+      buoy.classList.add("wrong-out");
+      balanceBeam.classList.remove("wobble");
+      void balanceBeam.offsetWidth;
+      balanceBeam.classList.add("wobble");
+      spawnSplash(clientX, clientY);
+    }
+
+    // Підтримка і кліку, і перетягування (миша + сенсорний екран)
+    function enableDragOrClick(buoy, word) {
+      let startX = 0, startY = 0;
+      let dragging = false;
+      let moved = false;
+
+      buoy.addEventListener("pointerdown", (e) => {
+        if (solved || buoy.classList.contains("wrong-out")) return;
+        e.preventDefault();
+        buoy.setPointerCapture(e.pointerId);
+        startX = e.clientX;
+        startY = e.clientY;
+        dragging = true;
+        moved = false;
+        playPickSound();
+      });
+
+      buoy.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        if (!moved && Math.hypot(dx, dy) > 8) {
+          moved = true;
+          buoy.classList.add("dragging");
+        }
+        if (moved) {
+          buoy.style.transform = `translate(${dx}px, ${dy}px) scale(1.08)`;
+          const rRect = sideRight.getBoundingClientRect();
+          const overRight =
+            e.clientX >= rRect.left - 25 &&
+            e.clientX <= rRect.right + 25 &&
+            e.clientY >= rRect.top - 25 &&
+            e.clientY <= rRect.bottom + 35;
+          sideRight.classList.toggle("drop-hover", overRight);
+        }
+      });
+
+      buoy.addEventListener("pointerup", (e) => {
+        if (!dragging) return;
+        dragging = false;
+        buoy.releasePointerCapture(e.pointerId);
+        buoy.classList.remove("dragging");
+        sideRight.classList.remove("drop-hover");
+
+        const task = deck[idx];
+        const correctWord = task[lang].answer;
+
+        if (!moved) {
+          // Клік
+          if (word === correctWord) {
+            completeTask(word, buoy);
+          } else {
+            const rect = buoy.getBoundingClientRect();
+            handleWrong(buoy, rect.left + rect.width / 2, rect.top + rect.height / 2);
+          }
+          return;
+        }
+
+        // Перевірка зони скидання на правій чаші терезів
+        const rRect = sideRight.getBoundingClientRect();
+        const droppedOnRight =
+          e.clientX >= rRect.left - 35 &&
+          e.clientX <= rRect.right + 35 &&
+          e.clientY >= rRect.top - 35 &&
+          e.clientY <= rRect.bottom + 45;
+
+        buoy.style.transform = "";
+
+        if (droppedOnRight) {
+          if (word === correctWord) {
+            completeTask(word, buoy);
+          } else {
+            handleWrong(buoy, e.clientX, e.clientY);
+          }
+        }
+      });
+
+      buoy.addEventListener("pointercancel", () => {
+        dragging = false;
+        buoy.classList.remove("dragging");
+        buoy.style.transform = "";
+        sideRight.classList.remove("drop-hover");
+      });
+    }
+
+    // Кнопка "Далі" (безкінечне перемикання без блокувань)
+    function goNext() {
+      playSwipeSound();
+      idx++;
+      if (idx >= deck.length) {
+        deck = shuffle(BASE_TASKS.map((t, i) => ({ ...t, id: i })));
+        idx = 0;
+      }
+      renderTask(true);
+    }
+
+    btnNext.addEventListener("click", goNext);
+
+    // Єдина кнопка перемикання мов: укр / рус
+    btnLang.addEventListener("click", () => {
+      lang = lang === "uk" ? "ru" : "uk";
+      btnLang.textContent = lang === "uk" ? "укр" : "рус";
+      playPickSound();
+      renderTask(false);
+    });
+
+    // Приховати / показати слова для усної роботи
+    btnOralToggle.addEventListener("click", () => {
+      showWords = !showWords;
+      btnOralToggle.classList.toggle("active-state", showWords);
+      dockRow.classList.toggle("hidden-oral", !showWords);
+      document.getElementById("eyeIcon").innerHTML = showWords
+        ? `<path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>`
+        : `<path d="M17.94 17.94A10.94 10.94 0 0 1 12 19C5.8 19 2 12 2 12a21.8 21.8 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.2 0 10 7 10 7a21.8 21.8 0 0 1-2.16 3.19"/><line x1="2" y1="2" x2="22" y2="22"/>`;
+      playPickSound();
+    });
+
+    // Перемішати набір
+    btnShuffle.addEventListener("click", () => {
+      deck = shuffle(BASE_TASKS.map((t, i) => ({ ...t, id: i })));
+      idx = 0;
+      playSwipeSound();
+      renderTask(true);
+    });
+
+    // Звук
+    btnSound.addEventListener("click", () => {
+      soundOn = !soundOn;
+      btnSound.classList.toggle("active-state", soundOn);
+      document.getElementById("soundIcon").innerHTML = soundOn
+        ? `<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a9.5 9.5 0 0 1 0 14"/>`
+        : `<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/>`;
+    });
+
+    // Клавіатура для швидкої роботи вчителя
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowRight") goNext();
+      if (e.key === " " && !solved) {
+        e.preventDefault();
+        completeTask(deck[idx][lang].answer);
+      }
+    });
+
+    // Запуск
+    renderTask(false);
+  </script>
+</body>
+</html>
