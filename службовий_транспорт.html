@@ -1,0 +1,1197 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<title>Службовий транспорт</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    font-family: 'Segoe UI', system-ui, Arial, sans-serif;
+    user-select: none; -webkit-tap-highlight-color: transparent;
+  }
+  :root {
+    --stage-w: min(55vw, 620px, 55vh);
+    --stage-h: calc(var(--stage-w) * 13 / 24);
+    --ground-h: 28%;
+  }
+  #game {
+    position: fixed; inset: 0;
+    background: linear-gradient(to bottom, #3d8bc4 0%, #7db8dd 30%, #b8d8ec 55%, #e4eef5 70%);
+    overflow: hidden;
+  }
+  .sun {
+    position: absolute; top: 4%; left: 8%;
+    width: 12vh; height: 12vh; border-radius: 50%;
+    background: radial-gradient(circle, #fff8d0 0%, #ffe680 40%, rgba(255,230,128,0) 75%);
+    opacity: 0.85;
+  }
+  .cloud {
+    position: absolute; width: 160px; height: 46px;
+    background: linear-gradient(to bottom, #ffffff, #e8eef2);
+    border-radius: 40px; opacity: 0.9;
+    animation: drift linear infinite;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.06);
+  }
+  .cloud::before, .cloud::after {
+    content: ''; position: absolute;
+    background: linear-gradient(to bottom, #ffffff, #e8eef2);
+    border-radius: 50%;
+  }
+  .cloud::before { width: 70px; height: 70px; top: -35px; left: 20px; }
+  .cloud::after  { width: 56px; height: 56px; top: -28px; left: 80px; }
+  @keyframes drift { from { transform: translateX(-260px); } to { transform: translateX(calc(100vw + 260px)); } }
+
+  #ground {
+    position: absolute; bottom: 0; left: 0; right: 0;
+    height: var(--ground-h);
+    background: linear-gradient(to bottom, #6b6b6b 0%, #444 12%, #2a2a2a 45%, #1a1a1a 100%);
+    z-index: 1;
+  }
+  #ground::before {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; height: 7px;
+    background: linear-gradient(to bottom, #a0a0a0 0%, #6a6a6a 60%, #4a4a4a 100%);
+    border-top: 1px solid rgba(255,255,255,0.4);
+  }
+  #ground::after {
+    content: ''; position: absolute; top: 42%; left: 0; right: 0; height: 6px;
+    background: repeating-linear-gradient(to right, rgba(255,235,59,0.92) 0 55px, transparent 55px 120px);
+    filter: drop-shadow(0 0 3px rgba(255,235,59,0.4));
+  }
+
+  /* Top area with name and description */
+  #topArea {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: clamp(8px, 2vh, 30px) 20px 0;
+    gap: 6px;
+    z-index: 6;
+    pointer-events: none;
+  }
+  #nameDisplay {
+    font-size: clamp(22px, min(4.5vw, 66px), 66px);
+    font-weight: 800;
+    color: #fff;
+    text-shadow: 0 4px 18px rgba(0,0,0,0.85), 0 0 30px rgba(255,255,255,0.35);
+    opacity: 0; transition: opacity 0.5s;
+    text-align: center;
+    letter-spacing: 1px;
+    line-height: 1.1;
+    min-height: clamp(22px, min(4.5vw, 66px), 66px);
+    padding: 0 20px;
+  }
+  #nameDisplay.show { opacity: 1; }
+
+  #descDisplay {
+    font-size: clamp(16px, min(2.8vw, 42px), 42px);
+    font-weight: 600;
+    color: #fff;
+    text-shadow: 0 3px 14px rgba(0,0,0,0.85), 0 0 20px rgba(255,255,255,0.25);
+    opacity: 0; transition: opacity 0.5s;
+    text-align: center;
+    line-height: 1.15;
+    max-width: 92vw;
+    padding: 0 20px;
+  }
+  #descDisplay.show { opacity: 1; }
+
+  /* Stage - vehicle & shadow */
+  #stage {
+    position: absolute;
+    bottom: var(--ground-h);
+    left: 50%;
+    transform: translateX(-50%);
+    width: var(--stage-w);
+    height: var(--stage-h);
+    z-index: 5;
+    pointer-events: auto;
+  }
+  #stage.clickable { cursor: pointer; }
+  #shadowHolder, #vehicleHolder {
+    position: absolute; inset: 0;
+    display: flex; align-items: flex-end; justify-content: center;
+  }
+  #shadowHolder svg, #vehicleHolder svg { width: 100%; height: 100%; }
+  #shadowHolder { filter: brightness(0) opacity(0.5); transition: opacity 0.7s; }
+  #shadowHolder .vshadow, #shadowHolder .vlight { display: none; }
+
+  /* Pulsing glow when clickable */
+  #vehicleHolder.glow { animation: glowPulse 1.8s ease-in-out infinite; }
+  @keyframes glowPulse {
+    0%, 100% { filter: drop-shadow(0 0 6px rgba(255,235,59,0.4)); }
+    50%      { filter: drop-shadow(0 0 22px rgba(255,235,59,0.95)) drop-shadow(0 0 40px rgba(255,235,59,0.5)); }
+  }
+
+  /* Pulsing arrow hint below stage */
+  #clickHint {
+    position: absolute;
+    bottom: calc(var(--ground-h) - 46px);
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 30px;
+    color: rgba(255,255,255,0.95);
+    text-shadow: 0 2px 10px rgba(0,0,0,0.9);
+    opacity: 0;
+    transition: opacity 0.35s;
+    animation: hintBob 1.4s ease-in-out infinite;
+    pointer-events: none;
+    z-index: 6;
+    line-height: 1;
+  }
+  #clickHint.show { opacity: 1; }
+  @keyframes hintBob {
+    0%, 100% { transform: translateX(-50%) translateY(0); opacity: 0.9; }
+    50%      { transform: translateX(-50%) translateY(7px); opacity: 0.45; }
+  }
+
+  /* Options */
+  #options {
+    position: absolute;
+    bottom: 3vh; left: 50%;
+    transform: translateX(-50%);
+    display: flex; gap: min(3vw, 42px);
+    z-index: 10;
+    pointer-events: auto;
+  }
+  .card {
+    width: min(20vw, 250px);
+    aspect-ratio: 240 / 130;
+    background: linear-gradient(160deg, #ffffff 0%, #dfe9f2 55%, #b8cde0 100%);
+    border-radius: 18px;
+    cursor: pointer;
+    box-shadow: 0 10px 34px rgba(0,0,0,0.55), 0 0 0 3px rgba(255,255,255,0.5), inset 0 -5px 0 rgba(0,0,0,0.08);
+    transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.25s;
+    display: flex; align-items: flex-end; justify-content: center;
+    overflow: hidden;
+    padding: 4px;
+  }
+  .card svg { width: 100%; height: 100%; pointer-events: none; }
+  .card:hover { transform: translateY(-10px) scale(1.05); box-shadow: 0 20px 48px rgba(0,0,0,0.65), 0 0 0 3px rgba(255,255,255,0.7); }
+  .card:active { transform: translateY(-4px) scale(1.0); }
+
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-14px) rotate(-3deg); }
+    40% { transform: translateX(14px) rotate(3deg); }
+    60% { transform: translateX(-10px) rotate(-2deg); }
+    80% { transform: translateX(10px) rotate(2deg); }
+  }
+  .card.shake { animation: shake 0.5s; box-shadow: 0 0 0 4px #e63946, 0 10px 34px rgba(0,0,0,0.5); }
+
+  @keyframes pulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.1); }
+  }
+  .card.pulse { animation: pulse 0.32s; box-shadow: 0 0 0 4px #4caf50, 0 0 50px 12px rgba(76,175,80,0.7); }
+
+  #nextBtn, #langBtn {
+    position: absolute; top: 18px;
+    padding: 10px 24px;
+    border-radius: 22px;
+    background: rgba(255,255,255,0.95);
+    border: 2px solid rgba(0,0,0,0.1);
+    font-size: 17px; font-weight: 700;
+    color: #1976d2;
+    cursor: pointer;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.3);
+    transition: transform 0.15s, background 0.15s;
+    z-index: 20; letter-spacing: 0.5px;
+  }
+  #nextBtn { right: 20px; }
+  #langBtn { left: 20px; }
+  #nextBtn:hover, #langBtn:hover { transform: scale(1.08); background: #fff; }
+  #nextBtn:active, #langBtn:active { transform: scale(0.96); }
+</style>
+</head>
+<body>
+
+<!-- Global gradient defs -->
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <radialGradient id="tire" cx="0.42" cy="0.38" r="0.75">
+      <stop offset="0%" stop-color="#3d3d3d"/>
+      <stop offset="65%" stop-color="#141414"/>
+      <stop offset="100%" stop-color="#000"/>
+    </radialGradient>
+    <radialGradient id="hub" cx="0.35" cy="0.35" r="0.75">
+      <stop offset="0%" stop-color="#fafafa"/>
+      <stop offset="45%" stop-color="#c0c0c0"/>
+      <stop offset="100%" stop-color="#4a4a4a"/>
+    </radialGradient>
+    <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="35%" stop-color="#c8c8c8"/>
+      <stop offset="55%" stop-color="#7a7a7a"/>
+      <stop offset="80%" stop-color="#c8c8c8"/>
+      <stop offset="100%" stop-color="#404040"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#a8dcf0"/>
+      <stop offset="45%" stop-color="#589cc8"/>
+      <stop offset="100%" stop-color="#234a68"/>
+    </linearGradient>
+    <linearGradient id="glassRefl" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="rgba(255,255,255,0.75)"/>
+      <stop offset="35%" stop-color="rgba(255,255,255,0)"/>
+    </linearGradient>
+    <linearGradient id="whiteBody" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="55%" stop-color="#e8e8e8"/>
+      <stop offset="100%" stop-color="#909090"/>
+    </linearGradient>
+    <linearGradient id="redBody" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ff6a6a"/>
+      <stop offset="45%" stop-color="#d62828"/>
+      <stop offset="100%" stop-color="#7a1010"/>
+    </linearGradient>
+    <linearGradient id="blueBody" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#78b4e8"/>
+      <stop offset="45%" stop-color="#1976d2"/>
+      <stop offset="100%" stop-color="#0a3a68"/>
+    </linearGradient>
+    <linearGradient id="yellowBody" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffe680"/>
+      <stop offset="45%" stop-color="#f5b700"/>
+      <stop offset="100%" stop-color="#8a6a00"/>
+    </linearGradient>
+    <linearGradient id="greenBody" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#8ad090"/>
+      <stop offset="45%" stop-color="#2e7d32"/>
+      <stop offset="100%" stop-color="#153f18"/>
+    </linearGradient>
+    <linearGradient id="orangeBody" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffc27a"/>
+      <stop offset="45%" stop-color="#f57c00"/>
+      <stop offset="100%" stop-color="#7a3a00"/>
+    </linearGradient>
+    <linearGradient id="grayBody" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#e0e0e0"/>
+      <stop offset="45%" stop-color="#808080"/>
+      <stop offset="100%" stop-color="#2a2a2a"/>
+    </linearGradient>
+    <linearGradient id="darkBody" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#4a554c"/>
+      <stop offset="45%" stop-color="#2a332b"/>
+      <stop offset="100%" stop-color="#111"/>
+    </linearGradient>
+    <linearGradient id="silverBody" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f5f5f5"/>
+      <stop offset="45%" stop-color="#b0b0b0"/>
+      <stop offset="100%" stop-color="#505050"/>
+    </linearGradient>
+    <radialGradient id="headlight" cx="0.5" cy="0.5" r="0.55">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="45%" stop-color="#fff59d"/>
+      <stop offset="100%" stop-color="#b88a1a"/>
+    </radialGradient>
+    <radialGradient id="taillight" cx="0.5" cy="0.5" r="0.55">
+      <stop offset="0%" stop-color="#ffb0b0"/>
+      <stop offset="45%" stop-color="#e63946"/>
+      <stop offset="100%" stop-color="#5a0a10"/>
+    </radialGradient>
+    <radialGradient id="beacon" cx="0.5" cy="0.5" r="0.55">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="35%" stop-color="#ffeb3b"/>
+      <stop offset="100%" stop-color="#b8860b" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="beaconBlue" cx="0.5" cy="0.5" r="0.55">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="35%" stop-color="#4fc3f7"/>
+      <stop offset="100%" stop-color="#0277bd" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+</svg>
+
+<div id="game">
+  <div class="sun"></div>
+  <div class="cloud" style="top:6%;left:0;animation-duration:48s;"></div>
+  <div class="cloud" style="top:14%;left:0;animation-duration:70s;animation-delay:-25s;transform:scale(0.72);"></div>
+  <div class="cloud" style="top:2%;left:0;animation-duration:60s;animation-delay:-40s;transform:scale(1.15);"></div>
+  <div class="cloud" style="top:20%;left:0;animation-duration:82s;animation-delay:-55s;transform:scale(0.9);"></div>
+  <div id="ground"></div>
+
+  <div id="topArea">
+    <div id="nameDisplay"></div>
+    <div id="descDisplay"></div>
+  </div>
+
+  <div id="stage">
+    <div id="shadowHolder"></div>
+    <div id="vehicleHolder"></div>
+  </div>
+
+  <div id="clickHint">▼</div>
+  <div id="options"></div>
+  <button id="nextBtn">далі →</button>
+  <button id="langBtn">рус</button>
+</div>
+
+<script>
+// ============ AUDIO ============
+let audioCtx;
+function initAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+function tone(freq, dur, type='sine', vol=0.22) {
+  if (!audioCtx) initAudio();
+  const osc = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  osc.type = type; osc.frequency.value = freq;
+  g.gain.setValueAtTime(vol, audioCtx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+  osc.connect(g); g.connect(audioCtx.destination);
+  osc.start(); osc.stop(audioCtx.currentTime + dur);
+}
+function playSuccess() {
+  tone(523.25, 0.11, 'sine', 0.32);
+  setTimeout(() => tone(659.25, 0.11, 'sine', 0.32), 85);
+  setTimeout(() => tone(783.99, 0.11, 'sine', 0.32), 170);
+  setTimeout(() => tone(1046.5, 0.35, 'sine', 0.32), 255);
+}
+function playError() {
+  tone(220, 0.14, 'sawtooth', 0.16);
+  setTimeout(() => tone(155.56, 0.28, 'sawtooth', 0.16), 110);
+}
+function playClick() { tone(880, 0.05, 'sine', 0.16); setTimeout(() => tone(1100, 0.06, 'sine', 0.13), 38); }
+function playWhoosh() {
+  if (!audioCtx) initAudio();
+  const bufSize = audioCtx.sampleRate * 0.42;
+  const buffer = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < bufSize; i++) data[i] = (Math.random()*2-1) * Math.pow(1 - i/bufSize, 2.2);
+  const src = audioCtx.createBufferSource();
+  src.buffer = buffer;
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(500, audioCtx.currentTime);
+  filter.frequency.exponentialRampToValueAtTime(2200, audioCtx.currentTime + 0.42);
+  filter.Q.value = 1.5;
+  const g = audioCtx.createGain(); g.gain.value = 0.18;
+  src.connect(filter); filter.connect(g); g.connect(audioCtx.destination);
+  src.start();
+}
+
+// ============ SVG HELPERS ============
+const shadow = `<ellipse class="vshadow" cx="120" cy="128" rx="105" ry="3" fill="rgba(0,0,0,0.55)"/>`;
+
+const rWheel = (cx, r = 20) => {
+  const cy = 110;
+  return `
+    <circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#tire)"/>
+    <circle cx="${cx}" cy="${cy}" r="${r*0.72}" fill="#151515"/>
+    <circle cx="${cx}" cy="${cy}" r="${r*0.65}" fill="url(#hub)"/>
+    <g fill="#555">
+      <circle cx="${cx}" cy="${cy-r*0.36}" r="${r*0.09}"/>
+      <circle cx="${cx+r*0.34}" cy="${cy-r*0.12}" r="${r*0.09}"/>
+      <circle cx="${cx+r*0.22}" cy="${cy+r*0.3}" r="${r*0.09}"/>
+      <circle cx="${cx-r*0.22}" cy="${cy+r*0.3}" r="${r*0.09}"/>
+      <circle cx="${cx-r*0.34}" cy="${cy-r*0.12}" r="${r*0.09}"/>
+    </g>
+    <circle cx="${cx}" cy="${cy}" r="${r*0.15}" fill="#333"/>
+    <circle cx="${cx}" cy="${cy}" r="${r*0.07}" fill="#111"/>
+  `;
+};
+
+const rTrack = (x, w) => `
+  <rect x="${x}" y="94" width="${w}" height="32" rx="12" fill="#1a1a1a"/>
+  <rect x="${x+5}" y="99" width="${w-10}" height="22" rx="9" fill="#2d2d2d"/>
+  <rect x="${x+3}" y="96" width="${w-6}" height="3" fill="#4a4a4a"/>
+  <rect x="${x+3}" y="121" width="${w-6}" height="3" fill="#0a0a0a"/>
+  <g fill="#555">
+    <circle cx="${x+16}" cy="110" r="6"/>
+    <circle cx="${x+w*0.35}" cy="110" r="6"/>
+    <circle cx="${x+w*0.55}" cy="110" r="6"/>
+    <circle cx="${x+w*0.72}" cy="110" r="6"/>
+    <circle cx="${x+w-16}" cy="110" r="6"/>
+  </g>
+  <g fill="#888">
+    <circle cx="${x+16}" cy="110" r="2.5"/>
+    <circle cx="${x+w*0.35}" cy="110" r="2.5"/>
+    <circle cx="${x+w*0.55}" cy="110" r="2.5"/>
+    <circle cx="${x+w*0.72}" cy="110" r="2.5"/>
+    <circle cx="${x+w-16}" cy="110" r="2.5"/>
+  </g>
+`;
+
+const headlight = (x,y,r=4) => `<circle class="vlight" cx="${x}" cy="${y}" r="${r+3}" fill="url(#headlight)" opacity="0.4"/><circle cx="${x}" cy="${y}" r="${r}" fill="url(#headlight)"/><circle cx="${x}" cy="${y}" r="${r*0.45}" fill="#fff"/>`;
+const taillight = (x,y,r=3.5) => `<circle class="vlight" cx="${x}" cy="${y}" r="${r+2.5}" fill="url(#taillight)" opacity="0.35"/><circle cx="${x}" cy="${y}" r="${r}" fill="url(#taillight)"/>`;
+
+const V = (c) => `<svg viewBox="0 0 240 130" preserveAspectRatio="xMidYMax meet">${c}</svg>`;
+
+// ============ VEHICLES ============
+const vehicles = [
+  { id:'ambulance',
+    name:{uk:'Швидка допомога',ru:'Скорая помощь'},
+    desc:{uk:'Перевозить хворих до лікарні',ru:'Перевозит больных в больницу'},
+    svg: V(`${shadow}
+      <rect x="20" y="42" width="145" height="64" rx="6" fill="url(#whiteBody)"/>
+      <path d="M 165 42 L 186 42 Q 206 42 211 66 L 218 80 L 218 106 L 165 106 Z" fill="url(#whiteBody)"/>
+      <path d="M 175 50 L 189 50 Q 199 50 204 63 L 211 82 L 181 82 Z" fill="url(#glass)"/>
+      <path d="M 175 50 L 189 50 Q 199 50 204 63 L 211 82 L 181 82 Z" fill="url(#glassRefl)"/>
+      <rect x="30" y="50" width="52" height="26" rx="2" fill="url(#glass)"/>
+      <rect x="30" y="50" width="52" height="26" rx="2" fill="url(#glassRefl)"/>
+      <rect x="20" y="82" width="145" height="5" fill="#e63946"/>
+      <rect x="165" y="82" width="6" height="5" fill="#e63946"/>
+      <rect x="99" y="58" width="5" height="22" fill="#e63946"/>
+      <rect x="90" y="67" width="23" height="5" fill="#e63946"/>
+      <rect x="180" y="34" width="18" height="9" rx="2" fill="#333"/>
+      <circle cx="184" cy="38.5" r="3.5" fill="url(#beaconBlue)"/>
+      <circle cx="194" cy="38.5" r="3.5" fill="url(#beacon)"/>
+      ${headlight(215,92,4)}
+      ${taillight(23,92,3.5)}
+      ${rWheel(65)} ${rWheel(185)}
+    `) },
+  { id:'firetruck',
+    name:{uk:'Пожежна машина',ru:'Пожарная машина'},
+    desc:{uk:'Гасить пожежі та рятує людей',ru:'Тушит пожары и спасает людей'},
+    svg: V(`${shadow}
+      <rect x="15" y="48" width="160" height="58" rx="6" fill="url(#redBody)"/>
+      <path d="M 175 48 L 195 48 Q 213 48 218 68 L 222 82 L 222 106 L 175 106 Z" fill="url(#redBody)"/>
+      <path d="M 183 55 L 196 55 Q 205 55 209 66 L 215 84 L 188 84 Z" fill="url(#glass)"/>
+      <path d="M 183 55 L 196 55 Q 205 55 209 66 L 215 84 L 188 84 Z" fill="url(#glassRefl)"/>
+      <rect x="15" y="82" width="160" height="5" fill="#ffd700"/>
+      <rect x="175" y="82" width="6" height="5" fill="#ffd700"/>
+      <line x1="55" y1="52" x2="55" y2="102" stroke="rgba(0,0,0,0.35)" stroke-width="1.2"/>
+      <line x1="95" y1="52" x2="95" y2="102" stroke="rgba(0,0,0,0.35)" stroke-width="1.2"/>
+      <line x1="135" y1="52" x2="135" y2="102" stroke="rgba(0,0,0,0.35)" stroke-width="1.2"/>
+      <rect x="20" y="30" width="150" height="5" rx="2" fill="url(#chrome)"/>
+      <rect x="20" y="40" width="150" height="4" rx="2" fill="url(#chrome)"/>
+      <g stroke="#c8c8c8" stroke-width="2.5">
+        <line x1="35" y1="30" x2="35" y2="44"/>
+        <line x1="55" y1="30" x2="55" y2="44"/>
+        <line x1="75" y1="30" x2="75" y2="44"/>
+        <line x1="95" y1="30" x2="95" y2="44"/>
+        <line x1="115" y1="30" x2="115" y2="44"/>
+        <line x1="135" y1="30" x2="135" y2="44"/>
+        <line x1="155" y1="30" x2="155" y2="44"/>
+      </g>
+      <rect x="185" y="36" width="18" height="9" rx="2" fill="#333"/>
+      <circle cx="189" cy="40.5" r="3.5" fill="url(#beacon)"/>
+      <circle cx="199" cy="40.5" r="3.5" fill="url(#beaconBlue)"/>
+      ${headlight(219,92,4)}
+      ${taillight(18,92,3.5)}
+      ${rWheel(65)} ${rWheel(190)}
+    `) },
+  { id:'police',
+    name:{uk:'Поліцейська машина',ru:'Полицейская машина'},
+    desc:{uk:'Охороняє порядок на вулицях',ru:'Охраняет порядок на улицах'},
+    svg: V(`${shadow}
+      <path d="M 22 84 L 38 56 L 92 56 L 112 44 L 158 44 L 182 62 L 218 84 L 218 102 L 22 102 Z" fill="url(#whiteBody)"/>
+      <path d="M 113 50 L 155 50 L 176 64 L 113 64 Z" fill="url(#glass)"/>
+      <path d="M 113 50 L 155 50 L 176 64 L 113 64 Z" fill="url(#glassRefl)"/>
+      <rect x="22" y="84" width="196" height="14" fill="url(#blueBody)"/>
+      <rect x="22" y="80" width="196" height="6" fill="#e63946"/>
+      <rect x="88" y="34" width="46" height="10" rx="3" fill="#333"/>
+      <circle cx="96" cy="39" r="4" fill="url(#beaconBlue)"/>
+      <circle cx="110" cy="39" r="4" fill="url(#beacon)"/>
+      <circle cx="124" cy="39" r="4" fill="url(#beaconBlue)"/>
+      <line x1="150" y1="50" x2="150" y2="98" stroke="rgba(0,0,0,0.25)" stroke-width="1"/>
+      <rect x="130" y="72" width="45" height="8" fill="#1976d2"/>
+      <rect x="133" y="74" width="6" height="4" fill="#fff"/>
+      <rect x="141" y="74" width="6" height="4" fill="#fff"/>
+      <rect x="149" y="74" width="6" height="4" fill="#fff"/>
+      <rect x="157" y="74" width="6" height="4" fill="#fff"/>
+      ${headlight(215,92,3.5)}
+      ${taillight(25,92,3)}
+      ${rWheel(68,18)} ${rWheel(175,18)}
+    `) },
+  { id:'garbage',
+    name:{uk:'Сміттєвоз',ru:'Мусоровоз'},
+    desc:{uk:'Забирає сміття з дворів та вулиць',ru:'Забирает мусор со дворов и улиц'},
+    svg: V(`${shadow}
+      <rect x="16" y="48" width="52" height="58" rx="5" fill="url(#greenBody)"/>
+      <path d="M 66 48 L 82 48 Q 100 48 105 68 L 112 82 L 112 106 L 66 106 Z" fill="url(#greenBody)"/>
+      <path d="M 72 55 L 85 55 Q 95 55 99 66 L 105 84 L 78 84 Z" fill="url(#glass)"/>
+      <path d="M 72 55 L 85 55 Q 95 55 99 66 L 105 84 L 78 84 Z" fill="url(#glassRefl)"/>
+      <rect x="112" y="42" width="80" height="64" rx="4" fill="url(#orangeBody)"/>
+      <rect x="118" y="50" width="68" height="48" rx="2" fill="rgba(0,0,0,0.12)"/>
+      <rect x="112" y="46" width="80" height="4" fill="#ffd700"/>
+      <rect x="112" y="98" width="80" height="4" fill="#ffd700"/>
+      <line x1="145" y1="50" x2="145" y2="98" stroke="rgba(0,0,0,0.4)" stroke-width="1.2"/>
+      <line x1="175" y1="50" x2="175" y2="98" stroke="rgba(0,0,0,0.4)" stroke-width="1.2"/>
+      <path d="M 192 42 L 218 42 L 222 60 L 222 106 L 192 106 Z" fill="url(#grayBody)"/>
+      <rect x="200" y="42" width="14" height="5" fill="#555"/>
+      <rect x="196" y="58" width="22" height="5" fill="#333"/>
+      ${headlight(219,92,3.5)}
+      ${taillight(19,92,3)}
+      ${rWheel(48)} ${rWheel(150)} ${rWheel(205)}
+    `) },
+  { id:'cement',
+    name:{uk:'Бетонозмішувач',ru:'Бетономешалка'},
+    desc:{uk:'Перевозить бетон для будівництва',ru:'Перевозит бетон для стройки'},
+    svg: V(`${shadow}
+      <rect x="16" y="48" width="52" height="58" rx="5" fill="url(#grayBody)"/>
+      <path d="M 66 48 L 82 48 Q 100 48 105 68 L 112 82 L 112 106 L 66 106 Z" fill="url(#grayBody)"/>
+      <path d="M 72 55 L 85 55 Q 95 55 99 66 L 105 84 L 78 84 Z" fill="url(#glass)"/>
+      <path d="M 72 55 L 85 55 Q 95 55 99 66 L 105 84 L 78 84 Z" fill="url(#glassRefl)"/>
+      <rect x="112" y="88" width="106" height="18" rx="3" fill="#616161"/>
+      <g transform="translate(170,60) rotate(-14)">
+        <ellipse cx="20" cy="22" rx="48" ry="28" fill="url(#orangeBody)"/>
+        <ellipse cx="20" cy="22" rx="48" ry="28" fill="none" stroke="#7a3a00" stroke-width="2.5"/>
+        <ellipse cx="16" cy="18" rx="30" ry="14" fill="rgba(255,255,255,0.35)"/>
+        <ellipse cx="20" cy="22" rx="14" ry="10" fill="#ffcc80"/>
+        <ellipse cx="20" cy="22" rx="6" ry="4" fill="#7a3a00"/>
+      </g>
+      <rect x="188" y="60" width="30" height="40" fill="#616161"/>
+      <rect x="192" y="64" width="22" height="5" fill="#333"/>
+      <circle cx="200" cy="92" r="4" fill="url(#headlight)"/>
+      ${taillight(21,92,3)}
+      ${rWheel(50)} ${rWheel(170)}
+    `) },
+  { id:'excavator',
+    name:{uk:'Екскаватор',ru:'Экскаватор'},
+    desc:{uk:'Копає землю та ями для будівництва',ru:'Копает землю и ямы для стройки'},
+    svg: V(`${shadow}
+      ${rTrack(28, 130)}
+      <rect x="40" y="42" width="80" height="54" rx="5" fill="url(#yellowBody)"/>
+      <path d="M 40 42 L 60 42 L 75 55 L 40 55 Z" fill="#ffe680"/>
+      <rect x="50" y="46" width="55" height="24" rx="2" fill="url(#glass)"/>
+      <rect x="50" y="46" width="55" height="24" rx="2" fill="url(#glassRefl)"/>
+      <line x1="78" y1="46" x2="78" y2="70" stroke="rgba(0,0,0,0.4)" stroke-width="1"/>
+      <g stroke="#f5b700" stroke-width="12" stroke-linecap="round" fill="none">
+        <line x1="118" y1="64" x2="160" y2="34"/>
+        <line x1="160" y1="34" x2="188" y2="66"/>
+      </g>
+      <g stroke="#8a6a00" stroke-width="1.5" fill="none">
+        <line x1="118" y1="64" x2="160" y2="34"/>
+        <line x1="160" y1="34" x2="188" y2="66"/>
+      </g>
+      <circle cx="118" cy="64" r="5" fill="#8a6a00"/>
+      <circle cx="160" cy="34" r="4.5" fill="#8a6a00"/>
+      <circle cx="188" cy="66" r="4.5" fill="#8a6a00"/>
+      <path d="M 183 60 Q 210 62 210 88 L 183 94 Z" fill="url(#yellowBody)" stroke="#8a6a00" stroke-width="2"/>
+      <path d="M 188 66 L 205 68 L 205 86 L 188 90 Z" fill="#ffe680" opacity="0.6"/>
+    `) },
+  { id:'bulldozer',
+    name:{uk:'Бульдозер',ru:'Бульдозер'},
+    desc:{uk:'Розрівнює землю та зсуває перешкоди',ru:'Разравнивает землю и сдвигает препятствия'},
+    svg: V(`${shadow}
+      ${rTrack(45, 115)}
+      <rect x="55" y="52" width="95" height="44" rx="4" fill="url(#yellowBody)"/>
+      <rect x="72" y="34" width="60" height="22" rx="3" fill="url(#yellowBody)"/>
+      <rect x="76" y="37" width="50" height="16" rx="2" fill="url(#glass)"/>
+      <rect x="76" y="37" width="50" height="16" rx="2" fill="url(#glassRefl)"/>
+      <line x1="101" y1="37" x2="101" y2="53" stroke="rgba(0,0,0,0.4)" stroke-width="1"/>
+      <path d="M 168 48 L 198 48 L 202 102 L 168 102 Z" fill="url(#grayBody)"/>
+      <path d="M 172 52 L 194 52 L 197 98 L 172 98 Z" fill="#5a5a5a"/>
+      <rect x="150" y="70" width="22" height="5" fill="#4a4a4a"/>
+      <rect x="150" y="86" width="22" height="5" fill="#4a4a4a"/>
+      <rect x="148" y="68" width="4" height="40" fill="#2a2a2a"/>
+      <rect x="168" y="46" width="34" height="4" fill="#ffe680"/>
+      <rect x="168" y="100" width="34" height="4" fill="#8a6a00"/>
+    `) },
+  { id:'crane',
+    name:{uk:'Автокран',ru:'Автокран'},
+    desc:{uk:'Піднімає важкі вантажі на висоту',ru:'Поднимает тяжёлые грузы на высоту'},
+    svg: V(`${shadow}
+      <rect x="14" y="58" width="195" height="46" rx="5" fill="url(#orangeBody)"/>
+      <rect x="14" y="58" width="58" height="46" rx="4" fill="#c75a00"/>
+      <path d="M 66 58 L 84 58 Q 102 58 107 76 L 112 90 L 112 106 L 66 106 Z" fill="url(#orangeBody)"/>
+      <path d="M 72 64 L 86 64 Q 96 64 100 76 L 105 90 L 78 90 Z" fill="url(#glass)"/>
+      <path d="M 72 64 L 86 64 Q 96 64 100 76 L 105 90 L 78 90 Z" fill="url(#glassRefl)"/>
+      <rect x="95" y="42" width="42" height="18" rx="3" fill="#c75a00"/>
+      <g stroke="#f57c00" stroke-width="13" stroke-linecap="round">
+        <line x1="118" y1="48" x2="188" y2="12"/>
+      </g>
+      <g stroke="#7a3a00" stroke-width="1.5">
+        <line x1="112" y1="54" x2="182" y2="18"/>
+        <line x1="124" y1="42" x2="194" y2="6"/>
+      </g>
+      <circle cx="118" cy="48" r="6" fill="#7a3a00"/>
+      <circle cx="118" cy="48" r="3" fill="#f5b700"/>
+      <line x1="188" y1="12" x2="188" y2="38" stroke="#333" stroke-width="1.5"/>
+      <rect x="176" y="38" width="24" height="14" rx="2" fill="url(#yellowBody)" stroke="#7a3a00" stroke-width="1"/>
+      <line x1="176" y1="45" x2="200" y2="45" stroke="#7a3a00" stroke-width="1"/>
+      ${headlight(218,92,3.5)}
+      ${taillight(18,92,3)}
+      ${rWheel(55)} ${rWheel(180)}
+    `) },
+  { id:'tow',
+    name:{uk:'Евакуатор',ru:'Эвакуатор'},
+    desc:{uk:'Забирає поламані машини на штрафмайданчик',ru:'Увозит сломанные машины на штрафстоянку'},
+    svg: V(`${shadow}
+      <rect x="14" y="52" width="55" height="54" rx="5" fill="url(#orangeBody)"/>
+      <path d="M 65 52 L 82 52 Q 100 52 105 72 L 112 86 L 112 106 L 65 106 Z" fill="url(#orangeBody)"/>
+      <path d="M 72 58 L 85 58 Q 96 58 100 70 L 105 88 L 78 88 Z" fill="url(#glass)"/>
+      <path d="M 72 58 L 85 58 Q 96 58 100 70 L 105 88 L 78 88 Z" fill="url(#glassRefl)"/>
+      <path d="M 112 78 L 218 78 L 218 106 L 112 106 Z" fill="url(#grayBody)"/>
+      <path d="M 112 78 L 218 78 L 214 86 L 112 86 Z" fill="#8a8a8a"/>
+      <rect x="112" y="80" width="102" height="2" fill="#4a4a4a"/>
+      <path d="M 218 78 L 232 100 L 232 106 L 218 106 Z" fill="#5a5a5a"/>
+      <rect x="112" y="78" width="8" height="28" fill="#4a4a4a"/>
+      <rect x="206" y="72" width="14" height="5" fill="#2a2a2a"/>
+      <rect x="212" y="68" width="4" height="14" fill="#c75a00"/>
+      ${headlight(219,90,3.5)}
+      ${taillight(18,92,3)}
+      ${rWheel(50)} ${rWheel(165)}
+    `) },
+  { id:'mail',
+    name:{uk:'Поштова машина',ru:'Почтовая машина'},
+    desc:{uk:'Доставляє листи та посилки',ru:'Доставляет письма и посылки'},
+    svg: V(`${shadow}
+      <rect x="18" y="42" width="145" height="64" rx="6" fill="url(#yellowBody)"/>
+      <path d="M 163 42 L 183 42 Q 202 42 208 66 L 216 80 L 216 106 L 163 106 Z" fill="url(#yellowBody)"/>
+      <path d="M 172 50 L 186 50 Q 197 50 202 64 L 209 84 L 178 84 Z" fill="url(#glass)"/>
+      <path d="M 172 50 L 186 50 Q 197 50 202 64 L 209 84 L 178 84 Z" fill="url(#glassRefl)"/>
+      <rect x="18" y="92" width="145" height="14" fill="url(#blueBody)"/>
+      <rect x="60" y="58" width="72" height="28" fill="#ffffff" stroke="#1a3a68" stroke-width="2"/>
+      <path d="M 60 58 L 96 74 L 132 58" fill="none" stroke="#1a3a68" stroke-width="2"/>
+      <line x1="60" y1="86" x2="78" y2="74" stroke="#1a3a68" stroke-width="1.5"/>
+      <line x1="132" y1="86" x2="114" y2="74" stroke="#1a3a68" stroke-width="1.5"/>
+      <circle cx="165" cy="62" r="6" fill="url(#beaconBlue)" opacity="0.8"/>
+      ${headlight(213,92,4)}
+      ${taillight(21,92,3.5)}
+      ${rWheel(65)} ${rWheel(180)}
+    `) },
+  { id:'milk',
+    name:{uk:'Молоковоз',ru:'Молоковоз'},
+    desc:{uk:'Розвозить молоко по магазинах',ru:'Развозит молоко по магазинам'},
+    svg: V(`${shadow}
+      <rect x="14" y="52" width="55" height="54" rx="5" fill="url(#blueBody)"/>
+      <path d="M 65 52 L 82 52 Q 100 52 105 72 L 112 86 L 112 106 L 65 106 Z" fill="url(#blueBody)"/>
+      <path d="M 72 58 L 85 58 Q 96 58 100 70 L 105 88 L 78 88 Z" fill="url(#glass)"/>
+      <path d="M 72 58 L 85 58 Q 96 58 100 70 L 105 88 L 78 88 Z" fill="url(#glassRefl)"/>
+      <rect x="112" y="42" width="110" height="62" rx="31" fill="url(#whiteBody)" stroke="#a0a0a0" stroke-width="1.5"/>
+      <rect x="112" y="48" width="110" height="4" fill="rgba(255,255,255,0.85)"/>
+      <circle cx="167" cy="74" r="22" fill="#589cc8"/>
+      <circle cx="167" cy="74" r="18" fill="#ffffff"/>
+      <path d="M 158 74 Q 158 66 165 66 Q 173 66 174 74 L 174 82 Q 174 84 172 84 L 161 84 Q 158 84 158 82 Z" fill="#589cc8"/>
+      <circle cx="163" cy="73" r="1.5" fill="#fff"/>
+      <circle cx="171" cy="73" r="1.5" fill="#fff"/>
+      ${headlight(217,92,4)}
+      ${taillight(18,92,3)}
+      ${rWheel(50)} ${rWheel(175)}
+    `) },
+  { id:'tanker',
+    name:{uk:'Автоцистерна',ru:'Автоцистерна'},
+    desc:{uk:'Перевозить рідке пальне або воду',ru:'Перевозит жидкое топливо или воду'},
+    svg: V(`${shadow}
+      <rect x="14" y="52" width="55" height="54" rx="5" fill="url(#redBody)"/>
+      <path d="M 65 52 L 82 52 Q 100 52 105 72 L 112 86 L 112 106 L 65 106 Z" fill="url(#redBody)"/>
+      <path d="M 72 58 L 85 58 Q 96 58 100 70 L 105 88 L 78 88 Z" fill="url(#glass)"/>
+      <path d="M 72 58 L 85 58 Q 96 58 100 70 L 105 88 L 78 88 Z" fill="url(#glassRefl)"/>
+      <rect x="112" y="40" width="110" height="66" rx="14" fill="url(#silverBody)"/>
+      <rect x="112" y="55" width="110" height="4" fill="rgba(255,255,255,0.7)"/>
+      <rect x="112" y="86" width="110" height="4" fill="rgba(0,0,0,0.25)"/>
+      <rect x="112" y="40" width="110" height="3" fill="rgba(255,255,255,0.9)"/>
+      <rect x="130" y="96" width="70" height="6" fill="#f5b700"/>
+      <g fill="#333">
+        <rect x="134" y="96" width="8" height="6"/>
+        <rect x="152" y="96" width="8" height="6"/>
+        <rect x="170" y="96" width="8" height="6"/>
+        <rect x="188" y="96" width="8" height="6"/>
+      </g>
+      <rect x="156" y="34" width="22" height="8" rx="2" fill="#616161"/>
+      <rect x="160" y="36" width="14" height="4" rx="1" fill="#4a4a4a"/>
+      <path d="M 214 44 L 218 44 L 218 106 L 214 106 Z" fill="#5a5a5a"/>
+      ${headlight(214,92,3.5)}
+      ${taillight(18,92,3)}
+      ${rWheel(50)} ${rWheel(175)}
+    `) },
+  { id:'dump',
+    name:{uk:'Самоскид',ru:'Самосвал'},
+    desc:{uk:'Перевозить пісок, щебінь та землю',ru:'Перевозит песок, щебень и землю'},
+    svg: V(`${shadow}
+      <rect x="14" y="54" width="52" height="52" rx="4" fill="url(#yellowBody)"/>
+      <path d="M 64 54 L 82 54 Q 100 54 105 74 L 112 88 L 112 106 L 64 106 Z" fill="url(#yellowBody)"/>
+      <path d="M 72 60 L 85 60 Q 96 60 100 72 L 105 90 L 78 90 Z" fill="url(#glass)"/>
+      <path d="M 72 60 L 85 60 Q 96 60 100 72 L 105 90 L 78 90 Z" fill="url(#glassRefl)"/>
+      <path d="M 118 42 L 216 42 L 206 90 L 118 90 Z" fill="url(#orangeBody)"/>
+      <path d="M 122 46 L 210 46 L 202 86 L 122 86 Z" fill="rgba(255,255,255,0.15)"/>
+      <rect x="118" y="42" width="98" height="5" fill="#7a3a00"/>
+      <g stroke="rgba(0,0,0,0.35)" stroke-width="1">
+        <line x1="140" y1="46" x2="140" y2="86"/>
+        <line x1="162" y1="46" x2="162" y2="86"/>
+        <line x1="184" y1="46" x2="184" y2="86"/>
+      </g>
+      <rect x="110" y="92" width="106" height="12" fill="#4a4a4a"/>
+      ${headlight(210,92,3.5)}
+      ${taillight(18,92,3)}
+      ${rWheel(50)} ${rWheel(175)}
+    `) },
+  { id:'bus',
+    name:{uk:'Автобус',ru:'Автобус'},
+    desc:{uk:'Перевозить пасажирів по маршруту',ru:'Перевозит пассажиров по маршруту'},
+    svg: V(`${shadow}
+      <rect x="12" y="40" width="220" height="66" rx="8" fill="url(#blueBody)"/>
+      <path d="M 18 44 L 60 44 L 60 66 L 18 66 Z" fill="url(#glass)"/>
+      <path d="M 66 44 L 100 44 L 100 66 L 66 66 Z" fill="url(#glass)"/>
+      <path d="M 106 44 L 140 44 L 140 66 L 106 66 Z" fill="url(#glass)"/>
+      <path d="M 146 44 L 180 44 L 180 66 L 146 66 Z" fill="url(#glass)"/>
+      <path d="M 186 44 L 218 44 Q 226 44 226 54 L 226 66 L 186 66 Z" fill="url(#glass)"/>
+      <path d="M 18 44 L 60 44 L 60 66 L 18 66 Z" fill="url(#glassRefl)"/>
+      <path d="M 66 44 L 100 44 L 100 66 L 66 66 Z" fill="url(#glassRefl)"/>
+      <path d="M 106 44 L 140 44 L 140 66 L 106 66 Z" fill="url(#glassRefl)"/>
+      <path d="M 146 44 L 180 44 L 180 66 L 146 66 Z" fill="url(#glassRefl)"/>
+      <path d="M 186 44 L 218 44 Q 226 44 226 54 L 226 66 L 186 66 Z" fill="url(#glassRefl)"/>
+      <rect x="12" y="76" width="220" height="6" fill="#0d3a68"/>
+      <rect x="12" y="94" width="220" height="4" fill="#f5b700"/>
+      <rect x="92" y="76" width="22" height="30" fill="#0a3a68"/>
+      <rect x="96" y="80" width="14" height="8" fill="url(#glass)"/>
+      <rect x="96" y="92" width="14" height="10" fill="url(#glass)"/>
+      ${headlight(220,86,4)}
+      ${taillight(16,86,3.5)}
+      ${rWheel(60)} ${rWheel(190)}
+    `) },
+  { id:'taxi',
+    name:{uk:'Таксі',ru:'Такси'},
+    desc:{uk:'Везе пасажирів за викликом',ru:'Везёт пассажиров по вызову'},
+    svg: V(`${shadow}
+      <path d="M 22 84 L 38 56 L 92 56 L 112 44 L 158 44 L 182 62 L 218 84 L 218 102 L 22 102 Z" fill="url(#yellowBody)"/>
+      <path d="M 113 50 L 155 50 L 176 64 L 113 64 Z" fill="url(#glass)"/>
+      <path d="M 113 50 L 155 50 L 176 64 L 113 64 Z" fill="url(#glassRefl)"/>
+      <rect x="22" y="84" width="196" height="10" fill="#1a1a1a"/>
+      <g fill="#f5b700">
+        <rect x="30" y="84" width="10" height="10"/>
+        <rect x="50" y="84" width="10" height="10"/>
+        <rect x="70" y="84" width="10" height="10"/>
+        <rect x="90" y="84" width="10" height="10"/>
+        <rect x="110" y="84" width="10" height="10"/>
+        <rect x="130" y="84" width="10" height="10"/>
+        <rect x="150" y="84" width="10" height="10"/>
+        <rect x="170" y="84" width="10" height="10"/>
+        <rect x="190" y="84" width="10" height="10"/>
+      </g>
+      <rect x="120" y="34" width="34" height="10" rx="3" fill="#f5b700" stroke="#333" stroke-width="1.5"/>
+      <text x="137" y="42" text-anchor="middle" font-size="8" font-weight="800" fill="#333" font-family="Arial">TAXI</text>
+      <line x1="150" y1="50" x2="150" y2="96" stroke="rgba(0,0,0,0.3)" stroke-width="1"/>
+      ${headlight(215,92,3.5)}
+      ${taillight(25,92,3)}
+      ${rWheel(68,18)} ${rWheel(175,18)}
+    `) },
+  { id:'trolleybus',
+    name:{uk:'Тролейбус',ru:'Троллейбус'},
+    desc:{uk:'Їздить на електриці по дротах',ru:'Ездит на электричестве по проводам'},
+    svg: V(`${shadow}
+      <rect x="14" y="42" width="214" height="62" rx="8" fill="url(#redBody)"/>
+      <path d="M 22 46 L 62 46 L 62 66 L 22 66 Z" fill="url(#glass)"/>
+      <path d="M 68 46 L 102 46 L 102 66 L 68 66 Z" fill="url(#glass)"/>
+      <path d="M 108 46 L 142 46 L 142 66 L 108 66 Z" fill="url(#glass)"/>
+      <path d="M 148 46 L 182 46 L 182 66 L 148 66 Z" fill="url(#glass)"/>
+      <path d="M 188 46 L 220 46 Q 228 46 228 56 L 228 66 L 188 66 Z" fill="url(#glass)"/>
+      <rect x="14" y="80" width="214" height="4" fill="#ffd700"/>
+      <g stroke="#333" stroke-width="2.5" fill="none">
+        <line x1="60" y1="42" x2="34" y2="6"/>
+        <line x1="86" y1="42" x2="60" y2="6"/>
+      </g>
+      <circle cx="34" cy="6" r="3" fill="#f5b700"/>
+      <circle cx="60" cy="6" r="3" fill="#f5b700"/>
+      <line x1="20" y1="4" x2="90" y2="4" stroke="#333" stroke-width="2"/>
+      ${headlight(220,90,4)}
+      ${taillight(18,88,3)}
+      ${rWheel(60)} ${rWheel(190)}
+    `) },
+  { id:'tram',
+    name:{uk:'Трамвай',ru:'Трамвай'},
+    desc:{uk:'Їздить по рейках у місті',ru:'Ездит по рельсам в городе'},
+    svg: V(`${shadow}
+      <rect x="22" y="42" width="196" height="62" rx="6" fill="url(#redBody)"/>
+      <path d="M 30 46 L 66 46 L 66 66 L 30 66 Z" fill="url(#glass)"/>
+      <path d="M 72 46 L 106 46 L 106 66 L 72 66 Z" fill="url(#glass)"/>
+      <path d="M 112 46 L 146 46 L 146 66 L 112 66 Z" fill="url(#glass)"/>
+      <path d="M 152 46 L 186 46 L 186 66 L 152 66 Z" fill="url(#glass)"/>
+      <path d="M 192 46 L 212 46 L 212 66 L 192 66 Z" fill="url(#glass)"/>
+      <rect x="22" y="80" width="196" height="4" fill="#ffd700"/>
+      <g stroke="#333" stroke-width="2.5" fill="none">
+        <path d="M 100 42 L 120 16 L 140 42"/>
+        <line x1="100" y1="16" x2="140" y2="16" stroke-width="3"/>
+      </g>
+      <rect x="108" y="90" width="24" height="12" fill="#1a1a1a"/>
+      <line x1="20" y1="112" x2="220" y2="112" stroke="#666" stroke-width="2.5"/>
+      <line x1="20" y1="118" x2="220" y2="118" stroke="#666" stroke-width="2.5"/>
+      <line x1="20" y1="124" x2="220" y2="124" stroke="#444" stroke-width="2"/>
+      ${headlight(214,90,4)}
+      ${taillight(26,88,3)}
+      ${rWheel(58,20)} ${rWheel(185,20)}
+    `) },
+  { id:'train',
+    name:{uk:'Потяг',ru:'Поезд'},
+    desc:{uk:'Перевозить людей на далекі відстані',ru:'Перевозит людей на дальние расстояния'},
+    svg: V(`${shadow}
+      <rect x="14" y="48" width="196" height="56" rx="6" fill="url(#blueBody)"/>
+      <path d="M 14 48 Q 2 76 14 104 Z" fill="url(#blueBody)"/>
+      <path d="M 14 48 Q 2 76 14 104 Z" fill="rgba(0,0,0,0.15)"/>
+      <rect x="72" y="56" width="30" height="20" rx="2" fill="url(#glass)"/>
+      <rect x="110" y="56" width="30" height="20" rx="2" fill="url(#glass)"/>
+      <rect x="148" y="56" width="30" height="20" rx="2" fill="url(#glass)"/>
+      <path d="M 18 56 L 40 56 L 40 76 L 18 76 Z" fill="url(#glass)"/>
+      <path d="M 18 56 L 40 56 L 40 76 L 18 76 Z" fill="url(#glassRefl)"/>
+      <rect x="72" y="56" width="30" height="20" rx="2" fill="url(#glassRefl)"/>
+      <rect x="110" y="56" width="30" height="20" rx="2" fill="url(#glassRefl)"/>
+      <rect x="148" y="56" width="30" height="20" rx="2" fill="url(#glassRefl)"/>
+      <rect x="14" y="88" width="196" height="5" fill="#f5b700"/>
+      <rect x="72" y="34" width="22" height="14" fill="#0d3a68"/>
+      <rect x="68" y="32" width="30" height="4" fill="#333"/>
+      <circle cx="83" cy="24" r="6" fill="url(#beacon)" opacity="0.8"/>
+      <line x1="20" y1="110" x2="220" y2="110" stroke="#666" stroke-width="2"/>
+      <line x1="20" y1="116" x2="220" y2="116" stroke="#666" stroke-width="2"/>
+      <line x1="20" y1="122" x2="220" y2="122" stroke="#444" stroke-width="2"/>
+      ${rWheel(50,18)} ${rWheel(95,18)} ${rWheel(140,18)} ${rWheel(190,18)}
+    `) },
+  { id:'vet',
+    name:{uk:'Ветеринарна швидка',ru:'Ветеринарная скорая'},
+    desc:{uk:'Лікує тварин та перевозить до клініки',ru:'Лечит животных и перевозит в клинику'},
+    svg: V(`${shadow}
+      <rect x="18" y="44" width="150" height="60" rx="5" fill="url(#whiteBody)"/>
+      <path d="M 168 44 L 188 44 Q 208 44 213 66 L 220 80 L 220 106 L 168 106 Z" fill="url(#whiteBody)"/>
+      <path d="M 178 52 L 190 52 Q 200 52 205 64 L 212 82 L 183 82 Z" fill="url(#glass)"/>
+      <path d="M 178 52 L 190 52 Q 200 52 205 64 L 212 82 L 183 82 Z" fill="url(#glassRefl)"/>
+      <rect x="28" y="52" width="52" height="26" rx="2" fill="url(#glass)"/>
+      <rect x="28" y="52" width="52" height="26" rx="2" fill="url(#glassRefl)"/>
+      <rect x="18" y="82" width="150" height="5" fill="#4caf50"/>
+      <rect x="168" y="82" width="5" height="5" fill="#4caf50"/>
+      <ellipse cx="100" cy="72" rx="11" ry="9" fill="#4caf50"/>
+      <circle cx="88" cy="60" r="4.5" fill="#4caf50"/>
+      <circle cx="100" cy="54" r="4.5" fill="#4caf50"/>
+      <circle cx="112" cy="60" r="4.5" fill="#4caf50"/>
+      <circle cx="118" cy="70" r="3.5" fill="#2e7d32"/>
+      <circle cx="96" cy="70" r="1.8" fill="#fff"/>
+      <circle cx="104" cy="70" r="1.8" fill="#fff"/>
+      <rect x="183" y="36" width="18" height="9" rx="2" fill="#333"/>
+      <circle cx="187" cy="40.5" r="3.5" fill="url(#beacon)"/>
+      <circle cx="197" cy="40.5" r="3.5" fill="url(#beaconBlue)"/>
+      ${headlight(217,92,4)}
+      ${taillight(21,92,3.5)}
+      ${rWheel(65)} ${rWheel(185)}
+    `) },
+  { id:'trafficpolice',
+    name:{uk:'Машина ДАІ',ru:'Машина ДПС'},
+    desc:{uk:'Слідкує за правилами на дорозі',ru:'Следит за правилами на дороге'},
+    svg: V(`${shadow}
+      <path d="M 22 84 L 38 56 L 92 56 L 112 44 L 158 44 L 182 62 L 218 84 L 218 102 L 22 102 Z" fill="url(#whiteBody)"/>
+      <path d="M 113 50 L 155 50 L 176 64 L 113 64 Z" fill="url(#glass)"/>
+      <path d="M 113 50 L 155 50 L 176 64 L 113 64 Z" fill="url(#glassRefl)"/>
+      <rect x="22" y="84" width="196" height="14" fill="url(#blueBody)"/>
+      <rect x="22" y="66" width="196" height="10" fill="url(#blueBody)"/>
+      <rect x="88" y="34" width="46" height="10" rx="3" fill="#333"/>
+      <circle cx="96" cy="39" r="4" fill="url(#beaconBlue)"/>
+      <circle cx="110" cy="39" r="4" fill="url(#beacon)"/>
+      <circle cx="124" cy="39" r="4" fill="url(#beaconBlue)"/>
+      <line x1="150" y1="50" x2="150" y2="98" stroke="rgba(0,0,0,0.25)" stroke-width="1"/>
+      ${headlight(215,92,3.5)}
+      ${taillight(25,92,3)}
+      ${rWheel(68,18)} ${rWheel(175,18)}
+    `) },
+  { id:'fireladder',
+    name:{uk:'Пожежна драбина',ru:'Пожарная лестница'},
+    desc:{uk:'Дістає до високих поверхів під час пожежі',ru:'Достаёт до высоких этажей при пожаре'},
+    svg: V(`${shadow}
+      <rect x="15" y="52" width="160" height="56" rx="6" fill="url(#redBody)"/>
+      <path d="M 175 52 L 195 52 Q 213 52 218 72 L 222 86 L 222 106 L 175 106 Z" fill="url(#redBody)"/>
+      <path d="M 183 60 L 196 60 Q 205 60 209 72 L 215 90 L 188 90 Z" fill="url(#glass)"/>
+      <path d="M 183 60 L 196 60 Q 205 60 209 72 L 215 90 L 188 90 Z" fill="url(#glassRefl)"/>
+      <rect x="15" y="88" width="160" height="5" fill="#ffd700"/>
+      <rect x="70" y="30" width="135" height="5" fill="url(#chrome)"/>
+      <rect x="70" y="42" width="135" height="5" fill="url(#chrome)"/>
+      <g stroke="#c8c8c8" stroke-width="2.5">
+        <line x1="82" y1="30" x2="82" y2="47"/>
+        <line x1="98" y1="30" x2="98" y2="47"/>
+        <line x1="114" y1="30" x2="114" y2="47"/>
+        <line x1="130" y1="30" x2="130" y2="47"/>
+        <line x1="146" y1="30" x2="146" y2="47"/>
+        <line x1="162" y1="30" x2="162" y2="47"/>
+        <line x1="178" y1="30" x2="178" y2="47"/>
+        <line x1="194" y1="30" x2="194" y2="47"/>
+      </g>
+      <rect x="185" y="40" width="18" height="9" rx="2" fill="#333"/>
+      <circle cx="189" cy="44.5" r="3.5" fill="url(#beacon)"/>
+      <circle cx="199" cy="44.5" r="3.5" fill="url(#beaconBlue)"/>
+      ${headlight(219,92,4)}
+      ${taillight(18,92,3.5)}
+      ${rWheel(65)} ${rWheel(190)}
+    `) },
+  { id:'snowplow',
+    name:{uk:'Снігоприбиральна',ru:'Снегоуборочная'},
+    desc:{uk:'Прибирає сніг та посипає дороги',ru:'Убирает снег и посыпает дороги'},
+    svg: V(`${shadow}
+      <rect x="14" y="52" width="55" height="54" rx="5" fill="url(#orangeBody)"/>
+      <path d="M 65 52 L 82 52 Q 100 52 105 72 L 112 86 L 112 106 L 65 106 Z" fill="url(#orangeBody)"/>
+      <path d="M 72 58 L 85 58 Q 96 58 100 70 L 105 88 L 78 88 Z" fill="url(#glass)"/>
+      <path d="M 72 58 L 85 58 Q 96 58 100 70 L 105 88 L 78 88 Z" fill="url(#glassRefl)"/>
+      <rect x="112" y="52" width="76" height="54" fill="url(#yellowBody)"/>
+      <rect x="122" y="42" width="66" height="18" rx="2" fill="#ffe680"/>
+      <rect x="112" y="96" width="76" height="4" fill="#7a3a00"/>
+      <path d="M 188 44 L 226 56 L 226 106 L 188 106 Z" fill="url(#yellowBody)"/>
+      <path d="M 192 50 L 222 60 L 222 100 L 192 100 Z" fill="#ffe680"/>
+      <g stroke="rgba(0,0,0,0.3)" stroke-width="1">
+        <line x1="200" y1="50" x2="200" y2="100"/>
+        <line x1="210" y1="54" x2="210" y2="100"/>
+      </g>
+      <circle cx="215" cy="76" r="6" fill="url(#headlight)" opacity="0.7"/>
+      ${taillight(18,92,3)}
+      ${rWheel(50)} ${rWheel(165)}
+    `) },
+  { id:'sweeper',
+    name:{uk:'Прибиральна машина',ru:'Уборочная машина'},
+    desc:{uk:'Миє та підмітає вулиці',ru:'Моет и подметает улицы'},
+    svg: V(`${shadow}
+      <rect x="14" y="52" width="55" height="54" rx="5" fill="url(#greenBody)"/>
+      <path d="M 65 52 L 82 52 Q 100 52 105 72 L 112 86 L 112 106 L 65 106 Z" fill="url(#greenBody)"/>
+      <path d="M 72 58 L 85 58 Q 96 58 100 70 L 105 88 L 78 88 Z" fill="url(#glass)"/>
+      <path d="M 72 58 L 85 58 Q 96 58 100 70 L 105 88 L 78 88 Z" fill="url(#glassRefl)"/>
+      <rect x="112" y="52" width="90" height="54" rx="5" fill="url(#greenBody)"/>
+      <rect x="118" y="46" width="30" height="8" rx="2" fill="#1b4d1e"/>
+      <circle cx="200" cy="88" r="18" fill="#f5b700"/>
+      <circle cx="200" cy="88" r="14" fill="#c99a00"/>
+      <g stroke="#f5b700" stroke-width="2.5">
+        <line x1="200" y1="70" x2="200" y2="106"/>
+        <line x1="182" y1="88" x2="218" y2="88"/>
+        <line x1="187" y1="75" x2="213" y2="101"/>
+        <line x1="213" y1="75" x2="187" y2="101"/>
+      </g>
+      <circle cx="200" cy="88" r="3" fill="#7a3a00"/>
+      <g fill="#7ec8e3" opacity="0.8">
+        <circle cx="150" cy="102" r="3"/>
+        <circle cx="162" cy="106" r="2.5"/>
+        <circle cx="174" cy="102" r="3"/>
+        <circle cx="186" cy="106" r="2.5"/>
+        <circle cx="140" cy="106" r="2.5"/>
+      </g>
+      ${taillight(18,92,3)}
+      ${rWheel(50)} ${rWheel(140)}
+    `) },
+  { id:'rapid',
+    name:{uk:'Швидке реагування',ru:'Быстрое реагирование'},
+    desc:{uk:'Першою прибуває на надзвичайні події',ru:'Первой приезжает на чрезвычайные события'},
+    svg: V(`${shadow}
+      <path d="M 22 84 L 38 56 L 92 56 L 112 44 L 158 44 L 182 62 L 218 84 L 218 102 L 22 102 Z" fill="url(#orangeBody)"/>
+      <path d="M 113 50 L 155 50 L 176 64 L 113 64 Z" fill="url(#glass)"/>
+      <path d="M 113 50 L 155 50 L 176 64 L 113 64 Z" fill="url(#glassRefl)"/>
+      <rect x="22" y="84" width="196" height="14" fill="#1a1a1a"/>
+      <rect x="22" y="82" width="196" height="4" fill="#e63946"/>
+      <rect x="88" y="34" width="46" height="10" rx="3" fill="#333"/>
+      <circle cx="96" cy="39" r="4" fill="url(#beacon)"/>
+      <circle cx="110" cy="39" r="4" fill="url(#beaconBlue)"/>
+      <circle cx="124" cy="39" r="4" fill="url(#beacon)"/>
+      <line x1="150" y1="50" x2="150" y2="98" stroke="rgba(0,0,0,0.3)" stroke-width="1"/>
+      <text x="176" y="94" text-anchor="middle" font-size="10" font-weight="800" fill="#ffd700" font-family="Arial">112</text>
+      ${headlight(215,92,3.5)}
+      ${taillight(25,92,3)}
+      ${rWheel(68,18)} ${rWheel(175,18)}
+    `) },
+  { id:'armored',
+    name:{uk:'Інкасаторська машина',ru:'Инкассаторская машина'},
+    desc:{uk:'Перевозить гроші та цінності',ru:'Перевозит деньги и ценности'},
+    svg: V(`${shadow}
+      <rect x="18" y="44" width="170" height="62" rx="5" fill="url(#darkBody)"/>
+      <path d="M 188 44 L 206 44 Q 220 44 224 64 L 226 82 L 226 106 L 188 106 Z" fill="url(#darkBody)"/>
+      <path d="M 194 52 L 204 52 Q 214 52 218 64 L 222 82 L 198 82 Z" fill="url(#glass)"/>
+      <path d="M 194 52 L 204 52 Q 214 52 218 64 L 222 82 L 198 82 Z" fill="url(#glassRefl)"/>
+      <rect x="18" y="48" width="170" height="3" fill="#4a554c"/>
+      <rect x="18" y="98" width="170" height="3" fill="#0a0a0a"/>
+      <line x1="80" y1="48" x2="80" y2="100" stroke="rgba(0,0,0,0.5)" stroke-width="1.5"/>
+      <line x1="130" y1="48" x2="130" y2="100" stroke="rgba(0,0,0,0.5)" stroke-width="1.5"/>
+      <rect x="60" y="58" width="30" height="4" rx="1" fill="#333"/>
+      <rect x="60" y="78" width="30" height="4" rx="1" fill="#333"/>
+      <circle cx="100" cy="72" r="14" fill="#f5b700"/>
+      <circle cx="100" cy="72" r="11" fill="#c99a00"/>
+      <rect x="94" y="68" width="12" height="10" fill="#333"/>
+      <path d="M 96 68 Q 96 62 100 62 Q 104 62 104 68" fill="none" stroke="#333" stroke-width="2"/>
+      <rect x="96" y="72" width="8" height="4" fill="#ffd700"/>
+      <rect x="105" y="52" width="14" height="4" rx="1" fill="#2a332b"/>
+      <line x1="106" y1="53" x2="118" y2="53" stroke="#e63946" stroke-width="2"/>
+      ${headlight(223,92,3.5)}
+      ${taillight(21,92,3)}
+      ${rWheel(60)} ${rWheel(185)}
+    `) }
+];
+
+// ============ STATE ============
+let state = 'choosing';
+let currentVehicle = null;
+let lang = 'uk';
+let generation = 0;
+let descShownTime = 0;
+
+const $ = id => document.getElementById(id);
+const stage = $('stage');
+const shadowHolder = $('shadowHolder');
+const vehicleHolder = $('vehicleHolder');
+const nameDisp = $('nameDisplay');
+const descDisp = $('descDisplay');
+const clickHint = $('clickHint');
+const options = $('options');
+const nextBtn = $('nextBtn');
+const langBtn = $('langBtn');
+
+function randomVehicle() { return vehicles[Math.floor(Math.random()*vehicles.length)]; }
+function shuffle(a){ a=[...a]; for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]];} return a; }
+
+function setClickable(active) {
+  if (active) {
+    vehicleHolder.classList.add('glow');
+    stage.classList.add('clickable');
+    clickHint.classList.add('show');
+  } else {
+    vehicleHolder.classList.remove('glow');
+    stage.classList.remove('clickable');
+    clickHint.classList.remove('show');
+  }
+}
+
+function newRound() {
+  generation++;
+  currentVehicle = randomVehicle();
+  state = 'choosing';
+  setClickable(false);
+
+  nameDisp.textContent = ''; nameDisp.classList.remove('show');
+  descDisp.textContent = ''; descDisp.classList.remove('show');
+
+  shadowHolder.innerHTML = currentVehicle.svg;
+  shadowHolder.style.display = '';
+  shadowHolder.style.opacity = '1';
+  shadowHolder.style.transition = '';
+
+  vehicleHolder.innerHTML = '';
+  vehicleHolder.style.opacity = '';
+
+  options.style.display = 'flex';
+  options.innerHTML = '';
+
+  const others = shuffle(vehicles.filter(v=>v.id!==currentVehicle.id)).slice(0,2);
+  const choices = shuffle([currentVehicle, ...others]);
+
+  choices.forEach(v => {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = v.svg;
+    card.addEventListener('click', e => { e.stopPropagation(); handleChoice(v, card); });
+    options.appendChild(card);
+  });
+}
+
+function handleChoice(v, card) {
+  if (state !== 'choosing') return;
+  if (v.id !== currentVehicle.id) {
+    playError();
+    card.classList.add('shake');
+    setTimeout(()=>card.classList.remove('shake'), 500);
+    return;
+  }
+
+  playSuccess();
+  state = 'name';
+  const gen = generation;
+  const chosen = currentVehicle;
+
+  card.classList.add('pulse');
+
+  setTimeout(() => {
+    if (gen !== generation) return;
+    card.classList.remove('pulse');
+
+    const cardRect = card.getBoundingClientRect();
+    const stageRect = stage.getBoundingClientRect();
+    const dx = (stageRect.left + stageRect.width/2) - (cardRect.left + cardRect.width/2);
+    const dy = (stageRect.top + stageRect.height/2) - (cardRect.top + cardRect.height/2);
+    const scale = stageRect.width / cardRect.width;
+
+    shadowHolder.style.transition = 'opacity 0.7s';
+    shadowHolder.style.opacity = '0';
+
+    options.querySelectorAll('.card').forEach(c => {
+      if (c !== card) { c.style.transition = 'opacity 0.3s'; c.style.opacity = '0'; }
+    });
+
+    card.style.transition = 'transform 0.7s cubic-bezier(0.4,0,0.2,1), opacity 0.3s';
+    card.style.transform = `translate(${dx}px, ${dy}px) scale(${scale})`;
+    card.style.zIndex = '50';
+    card.style.boxShadow = 'none';
+    card.style.background = 'transparent';
+
+    playWhoosh();
+
+    setTimeout(() => {
+      if (gen !== generation) return;
+      card.style.opacity = '0';
+      shadowHolder.style.display = 'none';
+
+      vehicleHolder.innerHTML = chosen.svg;
+      vehicleHolder.style.opacity = '0';
+      requestAnimationFrame(() => {
+        vehicleHolder.style.transition = 'opacity 0.4s';
+        vehicleHolder.style.opacity = '1';
+      });
+
+      setTimeout(() => {
+        if (gen !== generation) return;
+        options.style.display = 'none';
+        card.style.display = 'none';
+      }, 200);
+
+      nameDisp.textContent = chosen.name[lang];
+      nameDisp.classList.add('show');
+
+      tone(1318.5, 0.15, 'sine', 0.18);
+      setTimeout(()=>tone(1568, 0.25, 'sine', 0.18), 100);
+
+      // Show pulsing glow + click hint after a short pause
+      setTimeout(() => {
+        if (gen !== generation || state !== 'name') return;
+        setClickable(true);
+      }, 250);
+    }, 700);
+  }, 300);
+}
+
+function showDescription() {
+  descDisp.textContent = currentVehicle.desc[lang];
+  descDisp.classList.add('show');
+  descShownTime = Date.now();
+}
+
+function updateLangButton() {
+  langBtn.textContent = lang === 'uk' ? 'рус' : 'укр';
+}
+
+// ============ EVENTS ============
+document.addEventListener('click', e => {
+  if (e.target.closest('.card')) return;
+  if (e.target.closest('#nextBtn')) return;
+  if (e.target.closest('#langBtn')) return;
+
+  initAudio();
+
+  if (state === 'name') {
+    state = 'desc';
+    setClickable(false);
+    showDescription();
+    playClick();
+  } else if (state === 'desc') {
+    if (Date.now() - descShownTime < 600) return; // prevent accidental double-click skip
+    newRound();
+    playClick();
+  }
+});
+
+nextBtn.addEventListener('click', e => {
+  e.stopPropagation();
+  initAudio();
+  newRound();
+  playClick();
+});
+
+langBtn.addEventListener('click', e => {
+  e.stopPropagation();
+  initAudio();
+  lang = lang === 'uk' ? 'ru' : 'uk';
+  updateLangButton();
+  playClick();
+  if (currentVehicle) {
+    if (nameDisp.classList.contains('show')) nameDisp.textContent = currentVehicle.name[lang];
+    if (descDisp.classList.contains('show')) descDisp.textContent = currentVehicle.desc[lang];
+  }
+});
+
+// Init
+initAudio();
+updateLangButton();
+newRound();
+</script>
+</body>
+</html>
