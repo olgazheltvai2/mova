@@ -1,0 +1,2978 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Асоціації</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #24160e;
+    font-family: 'Trebuchet MS', 'Segoe UI', Arial, sans-serif;
+  }
+  #stage {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    cursor: pointer;
+  }
+  .controls {
+    position: fixed;
+    bottom: 22px;
+    left: 28px;
+    right: 28px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    pointer-events: none;
+    z-index: 10;
+  }
+  .nav-btn {
+    pointer-events: auto;
+    border: 2px solid rgba(255, 224, 168, 0.55);
+    background: linear-gradient(180deg, rgba(96, 56, 30, 0.86), rgba(54, 29, 15, 0.92));
+    color: #fff3d6;
+    border-radius: 999px;
+    height: 52px;
+    padding: 0 22px;
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    cursor: pointer;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45), inset 0 1px 1px rgba(255, 240, 200, 0.35);
+    transition: transform 0.16s ease, opacity 0.2s ease, filter 0.16s ease;
+    backdrop-filter: blur(4px);
+  }
+  .nav-btn:hover:not(:disabled) {
+    transform: translateY(-2px) scale(1.04);
+    filter: brightness(1.12);
+  }
+  .nav-btn:active:not(:disabled) {
+    transform: translateY(1px) scale(0.96);
+  }
+  .nav-btn:disabled {
+    opacity: 0.28;
+    cursor: default;
+  }
+  .icon-btn {
+    width: 52px;
+    padding: 0;
+  }
+  .nav-btn svg {
+    width: 24px;
+    height: 24px;
+    fill: none;
+    stroke: #fff3d6;
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="stage"></canvas>
+
+<div class="controls">
+  <button id="prevBtn" class="nav-btn icon-btn" aria-label="Назад" disabled>
+    <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
+  </button>
+
+  <button id="soundBtn" class="nav-btn icon-btn" aria-label="Звук">
+    <svg viewBox="0 0 24 24">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="#fff3d6" stroke="none"/>
+      <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
+      <path d="M18.8 5.8a9 9 0 0 1 0 12.4"/>
+    </svg>
+  </button>
+
+  <button id="nextBtn" class="nav-btn" aria-label="Далі">
+    <span>далі</span>
+    <svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>
+  </button>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d');
+  const prevBtn = document.getElementById('prevBtn');
+  const nextBtn = document.getElementById('nextBtn');
+  const soundBtn = document.getElementById('soundBtn');
+
+  let W = window.innerWidth;
+  let H = window.innerHeight;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.floor(W * dpr);
+    canvas.height = Math.floor(H * dpr);
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // ==================== WEB AUDIO API (НЕВЕРБАЛЬНІ ЗВУКИ) ====================
+  let audioCtx = null;
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AC();
+    }
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    return audioCtx;
+  }
+
+  function makeNoiseBuffer(ac, seconds) {
+    const len = Math.floor(ac.sampleRate * seconds);
+    const buf = ac.createBuffer(1, len, ac.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    return buf;
+  }
+
+  function playTransitionChime(dir = 1) {
+    const ac = ensureAudio();
+    const now = ac.currentTime;
+    const notes = dir > 0 ? [523.25, 659.25] : [493.88, 392.0];
+    notes.forEach((freq, i) => {
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + i * 0.055);
+      g.gain.setValueAtTime(0.001, now + i * 0.055);
+      g.gain.exponentialRampToValueAtTime(0.08, now + i * 0.055 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.055 + 0.22);
+      osc.connect(g).connect(ac.destination);
+      osc.start(now + i * 0.055);
+      osc.stop(now + i * 0.055 + 0.24);
+    });
+  }
+
+  function playCycleFanfare() {
+    const ac = ensureAudio();
+    const now = ac.currentTime;
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((f, i) => {
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, now + i * 0.09);
+      g.gain.setValueAtTime(0.001, now + i * 0.09);
+      g.gain.exponentialRampToValueAtTime(0.11, now + i * 0.09 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.45);
+      osc.connect(g).connect(ac.destination);
+      osc.start(now + i * 0.09);
+      osc.stop(now + i * 0.09 + 0.48);
+    });
+  }
+
+  function playAssocSound(id) {
+    const ac = ensureAudio();
+    const now = ac.currentTime;
+
+    if (id === 'а') {
+      // М'який схлип-мелодія
+      [0, 0.34].forEach((dt) => {
+        const osc = ac.createOscillator();
+        const g = ac.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(620, now + dt);
+        osc.frequency.exponentialRampToValueAtTime(410, now + dt + 0.28);
+        g.gain.setValueAtTime(0.001, now + dt);
+        g.gain.exponentialRampToValueAtTime(0.11, now + dt + 0.04);
+        g.gain.exponentialRampToValueAtTime(0.001, now + dt + 0.3);
+        osc.connect(g).connect(ac.destination);
+        osc.start(now + dt);
+        osc.stop(now + dt + 0.32);
+      });
+    } else if (id === 'д') {
+      // Тремтіння / цокання зубів
+      for (let i = 0; i < 8; i++) {
+        const t0 = now + i * 0.065;
+        const osc = ac.createOscillator();
+        const g = ac.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(900 + (i % 2) * 180, t0);
+        osc.frequency.exponentialRampToValueAtTime(420, t0 + 0.04);
+        g.gain.setValueAtTime(0.001, t0);
+        g.gain.linearRampToValueAtTime(0.09, t0 + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.05);
+        osc.connect(g).connect(ac.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.055);
+      }
+    } else if (id === 'к') {
+      // Ритмічне клацання-постріли "к-к-к"
+      for (let i = 0; i < 5; i++) {
+        const t0 = now + i * 0.11;
+        const src = ac.createBufferSource();
+        src.buffer = makeNoiseBuffer(ac, 0.06);
+        const filt = ac.createBiquadFilter();
+        filt.type = 'bandpass';
+        filt.frequency.setValueAtTime(1600, t0);
+        filt.Q.setValueAtTime(3.2, t0);
+        const g = ac.createGain();
+        g.gain.setValueAtTime(0.16, t0);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.055);
+        src.connect(filt).connect(g).connect(ac.destination);
+        src.start(t0);
+      }
+    } else if (id === 'л') {
+      // Плавний спуск з гірки
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, now);
+      osc.frequency.exponentialRampToValueAtTime(290, now + 0.55);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.11, now + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+      osc.connect(g).connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.62);
+    } else if (id === 'м') {
+      // Тепле задумливе "ммм"
+      [220, 330].forEach((f, idx) => {
+        const osc = ac.createOscillator();
+        const g = ac.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, now);
+        osc.frequency.linearRampToValueAtTime(f * 1.06, now + 0.55);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(idx === 0 ? 0.1 : 0.04, now + 0.12);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
+        osc.connect(g).connect(ac.destination);
+        osc.start(now);
+        osc.stop(now + 0.7);
+      });
+    } else if (id === 'н') {
+      // Суворе кумедне бурчання
+      [0, 0.24].forEach((dt, i) => {
+        const osc = ac.createOscillator();
+        const filt = ac.createBiquadFilter();
+        const g = ac.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(i === 0 ? 190 : 165, now + dt);
+        osc.frequency.linearRampToValueAtTime(140, now + dt + 0.18);
+        filt.type = 'lowpass';
+        filt.frequency.setValueAtTime(550, now + dt);
+        g.gain.setValueAtTime(0.001, now + dt);
+        g.gain.linearRampToValueAtTime(0.11, now + dt + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.001, now + dt + 0.2);
+        osc.connect(filt).connect(g).connect(ac.destination);
+        osc.start(now + dt);
+        osc.stop(now + dt + 0.22);
+      });
+    } else if (id === 'п') {
+      // Пихтіння пари чайника
+      for (let i = 0; i < 4; i++) {
+        const t0 = now + i * 0.16;
+        const src = ac.createBufferSource();
+        src.buffer = makeNoiseBuffer(ac, 0.11);
+        const filt = ac.createBiquadFilter();
+        filt.type = 'bandpass';
+        filt.frequency.setValueAtTime(1200 + i * 120, t0);
+        filt.Q.setValueAtTime(1.8, t0);
+        const g = ac.createGain();
+        g.gain.setValueAtTime(0.001, t0);
+        g.gain.linearRampToValueAtTime(0.14, t0 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.1);
+        src.connect(filt).connect(g).connect(ac.destination);
+        src.start(t0);
+      }
+    } else if (id === 'р') {
+      // Гарчання тигра (модульований бас)
+      const osc = ac.createOscillator();
+      const lfo = ac.createOscillator();
+      const lfoGain = ac.createGain();
+      const filt = ac.createBiquadFilter();
+      const g = ac.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(125, now);
+      osc.frequency.exponentialRampToValueAtTime(82, now + 0.65);
+      lfo.frequency.setValueAtTime(28, now);
+      lfoGain.gain.setValueAtTime(22, now);
+      lfo.connect(lfoGain).connect(osc.frequency);
+      filt.type = 'lowpass';
+      filt.frequency.setValueAtTime(480, now);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.14, now + 0.07);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
+      osc.connect(filt).connect(g).connect(ac.destination);
+      osc.start(now);
+      lfo.start(now);
+      osc.stop(now + 0.72);
+      lfo.stop(now + 0.72);
+    } else if (id === 'с') {
+      // Здування кульки "сссс"
+      const src = ac.createBufferSource();
+      src.buffer = makeNoiseBuffer(ac, 0.75);
+      const filt = ac.createBiquadFilter();
+      filt.type = 'highpass';
+      filt.frequency.setValueAtTime(3400, now);
+      filt.frequency.exponentialRampToValueAtTime(1700, now + 0.72);
+      const g = ac.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.12, now + 0.06);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.74);
+      src.connect(filt).connect(g).connect(ac.destination);
+      src.start(now);
+    } else if (id === 'т') {
+      // Стукіт молоточка "т-т-т"
+      for (let i = 0; i < 4; i++) {
+        const t0 = now + i * 0.16;
+        const osc = ac.createOscillator();
+        const g = ac.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(520, t0);
+        osc.frequency.exponentialRampToValueAtTime(140, t0 + 0.06);
+        g.gain.setValueAtTime(0.18, t0);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.07);
+        osc.connect(g).connect(ac.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.08);
+      }
+    } else if (id === 'о') {
+      // Подив "ооо!"
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(290, now);
+      osc.frequency.exponentialRampToValueAtTime(540, now + 0.25);
+      osc.frequency.exponentialRampToValueAtTime(420, now + 0.55);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.13, now + 0.06);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+      osc.connect(g).connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.6);
+    } else if (id === 'е') {
+      // Грайливий "бе-е" / пружинка
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(340, now);
+      osc.frequency.exponentialRampToValueAtTime(580, now + 0.14);
+      osc.frequency.exponentialRampToValueAtTime(310, now + 0.34);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.13, now + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+      osc.connect(g).connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.4);
+    } else if (id === 'и') {
+      // Кумедний страшний монстр
+      const osc = ac.createOscillator();
+      const filt = ac.createBiquadFilter();
+      const g = ac.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(160, now);
+      osc.frequency.linearRampToValueAtTime(110, now + 0.25);
+      osc.frequency.linearRampToValueAtTime(145, now + 0.5);
+      filt.type = 'lowpass';
+      filt.frequency.setValueAtTime(420, now);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.13, now + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+      osc.connect(filt).connect(g).connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.6);
+    } else if (id === 'у') {
+      // Виття вовка
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(310, now);
+      osc.frequency.exponentialRampToValueAtTime(590, now + 0.32);
+      osc.frequency.exponentialRampToValueAtTime(390, now + 0.85);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.12, now + 0.16);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+      osc.connect(g).connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.92);
+    } else if (id === 'і') {
+      // Веселі дзвіночки-усмішка
+      [659.25, 783.99, 1046.5].forEach((f, i) => {
+        const osc = ac.createOscillator();
+        const g = ac.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, now + i * 0.075);
+        g.gain.setValueAtTime(0.001, now + i * 0.075);
+        g.gain.linearRampToValueAtTime(0.11, now + i * 0.075 + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.075 + 0.35);
+        osc.connect(g).connect(ac.destination);
+        osc.start(now + i * 0.075);
+        osc.stop(now + i * 0.075 + 0.38);
+      });
+    }
+  }
+
+  // ==================== ДАНІ 15 ЛІТЕР ====================
+  const ITEMS = [
+    { id: 'а', letter: 'А', c1: '#ff7e8b', c2: '#d92b4c', c3: '#7a0f25', accent: '#7ce3ff', bg1: '#f9e3d8', bg2: '#e4b7a8', motif: 'drops' },
+    { id: 'д', letter: 'Д', c1: '#8ae8ff', c2: '#2d8fd8', c3: '#144478', accent: '#ffffff', bg1: '#c8e9ff', bg2: '#6ea7d8', motif: 'frost' },
+    { id: 'к', letter: 'К', c1: '#ffd066', c2: '#cc7a19', c3: '#5a3107', accent: '#ff5226', bg1: '#f2dec0', bg2: '#ba976b', motif: 'rivets' },
+    { id: 'л', letter: 'Л', c1: '#7df09c', c2: '#25a356', c3: '#0f542b', accent: '#ffe159', bg1: '#a8e6ff', bg2: '#69c27a', motif: 'shine' },
+    { id: 'м', letter: 'М', c1: '#f5cb86', c2: '#b87635', c3: '#5c3410', accent: '#fff1b5', bg1: '#edd7b4', bg2: '#b88f63', motif: 'wood' },
+    { id: 'н', letter: 'Н', c1: '#ff9659', c2: '#d6451e', c3: '#6b1908', accent: '#ffe066', bg1: '#f2d3b8', bg2: '#c98e6b', motif: 'sparks' },
+    { id: 'п', letter: 'П', c1: '#ff8570', c2: '#c9332b', c3: '#63110e', accent: '#e6f5ff', bg1: '#f7e5c8', bg2: '#d4ab79', motif: 'steam' },
+    { id: 'р', letter: 'Р', c1: '#ffb347', c2: '#e66b10', c3: '#6e2800', accent: '#23160d', bg1: '#8cd683', bg2: '#2d6e3a', motif: 'stripes' },
+    { id: 'с', letter: 'С', c1: '#ff70a6', c2: '#d41e6b', c3: '#690933', accent: '#c9f6ff', bg1: '#c4f0ff', bg2: '#75bfe8', motif: 'gloss' },
+    { id: 'т', letter: 'Т', c1: '#d9b084', c2: '#8c5628', c3: '#42230c', accent: '#ffd24d', bg1: '#ecd6b7', bg2: '#b3895d', motif: 'wood' },
+    { id: 'о', letter: 'О', c1: '#ffe066', c2: '#e08e1b', c3: '#733e05', accent: '#ffffff', bg1: '#e6d9f5', bg2: '#a88ec9', motif: 'shine' },
+    { id: 'е', letter: 'Е', c1: '#b2f060', c2: '#54a823', c3: '#21540a', accent: '#ff7ca3', bg1: '#fff0bd', bg2: '#e3ba68', motif: 'dots' },
+    { id: 'и', letter: 'И', c1: '#b78aff', c2: '#6b32c9', c3: '#32106b', accent: '#c4ff47', bg1: '#53457d', bg2: '#241a42', motif: 'fur' },
+    { id: 'у', letter: 'У', c1: '#9bb8d9', c2: '#4b6b94', c3: '#1e304a', accent: '#fff4b8', bg1: '#354d7a', bg2: '#131d36', motif: 'stars' },
+    { id: 'і', letter: 'І', c1: '#ffdf6b', c2: '#f07b29', c3: '#873308', accent: '#fff8cf', bg1: '#fff1b8', bg2: '#f5be67', motif: 'shine' }
+  ];
+
+  // ==================== БЕЗКІНЕЧНИЙ ГЕНЕРАТОР БЕЗ ПОВТОРІВ ДО КІНЦЯ КОЛА ====================
+  let deck = [];
+  let history = [];
+  let historyPos = -1;
+  let lastDeckEndId = null;
+
+  function refillDeck() {
+    const arr = ITEMS.map((_, idx) => idx);
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    if (lastDeckEndId !== null && ITEMS[arr[0]].id === lastDeckEndId) {
+      [arr[0], arr[arr.length - 1]] = [arr[arr.length - 1], arr[0]];
+    }
+    deck = arr;
+  }
+
+  let transition = 1; // 0 -> 1
+  let transDir = 1;
+  let pulse = 0;
+
+  // Частинки фідбеку
+  const particles = [];
+  function spawnBurst(cx, cy, color1, color2, count = 26) {
+    for (let i = 0; i < count; i++) {
+      const a = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+      const spd = 2.2 + Math.random() * 6.5;
+      particles.push({
+        x: cx,
+        y: cy,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 1.5,
+        r: 4 + Math.random() * 7,
+        life: 1,
+        decay: 0.014 + Math.random() * 0.015,
+        color: i % 2 === 0 ? color1 : color2,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 0.2,
+        shape: i % 3
+      });
+    }
+  }
+
+  // Пилинки на фоні
+  const dust = Array.from({ length: 34 }, () => ({
+    x: Math.random(),
+    y: Math.random(),
+    r: 1.5 + Math.random() * 2.8,
+    sp: 0.008 + Math.random() * 0.018,
+    ph: Math.random() * Math.PI * 2
+  }));
+
+  function currentItem() {
+    return ITEMS[history[historyPos]];
+  }
+
+  function updateButtons() {
+    prevBtn.disabled = historyPos <= 0;
+  }
+
+  function goNext(playSound = true) {
+    let completedCycle = false;
+    if (historyPos < history.length - 1) {
+      historyPos++;
+    } else {
+      if (deck.length === 0) {
+        if (history.length > 0) completedCycle = true;
+        refillDeck();
+      }
+      const nextIdx = deck.shift();
+      if (deck.length === 0) lastDeckEndId = ITEMS[nextIdx].id;
+      history.push(nextIdx);
+      historyPos = history.length - 1;
+    }
+    transition = 0;
+    transDir = 1;
+    pulse = 1;
+    updateButtons();
+
+    const item = currentItem();
+    spawnBurst(W * 0.27, H * 0.5, item.c1, item.accent, 22);
+    if (completedCycle) {
+      spawnBurst(W * 0.5, H * 0.4, '#ffe159', '#ff70a6', 48);
+      if (playSound) playCycleFanfare();
+    }
+    if (playSound) {
+      playTransitionChime(1);
+      setTimeout(() => playAssocSound(item.id), 130);
+    }
+  }
+
+  function goPrev() {
+    if (historyPos <= 0) return;
+    historyPos--;
+    transition = 0;
+    transDir = -1;
+    pulse = 1;
+    updateButtons();
+    const item = currentItem();
+    spawnBurst(W * 0.27, H * 0.5, item.c1, item.accent, 14);
+    playTransitionChime(-1);
+    setTimeout(() => playAssocSound(item.id), 120);
+  }
+
+  function replayCurrent() {
+    pulse = 1;
+    const item = currentItem();
+    spawnBurst(W * 0.67, H * 0.5, item.c1, item.accent, 20);
+    playAssocSound(item.id);
+  }
+
+  // Перший старт без автозвуку (браузер потребує кліку)
+  refillDeck();
+  goNext(false);
+
+  // Події керування
+  canvas.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    goNext(true);
+  });
+  nextBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    goNext(true);
+  });
+  prevBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    goPrev();
+  });
+  soundBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    replayCurrent();
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'ArrowRight' || e.code === 'Space' || e.code === 'Enter') {
+      e.preventDefault();
+      goNext(true);
+    } else if (e.code === 'ArrowLeft') {
+      e.preventDefault();
+      goPrev();
+    } else if (e.code === 'KeyR') {
+      replayCurrent();
+    }
+  });
+
+  // ==================== СЮЖЕТНИЙ ЖИВИЙ ФОН (ТЕПЛИЙ КАЗКОВИЙ ТЕАТР / МАЙСТЕРНЯ) ====================
+  function drawStudioBackground(t, item) {
+    // Багатий градієнт стіни
+    const wallGrad = ctx.createRadialGradient(W * 0.5, H * 0.42, H * 0.08, W * 0.5, H * 0.5, Math.max(W, H) * 0.8);
+    wallGrad.addColorStop(0, '#5a3925');
+    wallGrad.addColorStop(0.55, '#3b2316');
+    wallGrad.addColorStop(1, '#1c100a');
+    ctx.fillStyle = wallGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Декоративні вертикальні смуги шпалер
+    ctx.save();
+    ctx.globalAlpha = 0.06;
+    ctx.fillStyle = '#ffd9a0';
+    const stripeW = 48;
+    for (let x = 0; x < W; x += stripeW * 2) {
+      ctx.fillRect(x, 0, stripeW, H);
+    }
+    ctx.restore();
+
+    // Теплі промені світла зверху
+    ctx.save();
+    const sway = Math.sin(t * 0.45) * 35;
+    const beam = ctx.createLinearGradient(W * 0.5 + sway, 0, W * 0.5, H * 0.85);
+    beam.addColorStop(0, 'rgba(255, 224, 158, 0.14)');
+    beam.addColorStop(1, 'rgba(255, 224, 158, 0)');
+    ctx.fillStyle = beam;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.34 + sway, 0);
+    ctx.lineTo(W * 0.66 + sway, 0);
+    ctx.lineTo(W * 0.86, H);
+    ctx.lineTo(W * 0.14, H);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Дерев'яна сцена внизу
+    const floorY = H * 0.84;
+    const woodGrad = ctx.createLinearGradient(0, floorY, 0, H);
+    woodGrad.addColorStop(0, '#6e4124');
+    woodGrad.addColorStop(0.2, '#4d2b16');
+    woodGrad.addColorStop(1, '#26140a');
+    ctx.fillStyle = woodGrad;
+    ctx.fillRect(0, floorY, W, H - floorY);
+
+    // Дошки сцени
+    ctx.strokeStyle = 'rgba(20, 8, 2, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, floorY);
+    ctx.lineTo(W, floorY);
+    ctx.stroke();
+    for (let i = 1; i <= 7; i++) {
+      const px = (W / 8) * i;
+      ctx.beginPath();
+      ctx.moveTo(px, floorY);
+      ctx.lineTo(px + (px - W * 0.5) * 0.25, H);
+      ctx.stroke();
+    }
+
+    // Оксамитові куліси по кутах (живі, плавно колишуться)
+    const curtainW = Math.min(W * 0.12, 130);
+    const wave = Math.sin(t * 1.1) * 6;
+    [-1, 1].forEach((side) => {
+      ctx.save();
+      const grad = ctx.createLinearGradient(
+        side === -1 ? 0 : W - curtainW, 0,
+        side === -1 ? curtainW : W, 0
+      );
+      grad.addColorStop(0, '#5e111f');
+      grad.addColorStop(0.45, '#961e34');
+      grad.addColorStop(0.8, '#540e1b');
+      grad.addColorStop(1, '#33070f');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      if (side === -1) {
+        ctx.moveTo(0, 0);
+        ctx.lineTo(curtainW, 0);
+        ctx.quadraticCurveTo(curtainW * 0.55 + wave, H * 0.45, curtainW * 0.18, H * 0.88);
+        ctx.lineTo(0, H * 0.88);
+      } else {
+        ctx.moveTo(W, 0);
+        ctx.lineTo(W - curtainW, 0);
+        ctx.quadraticCurveTo(W - curtainW * 0.55 - wave, H * 0.45, W - curtainW * 0.18, H * 0.88);
+        ctx.lineTo(W, H * 0.88);
+      }
+      ctx.closePath();
+      ctx.fill();
+      // Золота облямівка
+      ctx.strokeStyle = 'rgba(255, 212, 118, 0.55)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    // Гірлянда теплих вогників зверху
+    ctx.save();
+    ctx.strokeStyle = 'rgba(30, 18, 10, 0.7)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 18);
+    ctx.quadraticCurveTo(W * 0.5, 58, W, 18);
+    ctx.stroke();
+    const bulbs = 11;
+    for (let i = 1; i < bulbs; i++) {
+      const u = i / bulbs;
+      const bx = W * u;
+      const by = (1 - u) * (1 - u) * 18 + 2 * (1 - u) * u * 58 + u * u * 18;
+      const glow = 0.65 + 0.35 * Math.sin(t * 2.5 + i * 1.1);
+      const rg = ctx.createRadialGradient(bx, by + 5, 1, bx, by + 5, 18);
+      rg.addColorStop(0, `rgba(255, 244, 190, ${0.85 * glow})`);
+      rg.addColorStop(0.4, `rgba(255, 194, 92, ${0.35 * glow})`);
+      rg.addColorStop(1, 'rgba(255, 194, 92, 0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.arc(bx, by + 5, 18, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#fff5cc';
+      ctx.beginPath();
+      ctx.arc(bx, by + 5, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Пливучі золоті пилинки
+    ctx.save();
+    dust.forEach((p) => {
+      const px = ((p.x + Math.sin(t * 0.3 + p.ph) * 0.03) * W + W) % W;
+      const py = ((p.y - t * p.sp) % 1 + 1) % 1 * H * 0.85;
+      const a = 0.22 + 0.25 * Math.sin(t * 1.8 + p.ph);
+      ctx.fillStyle = `rgba(255, 232, 175, ${a})`;
+      ctx.beginPath();
+      ctx.arc(px, py, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
+
+    // Кольорове сяйво за літерою під тон поточної картки
+    const aura = ctx.createRadialGradient(W * 0.26, H * 0.48, 20, W * 0.26, H * 0.48, Math.min(W, H) * 0.36);
+    aura.addColorStop(0, item.c1 + '44');
+    aura.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = aura;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // ==================== ВЕЛИКА СТИЛІЗОВАНА ЛІТЕРА ====================
+  function drawStylizedLetter(item, t, cx, cy, maxSize) {
+    ctx.save();
+    const bob = Math.sin(t * 2.4) * 7;
+    const tilt = Math.sin(t * 1.5) * 0.025;
+    const popScale = 1 + Math.sin(pulse * Math.PI) * 0.08;
+    ctx.translate(cx, cy + bob);
+    ctx.rotate(tilt);
+    ctx.scale(popScale, popScale);
+
+    // Декоративний медальйон-підкладка за літерою (жодних білих прямокутників!)
+    const medR = maxSize * 0.62;
+    const medGrad = ctx.createRadialGradient(-medR * 0.2, -medR * 0.25, medR * 0.1, 0, 0, medR);
+    medGrad.addColorStop(0, item.bg1 + 'cc');
+    medGrad.addColorStop(0.72, item.bg2 + 'cc');
+    medGrad.addColorStop(1, item.c3 + 'ee');
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, medR, 0, Math.PI * 2);
+    ctx.fillStyle = medGrad;
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
+    ctx.shadowBlur = 28;
+    ctx.shadowOffsetY = 12;
+    ctx.fill();
+    ctx.restore();
+
+    // Різьблений золотий обідок медальйона
+    ctx.strokeStyle = '#f5ce7a';
+    ctx.lineWidth = Math.max(4, maxSize * 0.028);
+    ctx.beginPath();
+    ctx.arc(0, 0, medR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.setLineDash([8, 10]);
+    ctx.strokeStyle = 'rgba(255, 245, 210, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, medR * 0.9, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Стилізований шрифт літери
+    const fontSize = Math.floor(maxSize * 0.88);
+    ctx.font = `900 ${fontSize}px "Arial Rounded MT Bold", "Trebuchet MS", "Arial Black", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    // 3D об'єм (глибока екструзія)
+    const depth = Math.max(8, Math.floor(maxSize * 0.045));
+    for (let i = depth; i >= 1; i--) {
+      ctx.fillStyle = i === depth ? 'rgba(0,0,0,0.45)' : item.c3;
+      ctx.fillText(item.letter, i * 0.7, i * 1.15 + 6);
+    }
+
+    // Основна заливка літери з градієнтом
+    const lGrad = ctx.createLinearGradient(0, -fontSize * 0.45, 0, fontSize * 0.45);
+    lGrad.addColorStop(0, '#fff9eb');
+    lGrad.addColorStop(0.18, item.c1);
+    lGrad.addColorStop(0.75, item.c2);
+    lGrad.addColorStop(1, item.c3);
+
+    // Малюємо літеру з обводкою і тематичним візерунком всередині
+    ctx.lineWidth = Math.max(5, maxSize * 0.025);
+    ctx.strokeStyle = '#fff3d6';
+    ctx.lineJoin = 'round';
+    ctx.strokeText(item.letter, 0, 6);
+    ctx.fillStyle = lGrad;
+    ctx.fillText(item.letter, 0, 6);
+
+    // Тематичні деталі поверх/навколо літери
+    if (item.motif === 'stripes') {
+      // Тигрові смужки на літері Р
+      ctx.save();
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.fillStyle = 'rgba(35, 20, 10, 0.35)';
+      for (let sy = -medR; sy < medR; sy += 26) {
+        ctx.beginPath();
+        ctx.ellipse(0, sy, medR * 0.5, 5, 0.25, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    } else if (item.motif === 'frost') {
+      // Крижинки навколо Д
+      ctx.fillStyle = 'rgba(235, 250, 255, 0.85)';
+      for (let i = 0; i < 6; i++) {
+        const ang = t * 0.5 + (Math.PI * 2 * i) / 6;
+        const fx = Math.cos(ang) * medR * 0.78;
+        const fy = Math.sin(ang) * medR * 0.78;
+        ctx.beginPath();
+        ctx.arc(fx, fy, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (item.motif === 'drops') {
+      // Крапельки біля А
+      ctx.fillStyle = '#7ce3ff';
+      for (let i = 0; i < 4; i++) {
+        const dy = ((t * 45 + i * 38) % (medR * 1.1)) - medR * 0.5;
+        const dx = (i % 2 === 0 ? -1 : 1) * (medR * 0.52 + (i > 1 ? 18 : 0));
+        ctx.beginPath();
+        ctx.moveTo(dx, dy - 8);
+        ctx.quadraticCurveTo(dx + 6, dy + 4, dx, dy + 8);
+        ctx.quadraticCurveTo(dx - 6, dy + 4, dx, dy - 8);
+        ctx.fill();
+      }
+    } else if (item.motif === 'shine' || item.motif === 'stars') {
+      // Мерехтливі зірочки
+      for (let i = 0; i < 5; i++) {
+        const ang = (Math.PI * 2 * i) / 5 + t * 0.35;
+        const sx = Math.cos(ang) * medR * 0.78;
+        const sy = Math.sin(ang) * medR * 0.78;
+        const sr = 5 + 3 * Math.sin(t * 4 + i);
+        drawSparkle(ctx, sx, sy, sr, '#fff9d6');
+      }
+    }
+
+    // Блік на верхній частині літери
+    ctx.globalAlpha = 0.25;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.ellipse(-medR * 0.22, -medR * 0.45, medR * 0.36, medR * 0.14, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawSparkle(c, x, y, r, color) {
+    c.save();
+    c.fillStyle = color;
+    c.beginPath();
+    c.moveTo(x, y - r);
+    c.quadraticCurveTo(x + r * 0.2, y - r * 0.2, x + r, y);
+    c.quadraticCurveTo(x + r * 0.2, y + r * 0.2, x, y + r);
+    c.quadraticCurveTo(x - r * 0.2, y + r * 0.2, x - r, y);
+    c.quadraticCurveTo(x - r * 0.2, y - r * 0.2, x, y - r);
+    c.fill();
+    c.restore();
+  }
+
+  // ==================== РЕАЛІСТИЧНІ ПОМІЧНИКИ ДЛЯ МАЛЮВАННЯ ПЕРСОНАЖІВ ====================
+  function drawHeadBase(c, x, y, rx, ry, skinLight = '#ffe0c4', skinMid = '#f2b891', skinDark = '#cf8861') {
+    // Шия
+    const neckGrad = c.createLinearGradient(x - rx * 0.35, y + ry * 0.6, x + rx * 0.35, y + ry * 0.6);
+    neckGrad.addColorStop(0, skinDark);
+    neckGrad.addColorStop(0.5, skinMid);
+    neckGrad.addColorStop(1, skinDark);
+    c.fillStyle = neckGrad;
+    c.beginPath();
+    c.roundRect(x - rx * 0.28, y + ry * 0.65, rx * 0.56, ry * 0.6, 12);
+    c.fill();
+
+    // Вуха
+    [-1, 1].forEach((side) => {
+      c.fillStyle = skinMid;
+      c.beginPath();
+      c.ellipse(x + side * rx * 0.96, y + ry * 0.06, rx * 0.18, ry * 0.25, side * 0.15, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = skinDark;
+      c.beginPath();
+      c.ellipse(x + side * rx * 0.95, y + ry * 0.07, rx * 0.09, ry * 0.13, side * 0.15, 0, Math.PI * 2);
+      c.fill();
+    });
+
+    // Обличчя з реалістичним об'ємом
+    const g = c.createRadialGradient(x - rx * 0.28, y - ry * 0.25, rx * 0.12, x, y, rx * 1.15);
+    g.addColorStop(0, skinLight);
+    g.addColorStop(0.65, skinMid);
+    g.addColorStop(1, skinDark);
+    c.fillStyle = g;
+    c.beginPath();
+    c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    c.fill();
+
+    // Легка тінь під підборіддям
+    c.strokeStyle = 'rgba(130, 68, 38, 0.28)';
+    c.lineWidth = 2;
+    c.stroke();
+  }
+
+  function drawRealisticEye(c, x, y, r, irisColor = '#4a7a42', open = 1, lookX = 0, lookY = 0) {
+    c.save();
+    // Білок ока
+    c.fillStyle = '#fffaf5';
+    c.beginPath();
+    c.ellipse(x, y, r * 1.15, Math.max(1.5, r * 0.92 * open), 0, 0, Math.PI * 2);
+    c.fill();
+    c.clip();
+
+    // Райдужка
+    const ix = x + lookX * r * 0.35;
+    const iy = y + lookY * r * 0.25;
+    const ig = c.createRadialGradient(ix, iy, r * 0.15, ix, iy, r * 0.65);
+    ig.addColorStop(0, '#1a1a1a');
+    ig.addColorStop(0.45, irisColor);
+    ig.addColorStop(1, '#1a2b20');
+    c.fillStyle = ig;
+    c.beginPath();
+    c.arc(ix, iy, r * 0.62, 0, Math.PI * 2);
+    c.fill();
+
+    // Зіниця
+    c.fillStyle = '#0e0e12';
+    c.beginPath();
+    c.arc(ix, iy, r * 0.3, 0, Math.PI * 2);
+    c.fill();
+
+    // Бліки
+    c.fillStyle = '#ffffff';
+    c.beginPath();
+    c.arc(ix - r * 0.22, iy - r * 0.22, r * 0.18, 0, Math.PI * 2);
+    c.fill();
+    c.beginPath();
+    c.arc(ix + r * 0.16, iy + r * 0.16, r * 0.08, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+
+    // Верхня повіка і вії
+    c.strokeStyle = '#3b2418';
+    c.lineWidth = 2.6;
+    c.lineCap = 'round';
+    c.beginPath();
+    c.ellipse(x, y, r * 1.16, Math.max(1.5, r * 0.94 * open), 0, Math.PI * 1.05, Math.PI * 1.95);
+    c.stroke();
+  }
+
+  function drawBlush(c, x, y, rx, ry, alpha = 0.35) {
+    const g = c.createRadialGradient(x, y, 2, x, y, rx);
+    g.addColorStop(0, `rgba(235, 95, 105, ${alpha})`);
+    g.addColorStop(1, 'rgba(235, 95, 105, 0)');
+    c.fillStyle = g;
+    c.beginPath();
+    c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    c.fill();
+  }
+
+  // ==================== 15 РЕАЛІСТИЧНИХ АНІМОВАНИХ СЦЕН ====================
+  // Всі сцени малюються в нормалізованій системі координат [-240..240, -190..190]
+  const SCENES = {
+    // А — дівчинка плаче
+    'а'(c, t) {
+      // Тепла дитяча кімната з м'яким світлом
+      const bg = c.createRadialGradient(0, -40, 30, 0, 0, 270);
+      bg.addColorStop(0, '#fff0e6');
+      bg.addColorStop(1, '#d6a496');
+      c.fillStyle = bg;
+      c.fillRect(-260, -210, 520, 420);
+
+      const sob = Math.sin(t * 7.5);
+      const bobY = Math.abs(sob) * 5;
+
+      c.save();
+      c.translate(0, bobY);
+
+      // Косички з бантиками
+      [-1, 1].forEach((side) => {
+        c.fillStyle = '#6b3b1e';
+        c.beginPath();
+        c.ellipse(side * 96, 15, 24, 58, side * 0.22, 0, Math.PI * 2);
+        c.fill();
+        // Бантик
+        c.fillStyle = '#e84367';
+        c.beginPath();
+        c.ellipse(side * 84, -36, 18, 11, side * 0.4, 0, Math.PI * 2);
+        c.ellipse(side * 96, -24, 16, 10, -side * 0.4, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = '#ff8aa3';
+        c.beginPath();
+        c.arc(side * 88, -30, 6, 0, Math.PI * 2);
+        c.fill();
+      });
+
+      // Сукенка з комірцем
+      const dressGrad = c.createLinearGradient(0, 80, 0, 200);
+      dressGrad.addColorStop(0, '#f06284');
+      dressGrad.addColorStop(1, '#b02849');
+      c.fillStyle = dressGrad;
+      c.beginPath();
+      c.moveTo(-98, 200);
+      c.quadraticCurveTo(-88, 92, -32, 84);
+      c.lineTo(32, 84);
+      c.quadraticCurveTo(88, 92, 98, 200);
+      c.closePath();
+      c.fill();
+      // Мереживний комірець
+      c.fillStyle = '#fff5ee';
+      c.beginPath();
+      c.ellipse(-22, 96, 26, 14, 0.35, 0, Math.PI * 2);
+      c.ellipse(22, 96, 26, 14, -0.35, 0, Math.PI * 2);
+      c.fill();
+
+      // Голова
+      drawHeadBase(c, 0, -14, 76, 82);
+
+      // Зачіска (чубчик)
+      const hairGrad = c.createLinearGradient(0, -105, 0, -25);
+      hairGrad.addColorStop(0, '#8c522b');
+      hairGrad.addColorStop(1, '#4f2811');
+      c.fillStyle = hairGrad;
+      c.beginPath();
+      c.arc(0, -24, 80, Math.PI * 0.96, Math.PI * 2.04);
+      c.quadraticCurveTo(36, -54, 10, -48);
+      c.quadraticCurveTo(-18, -62, -78, -22);
+      c.closePath();
+      c.fill();
+
+      // Червоні щічки
+      drawBlush(c, -40, 8, 22, 14, 0.55);
+      drawBlush(c, 40, 8, 22, 14, 0.55);
+
+      // Зажмурені очі, що плачуть
+      c.strokeStyle = '#3d2112';
+      c.lineWidth = 4;
+      c.lineCap = 'round';
+      [-28, 28].forEach((ex, i) => {
+        const s = i === 0 ? 1 : -1;
+        c.beginPath();
+        c.moveTo(ex - 16 * s, -22);
+        c.quadraticCurveTo(ex, -12, ex + 14 * s, -24);
+        c.stroke();
+        // Сумні брови будиночком
+        c.lineWidth = 3.5;
+        c.beginPath();
+        c.moveTo(ex - 16 * s, -40);
+        c.lineTo(ex + 14 * s, -48);
+        c.stroke();
+      });
+
+      // Носик
+      c.fillStyle = '#e59a7a';
+      c.beginPath();
+      c.ellipse(0, -2, 7, 5, 0, 0, Math.PI * 2);
+      c.fill();
+
+      // Відкритий ротик (кричить "А-а-а!")
+      const mouthOpen = 24 + Math.abs(sob) * 8;
+      c.fillStyle = '#6e1624';
+      c.beginPath();
+      c.ellipse(0, 32, 23, mouthOpen * 0.85, 0, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = '#e35d70';
+      c.beginPath();
+      c.ellipse(0, 32 + mouthOpen * 0.35, 16, 10, 0, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = '#ffffff';
+      c.beginPath();
+      c.roundRect(-13, 32 - mouthOpen * 0.72, 26, 7, 3);
+      c.fill();
+
+      // Струмки й великі блискучі сльози
+      [-32, 32].forEach((sx, sideIdx) => {
+        const dir = sideIdx === 0 ? -1 : 1;
+        // Блискуча доріжка сліз
+        c.fillStyle = 'rgba(130, 224, 255, 0.55)';
+        c.beginPath();
+        c.ellipse(sx, 8, 7, 26, dir * 0.12, 0, Math.PI * 2);
+        c.fill();
+
+        for (let k = 0; k < 3; k++) {
+          const p = (t * 1.45 + k * 0.33 + sideIdx * 0.15) % 1;
+          const tx = sx + dir * (p * 32 + Math.sin(p * 4) * 5);
+          const ty = -10 + p * 125;
+          const tr = (1 - p * 0.3) * 8;
+          c.fillStyle = '#70ddff';
+          c.beginPath();
+          c.moveTo(tx, ty - tr * 1.4);
+          c.quadraticCurveTo(tx + tr, ty + tr * 0.5, tx, ty + tr);
+          c.quadraticCurveTo(tx - tr, ty + tr * 0.5, tx, ty - tr * 1.4);
+          c.fill();
+          c.fillStyle = '#ffffff';
+          c.beginPath();
+          c.arc(tx - tr * 0.25, ty, tr * 0.25, 0, Math.PI * 2);
+          c.fill();
+        }
+      });
+
+      // Ручка з хустинкою
+      const hx = 64 + Math.sin(t * 7.5) * 4;
+      const hy = 98 + Math.cos(t * 7.5) * 3;
+      c.fillStyle = '#fff7f0';
+      c.beginPath();
+      c.moveTo(hx - 24, hy - 18);
+      c.quadraticCurveTo(hx + 10, hy - 34, hx + 32, hy - 4);
+      c.quadraticCurveTo(hx + 22, hy + 34, hx - 16, hy + 26);
+      c.closePath();
+      c.fill();
+      c.strokeStyle = '#d4b5a5';
+      c.lineWidth = 2;
+      c.stroke();
+
+      c.fillStyle = '#f2b891';
+      c.beginPath();
+      c.arc(hx, hy + 8, 17, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    },
+
+    // Д — хлопчик дрижить від холоду
+    'д'(c, t) {
+      // Зимовий морозний фон
+      const bg = c.createLinearGradient(0, -200, 0, 200);
+      bg.addColorStop(0, '#5a94c7');
+      bg.addColorStop(0.7, '#a7d8f7');
+      bg.addColorStop(1, '#e6f5ff');
+      c.fillStyle = bg;
+      c.fillRect(-260, -210, 520, 420);
+
+      // Снігові кучугури
+      c.fillStyle = '#eef8ff';
+      c.beginPath();
+      c.ellipse(-90, 180, 170, 55, 0, 0, Math.PI * 2);
+      c.ellipse(110, 185, 180, 60, 0, 0, Math.PI * 2);
+      c.fill();
+
+      // Сильне тремтіння
+      const shX = Math.sin(t * 42) * 4.5;
+      const shY = Math.cos(t * 36) * 2.2;
+
+      c.save();
+      c.translate(shX, shY + 12);
+
+      // Пуховик
+      const coatG = c.createLinearGradient(-100, 60, 100, 190);
+      coatG.addColorStop(0, '#2a6cb0');
+      coatG.addColorStop(1, '#153a66');
+      c.fillStyle = coatG;
+      c.beginPath();
+      c.roundRect(-96, 62, 192, 130, 44);
+      c.fill();
+      // Стьобані смуги куртки
+      c.strokeStyle = 'rgba(10, 28, 52, 0.35)';
+      c.lineWidth = 3;
+      [102, 138].forEach((sy) => {
+        c.beginPath();
+        c.moveTo(-88, sy);
+        c.lineTo(88, sy);
+        c.stroke();
+      });
+
+      // Руки обіймають себе від холоду
+      c.fillStyle = '#215891';
+      c.beginPath();
+      c.ellipse(-64, 118, 28, 48, -0.55, 0, Math.PI * 2);
+      c.ellipse(64, 118, 28, 48, 0.55, 0, Math.PI * 2);
+      c.fill();
+      // Рукавички
+      c.fillStyle = '#d9483b';
+      c.beginPath();
+      c.arc(-28, 128, 19, 0, Math.PI * 2);
+      c.arc(28, 128, 19, 0, Math.PI * 2);
+      c.fill();
+
+      // Голова
+      drawHeadBase(c, 0, -18, 68, 72, '#fce3d2', '#ebc1a7', '#c49174');
+
+      // В'язаний шарф
+      c.fillStyle = '#d9483b';
+      c.beginPath();
+      c.roundRect(-64, 42, 128, 36, 16);
+      c.fill();
+      c.fillStyle = '#ffe17d';
+      for (let sx = -46; sx <= 46; sx += 24) {
+        c.fillRect(sx, 42, 8, 36);
+      }
+
+      // Зимова шапка з помпоном
+      const hatG = c.createLinearGradient(0, -130, 0, -35);
+      hatG.addColorStop(0, '#e65545');
+      hatG.addColorStop(1, '#9c2319');
+      c.fillStyle = hatG;
+      c.beginPath();
+      c.arc(0, -40, 74, Math.PI, Math.PI * 2);
+      c.closePath();
+      c.fill();
+      // Відворот шапки
+      c.fillStyle = '#f2f7fc';
+      c.beginPath();
+      c.roundRect(-78, -56, 156, 26, 13);
+      c.fill();
+      // Помпон
+      c.fillStyle = '#ffffff';
+      c.beginPath();
+      c.arc(0, -118, 22, 0, Math.PI * 2);
+      c.fill();
+
+      // Червоний змерзлий ніс і щічки
+      drawBlush(c, -36, -2, 20, 13, 0.65);
+      drawBlush(c, 36, -2, 20, 13, 0.65);
+      c.fillStyle = '#e06363';
+      c.beginPath();
+      c.ellipse(0, -8, 10, 8, 0, 0, Math.PI * 2);
+      c.fill();
+
+      // Очі
+      drawRealisticEye(c, -24, -22, 11, '#3b6ea5', 0.85, 0, 0);
+      drawRealisticEye(c, 24, -22, 11, '#3b6ea5', 0.85, 0, 0);
+      // Тремтячі брови
+      c.strokeStyle = '#4a3222';
+      c.lineWidth = 3.5;
+      c.beginPath();
+      c.moveTo(-38, -36); c.lineTo(-12, -41);
+      c.moveTo(38, -36); c.lineTo(12, -41);
+      c.stroke();
+
+      // Цокаючі зуби
+      const chatter = Math.abs(Math.sin(t * 28)) * 5;
+      c.fillStyle = '#4f1b24';
+      c.beginPath();
+      c.roundRect(-24, 12, 48, 16 + chatter, 8);
+      c.fill();
+      c.fillStyle = '#ffffff';
+      c.fillRect(-20, 13, 40, 6);
+      c.fillRect(-20, 21 + chatter, 40, 6);
+      c.strokeStyle = '#999';
+      c.lineWidth = 1.2;
+      for (let zx = -12; zx <= 12; zx += 8) {
+        c.beginPath();
+        c.moveTo(zx, 13); c.lineTo(zx, 27 + chatter);
+        c.stroke();
+      }
+
+      // Хмарка холодної пари з рота
+      const p = (t * 0.9) % 1;
+      c.fillStyle = `rgba(255, 255, 255, ${(1 - p) * 0.65})`;
+      c.beginPath();
+      c.arc(24 + p * 45, 16 - p * 18, 10 + p * 18, 0, Math.PI * 2);
+      c.arc(38 + p * 58, 10 - p * 22, 8 + p * 15, 0, Math.PI * 2);
+      c.fill();
+
+      c.restore();
+
+      // Лінії тремтіння навколо плечей
+      c.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+      c.lineWidth = 2.5;
+      [-118, 118].forEach((lx) => {
+        const s = lx < 0 ? -1 : 1;
+        c.beginPath();
+        c.arc(lx, 80, 16, s < 0 ? 2.4 : -0.7, s < 0 ? 3.8 : 0.7);
+        c.stroke();
+      });
+
+      // Сніжинки
+      c.fillStyle = 'rgba(255, 255, 255, 0.9)';
+      for (let i = 0; i < 24; i++) {
+        const sx = ((i * 53 + Math.sin(t + i) * 20) % 480) - 240;
+        const sy = ((i * 37 + t * (45 + (i % 4) * 14)) % 390) - 195;
+        c.beginPath();
+        c.arc(sx, sy, 2.5 + (i % 3) * 1.3, 0, Math.PI * 2);
+        c.fill();
+      }
+    },
+
+    // К — автомат на ніжках стріляє
+    'к'(c, t) {
+      // Доріжка на полігоні / галявині
+      const bg = c.createLinearGradient(0, -200, 0, 200);
+      bg.addColorStop(0, '#c8e4f5');
+      bg.addColorStop(0.65, '#f0e2c4');
+      bg.addColorStop(0.66, '#87a862');
+      bg.addColorStop(1, '#58753b');
+      c.fillStyle = bg;
+      c.fillRect(-260, -210, 520, 420);
+
+      // Цикл пострілу (віддача)
+      const firePhase = (t * 5.2) % 1;
+      const recoil = firePhase < 0.25 ? Math.sin(firePhase * Math.PI * 4) * 14 : 0;
+      const step = Math.sin(t * 7.5);
+
+      c.save();
+      c.translate(-25 - recoil, 10);
+
+      // Тінь на землі
+      c.fillStyle = 'rgba(30, 45, 20, 0.35)';
+      c.beginPath();
+      c.ellipse(10, 128, 95, 16, 0, 0, Math.PI * 2);
+      c.fill();
+
+      // Дві веселі ніжки в кедах
+      [-1, 1].forEach((leg) => {
+        const lx = leg === -1 ? -28 : 34;
+        const lift = leg === -1 ? Math.max(0, step) * 14 : Math.max(0, -step) * 14;
+        const swing = leg === -1 ? step * 10 : -step * 10;
+
+        // Нога
+        c.strokeStyle = '#3d454d';
+        c.lineWidth = 14;
+        c.lineCap = 'round';
+        c.beginPath();
+        c.moveTo(lx, 36);
+        c.quadraticCurveTo(lx + swing * 0.5, 78, lx + swing, 108 - lift);
+        c.stroke();
+
+        // Кед
+        c.save();
+        c.translate(lx + swing, 114 - lift);
+        c.fillStyle = '#d93829';
+        c.beginPath();
+        c.ellipse(10, 0, 26, 13, 0, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = '#fff8eb';
+        c.beginPath();
+        c.roundRect(-16, 6, 52, 7, 3);
+        c.fill();
+        c.beginPath();
+        c.arc(28, 2, 8, 0, Math.PI * 2);
+        c.fill();
+        c.restore();
+      });
+
+      // Дерев'яний приклад
+      const woodG = c.createLinearGradient(-150, -10, -70, 50);
+      woodG.addColorStop(0, '#c47a3b');
+      woodG.addColorStop(0.5, '#8c4e1f');
+      woodG.addColorStop(1, '#542c0e');
+      c.fillStyle = woodG;
+      c.beginPath();
+      c.moveTo(-70, -12);
+      c.lineTo(-152, 0);
+      c.lineTo(-156, 44);
+      c.lineTo(-68, 26);
+      c.closePath();
+      c.fill();
+
+      // Металевий корпус автомата
+      const metG = c.createLinearGradient(0, -34, 0, 34);
+      metG.addColorStop(0, '#7c8894');
+      metG.addColorStop(0.45, '#465059');
+      metG.addColorStop(1, '#252b30');
+      c.fillStyle = metG;
+      c.beginPath();
+      c.roundRect(-75, -26, 165, 56, 10);
+      c.fill();
+
+      // Дерев'яна цівка
+      c.fillStyle = woodG;
+      c.beginPath();
+      c.roundRect(72, -16, 58, 30, 6);
+      c.fill();
+
+      // Дуло і мушка
+      c.fillStyle = '#333b42';
+      c.fillRect(126, -10, 62, 16);
+      c.fillRect(174, -24, 7, 16);
+
+      // Ріжок-магазин (вигнутий)
+      c.fillStyle = '#b85c24';
+      c.beginPath();
+      c.moveTo(28, 26);
+      c.quadraticCurveTo(36, 72, 62, 92);
+      c.lineTo(86, 80);
+      c.quadraticCurveTo(64, 58, 56, 26);
+      c.closePath();
+      c.fill();
+      c.strokeStyle = '#5c2b0e';
+      c.lineWidth = 2;
+      c.stroke();
+
+      // Заклепки та деталі корпусу
+      c.fillStyle = '#b0bcc7';
+      [-55, -20, 45, 72].forEach((rx) => {
+        c.beginPath();
+        c.arc(rx, 0, 3.5, 0, Math.PI * 2);
+        c.fill();
+      });
+
+      // Яскравий спалах пострілу і димок
+      if (firePhase < 0.35) {
+        const sc = 1 - firePhase / 0.35;
+        c.save();
+        c.translate(194, -2);
+        c.scale(sc * 1.15, sc * 1.15);
+        c.fillStyle = '#ff6a1a';
+        c.beginPath();
+        c.moveTo(0, 0);
+        c.lineTo(28, -24); c.lineTo(22, -6);
+        c.lineTo(58, 0);
+        c.lineTo(22, 6); c.lineTo(28, 24);
+        c.closePath();
+        c.fill();
+        c.fillStyle = '#fff275';
+        c.beginPath();
+        c.ellipse(18, 0, 18, 9, 0, 0, Math.PI * 2);
+        c.fill();
+        c.restore();
+      }
+      // Кільце диму, що летить вперед
+      const sm = firePhase;
+      c.strokeStyle = `rgba(255, 255, 255, ${(1 - sm) * 0.7})`;
+      c.lineWidth = 4;
+      c.beginPath();
+      c.ellipse(196 + sm * 55, -2 - sm * 12, 6 + sm * 8, 12 + sm * 16, 0, 0, Math.PI * 2);
+      c.stroke();
+
+      c.restore();
+    },
+
+    // Л — гірка
+    'л'(c, t) {
+      // Сонячний парк
+      const sky = c.createLinearGradient(0, -200, 0, 100);
+      sky.addColorStop(0, '#5eb8f2');
+      sky.addColorStop(1, '#c7eeff');
+      c.fillStyle = sky;
+      c.fillRect(-260, -210, 520, 320);
+
+      // Хмаринки
+      c.fillStyle = 'rgba(255,255,255,0.88)';
+      const clX = (t * 14) % 520 - 260;
+      c.beginPath();
+      c.arc(clX, -130, 26, 0, Math.PI * 2);
+      c.arc(clX + 26, -135, 32, 0, Math.PI * 2);
+      c.arc(clX + 54, -128, 24, 0, Math.PI * 2);
+      c.fill();
+
+      // Зелена галявина і пісочниця внизу
+      const grass = c.createLinearGradient(0, 80, 0, 200);
+      grass.addColorStop(0, '#6bc458');
+      grass.addColorStop(1, '#398033');
+      c.fillStyle = grass;
+      c.fillRect(-260, 85, 520, 130);
+
+      c.fillStyle = '#f2d394';
+      c.beginPath();
+      c.ellipse(90, 145, 115, 28, 0, 0, Math.PI * 2);
+      c.fill();
+
+      // Тінь під гіркою
+      c.fillStyle = 'rgba(30, 65, 25, 0.28)';
+      c.beginPath();
+      c.ellipse(-10, 144, 155, 18, 0, 0, Math.PI * 2);
+      c.fill();
+
+      // Драбинка гірки (зліва)
+      c.strokeStyle = '#cc3d2b';
+      c.lineWidth = 10;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(-145, 140); c.lineTo(-75, -88);
+      c.moveTo(-110, 140); c.lineTo(-42, -88);
+      c.stroke();
+
+      // Сходинки
+      c.strokeStyle = '#ffce45';
+      c.lineWidth = 7;
+      for (let i = 0; i < 6; i++) {
+        const u = 0.14 + i * 0.15;
+        const x1 = -145 + u * 70;
+        const y1 = 140 - u * 228;
+        c.beginPath();
+        c.moveTo(x1, y1);
+        c.lineTo(x1 + 35, y1);
+        c.stroke();
+      }
+
+      // Опорний стовп і майданчик зверху
+      c.strokeStyle = '#2d7cc4';
+      c.lineWidth = 11;
+      c.beginPath();
+      c.moveTo(-42, -88); c.lineTo(-42, 138);
+      c.stroke();
+
+      c.fillStyle = '#e84c38';
+      c.beginPath();
+      c.roundRect(-84, -96, 62, 16, 6);
+      c.fill();
+
+      // Перила зверху
+      c.strokeStyle = '#ffce45';
+      c.lineWidth = 7;
+      c.beginPath();
+      c.moveTo(-78, -94);
+      c.quadraticCurveTo(-78, -138, -45, -138);
+      c.quadraticCurveTo(-22, -138, -22, -94);
+      c.stroke();
+
+      // Металевий вигнутий спуск гірки (реалістичний градієнт)
+      const slideGrad = c.createLinearGradient(-30, -90, 175, 140);
+      slideGrad.addColorStop(0, '#eef7ff');
+      slideGrad.addColorStop(0.4, '#a6c1d6');
+      slideGrad.addColorStop(0.7, '#d8ebfa');
+      slideGrad.addColorStop(1, '#7a9ab5');
+
+      // Бортик дальній
+      c.strokeStyle = '#2d7cc4';
+      c.lineWidth = 22;
+      c.beginPath();
+      c.moveTo(-36, -86);
+      c.bezierCurveTo(25, -80, 65, 95, 168, 128);
+      c.stroke();
+
+      // Блискуча поверхня спуску
+      c.strokeStyle = slideGrad;
+      c.lineWidth = 34;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(-34, -80);
+      c.bezierCurveTo(26, -74, 64, 100, 165, 132);
+      c.stroke();
+
+      // Передній кольоровий бортик
+      c.strokeStyle = '#ff9f29';
+      c.lineWidth = 11;
+      c.beginPath();
+      c.moveTo(-38, -68);
+      c.bezierCurveTo(20, -60, 56, 112, 162, 144);
+      c.stroke();
+
+      // Сонячний блік / м'ячик, що весело котиться з гірки!
+      const u = (t * 0.65) % 1;
+      const omt = 1 - u;
+      const bx = omt*omt*omt*(-34) + 3*omt*omt*u*(26) + 3*omt*u*u*(64) + u*u*u*(165);
+      const by = omt*omt*omt*(-80) + 3*omt*omt*u*(-74) + 3*omt*u*u*(100) + u*u*u*(132) - 18;
+
+      const ballG = c.createRadialGradient(bx - 5, by - 5, 2, bx, by, 18);
+      ballG.addColorStop(0, '#fff4a3');
+      ballG.addColorStop(0.5, '#ff4d6d');
+      ballG.addColorStop(1, '#9e1330');
+      c.fillStyle = ballG;
+      c.beginPath();
+      c.arc(bx, by, 17, 0, Math.PI * 2);
+      c.fill();
+      drawSparkle(c, bx - 6, by - 6, 7, '#ffffff');
+    },
+
+    // М — дідусь думає
+    'м'(c, t) {
+      // Затишна вітальня з книжковими полицями
+      const bg = c.createRadialGradient(0, -30, 20, 0, 0, 270);
+      bg.addColorStop(0, '#f5e2c4');
+      bg.addColorStop(1, '#a87d51');
+      c.fillStyle = bg;
+      c.fillRect(-260, -210, 520, 420);
+
+      const nod = Math.sin(t * 1.8) * 3;
+      c.save();
+      c.translate(0, nod);
+
+      // Теплий в'язаний кардиган і сорочка
+      const cardG = c.createLinearGradient(0, 75, 0, 200);
+      cardG.addColorStop(0, '#6e8260');
+      cardG.addColorStop(1, '#3d4d34');
+      c.fillStyle = cardG;
+      c.beginPath();
+      c.moveTo(-115, 200);
+      c.quadraticCurveTo(-100, 86, -34, 78);
+      c.lineTo(34, 78);
+      c.quadraticCurveTo(100, 86, 115, 200);
+      c.closePath();
+      c.fill();
+      // Комірець сорочки
+      c.fillStyle = '#f2e8d5';
+      c.beginPath();
+      c.moveTo(-26, 78); c.lineTo(0, 128); c.lineTo(26, 78);
+      c.closePath();
+      c.fill();
+
+      // Голова дідуся
+      drawHeadBase(c, 0, -18, 72, 82, '#fae0c8', '#e6b895', '#bd8660');
+
+      // Сиве волосся по боках
+      c.fillStyle = '#e3e7ed';
+      c.beginPath();
+      c.arc(-66, -32, 24, 0, Math.PI * 2);
+      c.arc(66, -32, 24, 0, Math.PI * 2);
+      c.arc(-52, -62, 22, 0, Math.PI * 2);
+      c.arc(52, -62, 22, 0, Math.PI * 2);
+      c.fill();
+
+      // Зморшки на лобі (думає)
+      c.strokeStyle = 'rgba(150, 95, 65, 0.4)';
+      c.lineWidth = 2;
+      [-70, -61].forEach((wy) => {
+        c.beginPath();
+        c.moveTo(-26, wy);
+        c.quadraticCurveTo(0, wy - 4, 26, wy);
+        c.stroke();
+      });
+
+      // Очі дивляться вгору-вбік у роздумах
+      const look = Math.sin(t * 1.1) * 0.6;
+      drawRealisticEye(c, -26, -24, 11, '#58788c', 0.9, look, -0.55);
+      drawRealisticEye(c, 26, -24, 11, '#58788c', 0.9, look, -0.55);
+
+      // Круглі золоті окуляри
+      c.strokeStyle = '#c49638';
+      c.lineWidth = 3;
+      c.beginPath();
+      c.arc(-26, -24, 20, 0, Math.PI * 2);
+      c.stroke();
+      c.beginPath();
+      c.arc(26, -24, 20, 0, Math.PI * 2);
+      c.stroke();
+      c.beginPath();
+      c.moveTo(-6, -24); c.lineTo(6, -24);
+      c.stroke();
+
+      // Пишні сиві брови
+      c.fillStyle = '#dce2ea';
+      c.beginPath();
+      c.ellipse(-26, -46, 20, 7, -0.15, 0, Math.PI * 2);
+      c.ellipse(26, -49, 20, 7, 0.25, 0, Math.PI * 2);
+      c.fill();
+
+      // Ніс
+      c.fillStyle = '#d99e77';
+      c.beginPath();
+      c.ellipse(0, -4, 11, 13, 0, 0, Math.PI * 2);
+      c.fill();
+
+      // Пишні сиві вуса і акуратна борідка
+      c.fillStyle = '#e6ebf0';
+      c.beginPath();
+      c.ellipse(-20, 16, 24, 11, -0.18, 0, Math.PI * 2);
+      c.ellipse(20, 16, 24, 11, 0.18, 0, Math.PI * 2);
+      c.fill();
+      c.beginPath();
+      c.arc(0, 44, 34, 0, Math.PI);
+      c.fill();
+
+      // Рука задумливо погладжує підборіддя
+      const strokeX = Math.sin(t * 2.6) * 5;
+      c.fillStyle = '#e6b895';
+      c.beginPath();
+      c.ellipse(38 + strokeX, 68, 22, 16, -0.35, 0, Math.PI * 2);
+      c.fill();
+      // Пальці на підборідді
+      for (let f = 0; f < 3; f++) {
+        c.beginPath();
+        c.ellipse(18 + strokeX, 58 + f * 9, 14, 5.5, 0.1, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.restore();
+
+      // Хмарки думок, що плавно спливають угору
+      [0, 1, 2].forEach((i) => {
+        const fl = Math.sin(t * 2.2 + i) * 4;
+        const r = 7 + i * 7;
+        const bx = 92 + i * 24;
+        const by = -62 - i * 32 + fl;
+        c.fillStyle = 'rgba(255, 250, 235, 0.85)';
+        c.beginPath();
+        c.arc(bx, by, r, 0, Math.PI * 2);
+        c.fill();
+      });
+      // Лампочка ідеї в найбільшій хмарці
+      const glow = 0.7 + 0.3 * Math.sin(t * 3.5);
+      c.fillStyle = `rgba(255, 220, 90, ${glow})`;
+      c.beginPath();
+      c.arc(140, -126 + Math.sin(t * 2.2 + 2) * 4, 11, 0, Math.PI * 2);
+      c.fill();
+    },
+
+    // Н — дядя підняв руки вгору і свариться
+    'н'(c, t) {
+      const bg = c.createRadialGradient(0, -20, 20, 0, 0, 270);
+      bg.addColorStop(0, '#fae0c5');
+      bg.addColorStop(1, '#bd7b57');
+      c.fillStyle = bg;
+      c.fillRect(-260, -210, 520, 420);
+
+      const wave = Math.sin(t * 9.5);
+      const shake = Math.sin(t * 14) * 2.5;
+
+      c.save();
+      c.translate(shake, 16);
+
+      // Підняті вгору руки, що активно розмахують
+      [-1, 1].forEach((side) => {
+        c.save();
+        c.translate(side * 72, 68);
+        c.rotate(side * (-0.35 + wave * 0.18));
+        // Рукав сорочки
+        c.fillStyle = '#3d6b8c';
+        c.beginPath();
+        c.roundRect(-20, -125, 40, 128, 18);
+        c.fill();
+        // Кисть піднята вгору
+        c.fillStyle = '#e8b38e';
+        c.beginPath();
+        c.ellipse(0, -138, 22, 24, 0, 0, Math.PI * 2);
+        c.fill();
+        // Розчепірені пальці
+        for (let f = -1.5; f <= 1.5; f += 1) {
+          c.beginPath();
+          c.roundRect(f * 10 - 4, -170, 8, 26, 4);
+          c.fill();
+        }
+        c.restore();
+      });
+
+      // Тулуб у сорочці та жилетці
+      c.fillStyle = '#3d6b8c';
+      c.beginPath();
+      c.moveTo(-88, 190);
+      c.quadraticCurveTo(-82, 74, -30, 68);
+      c.lineTo(30, 68);
+      c.quadraticCurveTo(82, 74, 88, 190);
+      c.closePath();
+      c.fill();
+      c.fillStyle = '#6b4228';
+      c.beginPath();
+      c.moveTo(-66, 190); c.lineTo(-56, 76); c.lineTo(-16, 124); c.lineTo(16, 124);
+      c.lineTo(56, 76); c.lineTo(66, 190);
+      c.closePath();
+      c.fill();
+
+      // Голова
+      drawHeadBase(c, 0, -18, 66, 74, '#f7d2b4', '#e3a681', '#ba7752');
+
+      // Волосся
+      c.fillStyle = '#3d2415';
+      c.beginPath();
+      c.arc(0, -34, 68, Math.PI * 1.05, Math.PI * 1.95);
+      c.lineTo(60, -40);
+      c.quadraticCurveTo(0, -68, -60, -40);
+      c.closePath();
+      c.fill();
+
+      // Сердиті очі та насуплені брови
+      drawRealisticEye(c, -23, -24, 11, '#523b28', 0.92, 0, 0);
+      drawRealisticEye(c, 23, -24, 11, '#523b28', 0.92, 0, 0);
+      c.strokeStyle = '#2e1a0e';
+      c.lineWidth = 6;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(-40, -44); c.lineTo(-8, -32);
+      c.moveTo(40, -44); c.lineTo(8, -32);
+      c.stroke();
+
+      // Вуса
+      c.fillStyle = '#3d2415';
+      c.beginPath();
+      c.ellipse(-16, 8, 22, 8, -0.2, 0, Math.PI * 2);
+      c.ellipse(16, 8, 22, 8, 0.2, 0, Math.PI * 2);
+      c.fill();
+
+      // Відкритий рот — свариться
+      const talk = 12 + Math.abs(wave) * 12;
+      c.fillStyle = '#5e141e';
+      c.beginPath();
+      c.ellipse(0, 26, 20, talk * 0.75, 0, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = '#ffffff';
+      c.fillRect(-13, 26 - talk * 0.65, 26, 5);
+
+      // Експресивні блискавки обурення над головою
+      c.strokeStyle = '#ffdf4d';
+      c.lineWidth = 4;
+      [-45, 0, 45].forEach((lx, i) => {
+        const pop = Math.sin(t * 10 + i) * 5;
+        c.beginPath();
+        c.moveTo(lx, -106 + pop);
+        c.lineTo(lx + (i - 1) * 14, -126 + pop);
+        c.stroke();
+      });
+
+      c.restore();
+    },
+
+    // П — чайник пихтить
+    'п'(c, t) {
+      // Затишна кухня з плиткою
+      const bg = c.createLinearGradient(0, -200, 0, 200);
+      bg.addColorStop(0, '#f7e6ca');
+      bg.addColorStop(0.72, '#dfc092');
+      bg.addColorStop(0.73, '#4f555e');
+      bg.addColorStop(1, '#2b2f36');
+      c.fillStyle = bg;
+      c.fillRect(-260, -210, 520, 420);
+
+      // Сітка кахлів на фоні
+      c.strokeStyle = 'rgba(130, 95, 60, 0.16)';
+      c.lineWidth = 2;
+      for (let x = -240; x <= 240; x += 60) {
+        c.beginPath(); c.moveTo(x, -210); c.lineTo(x, 85); c.stroke();
+      }
+      for (let y = -180; y <= 85; y += 60) {
+        c.beginPath(); c.moveTo(-260, y); c.lineTo(260, y); c.stroke();
+      }
+
+      // Конфорка і синє полум'я газу
+      c.fillStyle = '#1f2329';
+      c.beginPath();
+      c.ellipse(0, 132, 95, 16, 0, 0, Math.PI * 2);
+      c.fill();
+      for (let i = -5; i <= 5; i++) {
+        const fl = 14 + Math.sin(t * 18 + i * 1.4) * 5;
+        c.fillStyle = '#3db5ff';
+        c.beginPath();
+        c.ellipse(i * 15, 122, 6, fl, 0, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = '#d9f4ff';
+        c.beginPath();
+        c.ellipse(i * 15, 125, 3, fl * 0.5, 0, 0, Math.PI * 2);
+        c.fill();
+      }
+
+      const puff = Math.sin(t * 14);
+      const rattle = Math.abs(puff) * 5;
+
+      c.save();
+      c.translate(Math.sin(t * 22) * 1.5, 10);
+
+      // Ручка чайника (дуга зверху)
+      c.strokeStyle = '#29221e';
+      c.lineWidth = 14;
+      c.beginPath();
+      c.arc(0, -14, 96, Math.PI * 1.12, Math.PI * 1.88);
+      c.stroke();
+
+      // Носик чайника (праворуч)
+      const spoutG = c.createLinearGradient(60, -40, 145, 30);
+      spoutG.addColorStop(0, '#e8483c');
+      spoutG.addColorStop(1, '#8c1a14');
+      c.fillStyle = spoutG;
+      c.beginPath();
+      c.moveTo(74, 45);
+      c.quadraticCurveTo(132, 28, 152, -34);
+      c.lineTo(132, -40);
+      c.quadraticCurveTo(110, 4, 68, 8);
+      c.closePath();
+      c.fill();
+
+      // Корпус емальованого чайника
+      const bodyG = c.createRadialGradient(-34, -10, 14, 0, 26, 112);
+      bodyG.addColorStop(0, '#ff8e80');
+      bodyG.addColorStop(0.45, '#db382c');
+      bodyG.addColorStop(1, '#78130d');
+      c.fillStyle = bodyG;
+      c.beginPath();
+      c.moveTo(-72, -34);
+      c.bezierCurveTo(-114, 24, -106, 102, -74, 108);
+      c.lineTo(74, 108);
+      c.bezierCurveTo(106, 102, 114, 24, 72, -34);
+      c.closePath();
+      c.fill();
+
+      // Горошок на чайнику і глянцевий блік
+      c.fillStyle = 'rgba(255, 244, 224, 0.8)';
+      [[-45, 34], [0, 56], [46, 28], [-22, 78], [32, 76]].forEach(([dx, dy]) => {
+        c.beginPath();
+        c.arc(dx, dy, 9, 0, Math.PI * 2);
+        c.fill();
+      });
+      c.fillStyle = 'rgba(255, 255, 255, 0.28)';
+      c.beginPath();
+      c.ellipse(-42, 14, 16, 42, 0.2, 0, Math.PI * 2);
+      c.fill();
+
+      // Кришка, що підстрибує від пари!
+      c.save();
+      c.translate(0, -rattle);
+      c.rotate(Math.sin(t * 18) * 0.06);
+      c.fillStyle = '#c42b21';
+      c.beginPath();
+      c.ellipse(0, -34, 62, 15, 0, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = '#29221e';
+      c.beginPath();
+      c.arc(0, -52, 14, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+
+      // Клуби білої пари з носика і з-під кришки
+      for (let i = 0; i < 6; i++) {
+        const p = (t * 1.1 + i / 6) % 1;
+        const sx = 144 + p * 65 + Math.sin(p * 6 + i) * 10;
+        const sy = -42 - p * 115;
+        const sr = 10 + p * 30;
+        c.fillStyle = `rgba(255, 255, 255, ${(1 - p) * 0.78})`;
+        c.beginPath();
+        c.arc(sx, sy, sr, 0, Math.PI * 2);
+        c.fill();
+      }
+      for (let i = 0; i < 3; i++) {
+        const p = (t * 1.3 + i / 3) % 1;
+        c.fillStyle = `rgba(255, 255, 255, ${(1 - p) * 0.55})`;
+        c.beginPath();
+        c.arc((i - 1) * 35, -45 - p * 65, 8 + p * 18, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.restore();
+    },
+
+    // Р — тигр
+    'р'(c, t) {
+      // Джунглі з тропічним листям
+      const bg = c.createRadialGradient(0, -20, 25, 0, 0, 270);
+      bg.addColorStop(0, '#72bd66');
+      bg.addColorStop(1, '#1c4a26');
+      c.fillStyle = bg;
+      c.fillRect(-260, -210, 520, 420);
+
+      // Листя по краях
+      c.fillStyle = '#194520';
+      for (let i = 0; i < 8; i++) {
+        const ang = (Math.PI * 2 * i) / 8 + Math.sin(t * 1.2 + i) * 0.05;
+        c.save();
+        c.translate(Math.cos(ang) * 210, Math.sin(ang) * 165);
+        c.rotate(ang);
+        c.beginPath();
+        c.ellipse(0, 0, 72, 24, 0, 0, Math.PI * 2);
+        c.fill();
+        c.restore();
+      }
+
+      const roar = (Math.sin(t * 3.8) + 1) * 0.5;
+      const lunge = 1 + roar * 0.05;
+
+      c.save();
+      c.scale(lunge, lunge);
+      c.translate(0, 8);
+
+      // Вуха тигра
+      [-1, 1].forEach((side) => {
+        c.fillStyle = '#e07a19';
+        c.beginPath();
+        c.arc(side * 86, -82, 32, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = '#24180f';
+        c.beginPath();
+        c.arc(side * 90, -84, 24, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = '#ffe5c4';
+        c.beginPath();
+        c.arc(side * 82, -78, 15, 0, Math.PI * 2);
+        c.fill();
+      });
+
+      // Пишні бакенбарди та голова
+      const furG = c.createRadialGradient(0, -24, 18, 0, 0, 128);
+      furG.addColorStop(0, '#ffae42');
+      furG.addColorStop(0.65, '#e36f12');
+      furG.addColorStop(1, '#993d04');
+      c.fillStyle = furG;
+      c.beginPath();
+      c.ellipse(0, -4, 112, 98, 0, 0, Math.PI * 2);
+      c.fill();
+
+      // Білі щоки-бакенбарди
+      c.fillStyle = '#fff5e6';
+      c.beginPath();
+      c.ellipse(-68, 22, 46, 36, -0.25, 0, Math.PI * 2);
+      c.ellipse(68, 22, 46, 36, 0.25, 0, Math.PI * 2);
+      c.fill();
+
+      // Реалістичні чорні смуги тигра
+      c.fillStyle = '#1f150e';
+      // На лобі
+      [-26, 0, 26].forEach((sx, i) => {
+        c.beginPath();
+        c.moveTo(sx - 8, -94 + Math.abs(i - 1) * 6);
+        c.lineTo(sx + 8, -94 + Math.abs(i - 1) * 6);
+        c.lineTo(sx, -50);
+        c.closePath();
+        c.fill();
+      });
+      // По боках голови
+      [-1, 1].forEach((side) => {
+        [[-38, -28], [-10, -2], [18, 26]].forEach(([y1, y2]) => {
+          c.beginPath();
+          c.moveTo(side * 108, y1);
+          c.lineTo(side * 64, (y1 + y2) * 0.5);
+          c.lineTo(side * 105, y2);
+          c.closePath();
+          c.fill();
+        });
+      });
+
+      // Бурштинові очі
+      drawRealisticEye(c, -40, -28, 15, '#e69f12', 0.9, 0, 0);
+      drawRealisticEye(c, 40, -28, 15, '#e69f12', 0.9, 0, 0);
+
+      // Паща, що гарчить ("Р-р-р!")
+      const jawOpen = 22 + roar * 26;
+      c.fillStyle = '#4f0c14';
+      c.beginPath();
+      c.ellipse(0, 42 + roar * 8, 42, jawOpen, 0, 0, Math.PI * 2);
+      c.fill();
+      // Язик
+      c.fillStyle = '#e8687a';
+      c.beginPath();
+      c.ellipse(0, 46 + jawOpen * 0.5, 24, 14, 0, 0, Math.PI * 2);
+      c.fill();
+      // Гострі ікла
+      c.fillStyle = '#fffdf5';
+      [-26, 26].forEach((fx) => {
+        c.beginPath();
+        c.moveTo(fx - 7, 26); c.lineTo(fx + 7, 26); c.lineTo(fx, 48 + roar * 4);
+        c.closePath();
+        c.fill();
+        c.beginPath();
+        c.moveTo(fx - 6, 56 + jawOpen * 0.65); c.lineTo(fx + 6, 56 + jawOpen * 0.65); c.lineTo(fx, 38 + jawOpen * 0.65);
+        c.closePath();
+        c.fill();
+      });
+
+      // Мордочка і рожевий ніс
+      c.fillStyle = '#fff5e6';
+      c.beginPath();
+      c.ellipse(-22, 18, 26, 19, 0, 0, Math.PI * 2);
+      c.ellipse(22, 18, 26, 19, 0, 0, Math.PI * 2);
+      c.fill();
+
+      c.fillStyle = '#d96b75';
+      c.beginPath();
+      c.moveTo(-22, -4);
+      c.quadraticCurveTo(0, -12, 22, -4);
+      c.lineTo(0, 18);
+      c.closePath();
+      c.fill();
+
+      // Довгі вуса
+      c.strokeStyle = 'rgba(255, 250, 240, 0.85)';
+      c.lineWidth = 2.2;
+      [-1, 1].forEach((side) => {
+        [-4, 6, 16].forEach((wy) => {
+          c.beginPath();
+          c.moveTo(side * 34, 14 + wy * 0.4);
+          c.quadraticCurveTo(side * 85, 8 + wy, side * 124, 18 + wy * 1.4);
+          c.stroke();
+        });
+      });
+
+      c.restore();
+    },
+
+    // С — повітряна кулька здувається
+    'с'(c, t) {
+      // Блакитне небо з хмарами
+      const bg = c.createLinearGradient(0, -200, 0, 200);
+      bg.addColorStop(0, '#62bdf5');
+      bg.addColorStop(1, '#d1f2ff');
+      c.fillStyle = bg;
+      c.fillRect(-260, -210, 520, 420);
+
+      // Цикл здування кульки
+      const cycle = (t * 0.55) % 1;
+      const deflate = Math.min(1, cycle * 1.25);
+      const scale = 1.05 - deflate * 0.45;
+      const wobbleX = Math.sin(t * 22) * (4 + deflate * 12);
+      const wobbleY = Math.cos(t * 19) * (3 + deflate * 10);
+      const rot = -0.35 + Math.sin(t * 16) * (0.08 + deflate * 0.14);
+
+      c.save();
+      c.translate(-15 + wobbleX - deflate * 20, -15 + wobbleY - deflate * 15);
+      c.rotate(rot);
+      c.scale(scale, scale);
+
+      // Хвостик кульки (відкритий, звідки виходить повітря)
+      c.fillStyle = '#c4165c';
+      c.beginPath();
+      c.moveTo(-12, 92);
+      c.lineTo(12, 92);
+      c.lineTo(22, 114);
+      c.lineTo(-22, 114);
+      c.closePath();
+      c.fill();
+
+      // Глянцева латексна кулька
+      const bGrad = c.createRadialGradient(-34, -38, 12, 0, 0, 118);
+      bGrad.addColorStop(0, '#ffb3cf');
+      bGrad.addColorStop(0.35, '#ff4086');
+      bGrad.addColorStop(0.8, '#c91258');
+      bGrad.addColorStop(1, '#750631');
+      c.fillStyle = bGrad;
+      c.beginPath();
+      c.moveTo(0, -102);
+      c.bezierCurveTo(92, -102, 102, 24, 0, 96);
+      c.bezierCurveTo(-102, 24, -92, -102, 0, -102);
+      c.fill();
+
+      // Зморшки здування
+      if (deflate > 0.3) {
+        c.strokeStyle = `rgba(115, 6, 49, ${(deflate - 0.3) * 0.6})`;
+        c.lineWidth = 3;
+        c.beginPath();
+        c.arc(28, 16, 38, 0.3, 1.5);
+        c.stroke();
+      }
+
+      // Реалістичний блік на латексі
+      c.fillStyle = 'rgba(255, 255, 255, 0.48)';
+      c.beginPath();
+      c.ellipse(-36, -34, 18, 38, 0.42, 0, Math.PI * 2);
+      c.fill();
+      c.beginPath();
+      c.arc(-18, -68, 7, 0, Math.PI * 2);
+      c.fill();
+
+      // Струмені повітря "сссс!", що вириваються з хвостика
+      for (let i = 0; i < 5; i++) {
+        const p = (t * 2.4 + i / 5) % 1;
+        const spread = (i - 2) * 14;
+        c.strokeStyle = `rgba(255, 255, 255, ${(1 - p) * 0.85})`;
+        c.lineWidth = 3.5;
+        c.lineCap = 'round';
+        c.beginPath();
+        c.moveTo(spread * 0.3, 118 + p * 35);
+        c.quadraticCurveTo(spread * 0.9, 138 + p * 65, spread * 1.3, 158 + p * 95);
+        c.stroke();
+      }
+      c.restore();
+    },
+
+    // Т — молоточок стучить
+    'т'(c, t) {
+      // Світла столярна майстерня
+      const bg = c.createRadialGradient(0, -30, 20, 0, 0, 270);
+      bg.addColorStop(0, '#f7e5c6');
+      bg.addColorStop(1, '#ba8e5c');
+      c.fillStyle = bg;
+      c.fillRect(-260, -210, 520, 420);
+
+      // Дубовий брусок внизу
+      const wood = c.createLinearGradient(0, 75, 0, 175);
+      wood.addColorStop(0, '#c9894b');
+      wood.addColorStop(0.25, '#9e622b');
+      wood.addColorStop(1, '#5e3411');
+      c.fillStyle = wood;
+      c.beginPath();
+      c.roundRect(-195, 76, 390, 96, 12);
+      c.fill();
+      // Верхня грань бруска
+      c.fillStyle = '#deb078';
+      c.beginPath();
+      c.roundRect(-195, 68, 390, 24, 10);
+      c.fill();
+
+      // Ритмічний удар молотка
+      const cycle = (t * 2.8) % 1;
+      const swing = cycle < 0.7 ? Math.sin((cycle / 0.7) * Math.PI * 0.5) : Math.cos(((cycle - 0.7) / 0.3) * Math.PI * 0.5);
+      const impact = cycle > 0.88 || cycle < 0.08 ? 1 : 0;
+
+      // Блискучий цвях у бруску
+      const nailY = 12 + impact * 5;
+      c.fillStyle = '#7c8894';
+      c.fillRect(-6, nailY, 12, 66 - nailY + 8);
+      c.fillStyle = '#c4d0db';
+      c.beginPath();
+      c.ellipse(0, nailY, 20, 6, 0, 0, Math.PI * 2);
+      c.fill();
+
+      // Молоточок
+      c.save();
+      c.translate(145, 70);
+      c.rotate(-0.18 + swing * 0.85);
+
+      // Дерев'яна ручка
+      const hGrad = c.createLinearGradient(-150, -12, -150, 12);
+      hGrad.addColorStop(0, '#f0be7a');
+      hGrad.addColorStop(0.5, '#c9863c');
+      hGrad.addColorStop(1, '#784616');
+      c.fillStyle = hGrad;
+      c.beginPath();
+      c.roundRect(-165, -13, 195, 26, 12);
+      c.fill();
+
+      // Сталева головка молотка
+      const steel = c.createLinearGradient(-160, -70, -160, 48);
+      steel.addColorStop(0, '#d5e0eb');
+      steel.addColorStop(0.4, '#73818f');
+      steel.addColorStop(1, '#363f47');
+      c.fillStyle = steel;
+      c.beginPath();
+      c.roundRect(-182, -52, 46, 104, 8);
+      c.fill();
+      // Бойок знизу
+      c.fillStyle = '#b4c2cf';
+      c.beginPath();
+      c.roundRect(-188, 38, 58, 18, 5);
+      c.fill();
+      // Гвоздодер зверху
+      c.fillStyle = '#5c6875';
+      c.beginPath();
+      c.moveTo(-180, -48);
+      c.quadraticCurveTo(-175, -86, -134, -92);
+      c.quadraticCurveTo(-150, -68, -138, -48);
+      c.closePath();
+      c.fill();
+      c.restore();
+
+      // Золоті іскри при кожному ударі!
+      if (impact) {
+        for (let i = 0; i < 8; i++) {
+          const ang = -Math.PI + (Math.PI * i) / 7;
+          const r1 = 18;
+          const r2 = 42 + (i % 2) * 16;
+          c.strokeStyle = i % 2 === 0 ? '#ffe14d' : '#ff8c2b';
+          c.lineWidth = 4;
+          c.lineCap = 'round';
+          c.beginPath();
+          c.moveTo(Math.cos(ang) * r1, nailY + Math.sin(ang) * r1);
+          c.lineTo(Math.cos(ang) * r2, nailY + Math.sin(ang) * r2);
+          c.stroke();
+        }
+      }
+    },
+
+    // О — тато дуже здивувався
+    'о'(c, t) {
+      const bg = c.createRadialGradient(0, -20, 20, 0, 0, 270);
+      bg.addColorStop(0, '#f0e4ff');
+      bg.addColorStop(1, '#9c7ec4');
+      c.fillStyle = bg;
+      c.fillRect(-260, -210, 520, 420);
+
+      const gasp = Math.sin(t * 3.5);
+      const lift = Math.abs(gasp) * 5;
+
+      c.save();
+      c.translate(0, 12 - lift);
+
+      // Сорочка тата
+      c.fillStyle = '#3878a8';
+      c.beginPath();
+      c.moveTo(-112, 195);
+      c.quadraticCurveTo(-98, 78, -32, 72);
+      c.lineTo(32, 72);
+      c.quadraticCurveTo(98, 78, 112, 195);
+      c.closePath();
+      c.fill();
+      // Комір і краватка
+      c.fillStyle = '#ffffff';
+      c.beginPath();
+      c.moveTo(-30, 72); c.lineTo(0, 118); c.lineTo(30, 72);
+      c.closePath();
+      c.fill();
+      c.fillStyle = '#d9483b';
+      c.beginPath();
+      c.moveTo(-10, 95); c.lineTo(10, 95); c.lineTo(15, 185); c.lineTo(-15, 185);
+      c.closePath();
+      c.fill();
+
+      // Голова тата
+      drawHeadBase(c, 0, -18, 72, 82, '#fce0c7', '#ebb994', '#c2855d');
+
+      // Легка щетина
+      c.fillStyle = 'rgba(75, 50, 35, 0.14)';
+      c.beginPath();
+      c.arc(0, 12, 66, 0.15, Math.PI - 0.15);
+      c.fill();
+
+      // Волосся
+      c.fillStyle = '#472c1b';
+      c.beginPath();
+      c.arc(0, -34, 74, Math.PI * 1.02, Math.PI * 1.98);
+      c.quadraticCurveTo(25, -72, -15, -62);
+      c.quadraticCurveTo(-50, -68, -72, -34);
+      c.closePath();
+      c.fill();
+
+      // Дуже широко відкриті здивовані очі!
+      drawRealisticEye(c, -28, -22, 16, '#48739c', 1.15, 0, 0);
+      drawRealisticEye(c, 28, -22, 16, '#48739c', 1.15, 0, 0);
+
+      // Високо підняті дугоподібні брови
+      c.strokeStyle = '#3b2416';
+      c.lineWidth = 4.5;
+      c.lineCap = 'round';
+      [-28, 28].forEach((bx) => {
+        c.beginPath();
+        c.arc(bx, -42 - lift * 0.5, 18, Math.PI * 1.15, Math.PI * 1.85);
+        c.stroke();
+      });
+
+      // Ніс
+      c.fillStyle = '#d99c75';
+      c.beginPath();
+      c.ellipse(0, -2, 8, 10, 0, 0, Math.PI * 2);
+      c.fill();
+
+      // Великий круглий рот формою "О"
+      const oR = 20 + Math.abs(gasp) * 5;
+      c.fillStyle = '#631320';
+      c.beginPath();
+      c.ellipse(0, 32, oR * 0.85, oR, 0, 0, Math.PI * 2);
+      c.fill();
+      c.strokeStyle = '#c9786b';
+      c.lineWidth = 4;
+      c.stroke();
+
+      // Долоні прикладені до щік від подиву!
+      [-1, 1].forEach((side) => {
+        c.fillStyle = '#ebb994';
+        c.beginPath();
+        c.ellipse(side * 76, 16, 18, 32, side * 0.2, 0, Math.PI * 2);
+        c.fill();
+        c.strokeStyle = '#ba815b';
+        c.lineWidth = 2;
+        c.stroke();
+      });
+
+      // Іскри подиву навколо голови
+      [-105, 105].forEach((sx, i) => {
+        drawSparkle(c, sx, -75 + Math.sin(t * 4 + i) * 6, 14, '#ffe159');
+      });
+
+      c.restore();
+    },
+
+    // Е — хлопчик висунув язик
+    'е'(c, t) {
+      const bg = c.createRadialGradient(0, -20, 20, 0, 0, 270);
+      bg.addColorStop(0, '#fff4c4');
+      bg.addColorStop(1, '#dbab53');
+      c.fillStyle = bg;
+      c.fillRect(-260, -210, 520, 420);
+
+      const tilt = Math.sin(t * 3.2) * 0.08;
+      c.save();
+      c.translate(0, 12);
+      c.rotate(tilt);
+
+      // Яскрава футболка
+      c.fillStyle = '#47a832';
+      c.beginPath();
+      c.moveTo(-104, 195);
+      c.quadraticCurveTo(-90, 78, -30, 74);
+      c.lineTo(30, 74);
+      c.quadraticCurveTo(90, 78, 104, 195);
+      c.closePath();
+      c.fill();
+      // Смужки на футболці
+      c.fillStyle = '#ffe159';
+      c.fillRect(-86, 118, 172, 16);
+      c.fillRect(-94, 154, 188, 16);
+
+      // Голова хлопчика
+      drawHeadBase(c, 0, -18, 76, 78);
+
+      // Русявий скуйовджений чуб
+      const hairG = c.createLinearGradient(0, -115, 0, -35);
+      hairG.addColorStop(0, '#c97a2b');
+      hairG.addColorStop(1, '#7a4011');
+      c.fillStyle = hairG;
+      c.beginPath();
+      c.arc(0, -30, 79, Math.PI * 0.96, Math.PI * 2.04);
+      c.lineTo(66, -42);
+      c.lineTo(42, -62); c.lineTo(18, -46);
+      c.lineTo(-4, -72); c.lineTo(-28, -48);
+      c.lineTo(-56, -64); c.lineTo(-76, -34);
+      c.closePath();
+      c.fill();
+
+      // Веснянки
+      c.fillStyle = 'rgba(175, 95, 45, 0.45)';
+      [[-42, 4], [-34, 10], [-48, 11], [42, 4], [34, 10], [48, 11]].forEach(([fx, fy]) => {
+        c.beginPath();
+        c.arc(fx, fy, 2.3, 0, Math.PI * 2);
+        c.fill();
+      });
+
+      // Грайливі очі (одне підморгує!)
+      drawRealisticEye(c, -28, -22, 13, '#3b8c52', 1.0, 0.2, 0.1);
+      c.strokeStyle = '#3b2418';
+      c.lineWidth = 4.5;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(14, -22);
+      c.quadraticCurveTo(28, -32, 42, -20);
+      c.stroke();
+
+      // Носик
+      c.fillStyle = '#e09a75';
+      c.beginPath();
+      c.ellipse(0, -2, 8, 6, 0, 0, Math.PI * 2);
+      c.fill();
+
+      // Широкий усміхнений рот
+      c.fillStyle = '#631422';
+      c.beginPath();
+      c.arc(0, 14, 34, 0, Math.PI);
+      c.closePath();
+      c.fill();
+
+      // Довгий рожевий язик, що весело ворушиться!
+      const wag = Math.sin(t * 7.5) * 10;
+      c.save();
+      c.translate(0, 22);
+      c.rotate(wag * 0.015);
+      const tGrad = c.createLinearGradient(0, 0, 0, 56);
+      tGrad.addColorStop(0, '#ff7aa0');
+      tGrad.addColorStop(1, '#d93866');
+      c.fillStyle = tGrad;
+      c.beginPath();
+      c.moveTo(-22, 0);
+      c.quadraticCurveTo(-24, 52, wag * 0.4, 54);
+      c.quadraticCurveTo(24, 52, 22, 0);
+      c.closePath();
+      c.fill();
+      // Лінія посередині язика
+      c.strokeStyle = 'rgba(155, 25, 65, 0.45)';
+      c.lineWidth = 3;
+      c.beginPath();
+      c.moveTo(0, 2);
+      c.quadraticCurveTo(wag * 0.2, 24, wag * 0.3, 40);
+      c.stroke();
+      c.restore();
+
+      c.restore();
+    },
+
+    // И — страшний монстр лякає
+    'и'(c, t) {
+      // Таємничий фіолетовий фон
+      const bg = c.createRadialGradient(0, -10, 25, 0, 0, 270);
+      bg.addColorStop(0, '#6a4c9e');
+      bg.addColorStop(1, '#1e1136');
+      c.fillStyle = bg;
+      c.fillRect(-260, -210, 520, 420);
+
+      const scare = (Math.sin(t * 4.5) + 1) * 0.5;
+      const sc = 0.96 + scare * 0.1;
+
+      c.save();
+      c.translate(0, 14);
+      c.scale(sc, sc);
+
+      // Лапи з кігтями підняті, щоб лякати ("И-и-и!")
+      [-1, 1].forEach((side) => {
+        c.save();
+        c.translate(side * 106, -12 - scare * 16);
+        c.rotate(side * (0.25 + scare * 0.2));
+        c.fillStyle = '#5c2fa6';
+        c.beginPath();
+        c.ellipse(0, 24, 30, 52, 0, 0, Math.PI * 2);
+        c.fill();
+        // Гострі білі кігті
+        c.fillStyle = '#f5f0d5';
+        for (let k = -1; k <= 1; k++) {
+          c.beginPath();
+          c.moveTo(k * 16 - 5, -22);
+          c.lineTo(k * 16 + 5, -22);
+          c.lineTo(k * 19, -46);
+          c.closePath();
+          c.fill();
+        }
+        c.restore();
+      });
+
+      // Пухнасте тіло монстра з градієнтом
+      const mGrad = c.createRadialGradient(-20, -30, 20, 0, 10, 135);
+      mGrad.addColorStop(0, '#9b6bff');
+      mGrad.addColorStop(0.6, '#5c29b0');
+      mGrad.addColorStop(1, '#2b0e5e');
+      c.fillStyle = mGrad;
+      c.beginPath();
+      c.ellipse(0, 14, 104, 114, 0, 0, Math.PI * 2);
+      c.fill();
+
+      // Пухнасті кучері хутра по контуру
+      for (let i = 0; i < 16; i++) {
+        const a = (Math.PI * 2 * i) / 16;
+        c.beginPath();
+        c.arc(Math.cos(a) * 100, 14 + Math.sin(a) * 110, 18, 0, Math.PI * 2);
+        c.fill();
+      }
+
+      // Вигнуті роги
+      [-1, 1].forEach((side) => {
+        const hornG = c.createLinearGradient(0, -145, 0, -75);
+        hornG.addColorStop(0, '#fff4cc');
+        hornG.addColorStop(1, '#b8944f');
+        c.fillStyle = hornG;
+        c.beginPath();
+        c.moveTo(side * 42, -88);
+        c.quadraticCurveTo(side * 82, -118, side * 66, -152);
+        c.quadraticCurveTo(side * 46, -124, side * 22, -94);
+        c.closePath();
+        c.fill();
+      });
+
+      // Яскраві жовто-зелені очі, що світяться
+      [-36, 36].forEach((ex, i) => {
+        c.fillStyle = '#d4ff47';
+        c.beginPath();
+        c.arc(ex, -28, 22, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = '#140b24';
+        c.beginPath();
+        c.arc(ex, -28, 9, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = '#ffffff';
+        c.beginPath();
+        c.arc(ex - 6, -34, 4.5, 0, Math.PI * 2);
+        c.fill();
+        // Насуплена брова
+        c.strokeStyle = '#240b4d';
+        c.lineWidth = 7;
+        c.lineCap = 'round';
+        c.beginPath();
+        c.moveTo(ex - (i === 0 ? 24 : -24), -54);
+        c.lineTo(ex + (i === 0 ? 22 : -22), -40);
+        c.stroke();
+      });
+
+      // Широка зубата паща
+      const mH = 26 + scare * 16;
+      c.fillStyle = '#2b0518';
+      c.beginPath();
+      c.ellipse(0, 38, 66, mH, 0, 0, Math.PI * 2);
+      c.fill();
+      // Зуби зверху і знизу
+      c.fillStyle = '#fffce8';
+      for (let tx = -45; tx <= 45; tx += 18) {
+        c.beginPath();
+        c.moveTo(tx - 6, 38 - mH * 0.85);
+        c.lineTo(tx + 6, 38 - mH * 0.85);
+        c.lineTo(tx, 38 - mH * 0.25);
+        c.closePath();
+        c.fill();
+
+        c.beginPath();
+        c.moveTo(tx - 6, 38 + mH * 0.85);
+        c.lineTo(tx + 6, 38 + mH * 0.85);
+        c.lineTo(tx, 38 + mH * 0.25);
+        c.closePath();
+        c.fill();
+      }
+
+      c.restore();
+    },
+
+    // У — вовк виє
+    'у'(c, t) {
+      // Місячна ніч у хвойному лісі
+      const sky = c.createLinearGradient(0, -210, 0, 200);
+      sky.addColorStop(0, '#101b36');
+      sky.addColorStop(0.65, '#2b4775');
+      sky.addColorStop(1, '#1a2c47');
+      c.fillStyle = sky;
+      c.fillRect(-260, -210, 520, 420);
+
+      // Повний місяць зі сяйвом
+      const moonG = c.createRadialGradient(115, -108, 18, 115, -108, 95);
+      moonG.addColorStop(0, '#fffce0');
+      moonG.addColorStop(0.4, 'rgba(255, 245, 190, 0.35)');
+      moonG.addColorStop(1, 'rgba(255, 245, 190, 0)');
+      c.fillStyle = moonG;
+      c.beginPath();
+      c.arc(115, -108, 95, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = '#fff9d6';
+      c.beginPath();
+      c.arc(115, -108, 42, 0, Math.PI * 2);
+      c.fill();
+
+      // Силуети ялинок на горизонті
+      c.fillStyle = '#111d30';
+      [-210, -155, 155, 210].forEach((px, i) => {
+        const h = 110 + (i % 2) * 35;
+        c.beginPath();
+        c.moveTo(px, 190 - h);
+        c.lineTo(px - 42, 190);
+        c.lineTo(px + 42, 190);
+        c.closePath();
+        c.fill();
+      });
+
+      // Скеля під вовком
+      c.fillStyle = '#1c293d';
+      c.beginPath();
+      c.moveTo(-220, 200);
+      c.quadraticCurveTo(-80, 125, 140, 200);
+      c.closePath();
+      c.fill();
+
+      const howl = Math.sin(t * 2.6);
+
+      c.save();
+      c.translate(-25, 25);
+
+      // Пухнастий хвіст вовка
+      c.fillStyle = '#526173';
+      c.beginPath();
+      c.moveTo(-88, 118);
+      c.quadraticCurveTo(-165, 105, -155, 50);
+      c.quadraticCurveTo(-125, 76, -78, 96);
+      c.closePath();
+      c.fill();
+
+      // Тулуб вовка (сидить)
+      const bodyG = c.createLinearGradient(-90, -20, 40, 140);
+      bodyG.addColorStop(0, '#8d9eb3');
+      bodyG.addColorStop(0.55, '#59697d');
+      bodyG.addColorStop(1, '#2f3a4a');
+      c.fillStyle = bodyG;
+      c.beginPath();
+      c.moveTo(-88, 128);
+      c.quadraticCurveTo(-92, 18, -32, -26);
+      c.lineTo(28, -14);
+      c.quadraticCurveTo(46, 55, 36, 128);
+      c.closePath();
+      c.fill();
+
+      // Світла пухнаста грудка
+      c.fillStyle = '#cdd9e6';
+      c.beginPath();
+      c.ellipse(12, 46, 26, 62, -0.1, 0, Math.PI * 2);
+      c.fill();
+
+      // Голова вовка, закинута вгору до місяця!
+      c.save();
+      c.translate(0, -34);
+      c.rotate(-0.62 - howl * 0.08);
+
+      // Голова
+      c.fillStyle = '#75879c';
+      c.beginPath();
+      c.ellipse(0, 0, 46, 38, 0, 0, Math.PI * 2);
+      c.fill();
+
+      // Загострені вуха
+      c.fillStyle = '#59697d';
+      c.beginPath();
+      c.moveTo(-26, -24); c.lineTo(-42, -72); c.lineTo(-4, -34);
+      c.closePath();
+      c.fill();
+      c.beginPath();
+      c.moveTo(-12, -28); c.lineTo(-18, -70); c.lineTo(14, -30);
+      c.closePath();
+      c.fill();
+
+      // Витягнута морда
+      c.fillStyle = '#8b9eb5';
+      c.beginPath();
+      c.moveTo(22, -22);
+      c.lineTo(86, -12);
+      c.lineTo(82, 8);
+      c.lineTo(20, 16);
+      c.closePath();
+      c.fill();
+      // Нижня щелепа відкрита для виття "У-у-у"
+      c.fillStyle = '#c5d3e0';
+      c.beginPath();
+      c.moveTo(22, 10);
+      c.lineTo(78, 16 + Math.abs(howl) * 8);
+      c.lineTo(72, 26 + Math.abs(howl) * 8);
+      c.lineTo(18, 22);
+      c.closePath();
+      c.fill();
+      // Темна паща
+      c.fillStyle = '#24141d';
+      c.beginPath();
+      c.ellipse(58, 10, 16, 6 + Math.abs(howl) * 5, 0.15, 0, Math.PI * 2);
+      c.fill();
+      // Чорний ніс
+      c.fillStyle = '#14181f';
+      c.beginPath();
+      c.arc(85, -8, 7, 0, Math.PI * 2);
+      c.fill();
+      // Примружене око
+      c.strokeStyle = '#1b222e';
+      c.lineWidth = 3.5;
+      c.beginPath();
+      c.moveTo(14, -10);
+      c.quadraticCurveTo(24, -18, 34, -8);
+      c.stroke();
+
+      // Звукові хвилі виття летять до місяця
+      for (let i = 0; i < 3; i++) {
+        const p = (t * 0.9 + i / 3) % 1;
+        c.strokeStyle = `rgba(255, 248, 200, ${(1 - p) * 0.7})`;
+        c.lineWidth = 3;
+        c.beginPath();
+        c.arc(90 + p * 75, 4, 14 + p * 34, -0.75, 0.75);
+        c.stroke();
+      }
+      c.restore();
+      c.restore();
+    },
+
+    // І — діти посміхаються
+    'і'(c, t) {
+      // Сонячний радісний фон
+      const bg = c.createRadialGradient(0, -30, 20, 0, 0, 270);
+      bg.addColorStop(0, '#fff7cc');
+      bg.addColorStop(1, '#f2b655');
+      c.fillStyle = bg;
+      c.fillRect(-260, -210, 520, 420);
+
+      // Сонячні промені, що повільно обертаються
+      c.save();
+      c.rotate(t * 0.12);
+      c.fillStyle = 'rgba(255, 255, 255, 0.16)';
+      for (let i = 0; i < 12; i++) {
+        c.rotate(Math.PI / 6);
+        c.beginPath();
+        c.moveTo(0, 0);
+        c.lineTo(-22, -290);
+        c.lineTo(22, -290);
+        c.closePath();
+        c.fill();
+      }
+      c.restore();
+
+      const bounce1 = Math.abs(Math.sin(t * 3.4)) * 8;
+      const bounce2 = Math.abs(Math.sin(t * 3.4 + 0.9)) * 8;
+
+      // ---- ХЛОПЧИК (зліва) ----
+      c.save();
+      c.translate(-86, 20 - bounce1);
+      // Футболка
+      c.fillStyle = '#3694d9';
+      c.beginPath();
+      c.moveTo(-76, 175);
+      c.quadraticCurveTo(-68, 72, -24, 68);
+      c.lineTo(24, 68);
+      c.quadraticCurveTo(68, 72, 76, 175);
+      c.closePath();
+      c.fill();
+      drawHeadBase(c, 0, -14, 58, 62);
+      // Волосся
+      c.fillStyle = '#5c3419';
+      c.beginPath();
+      c.arc(0, -24, 61, Math.PI * 0.96, Math.PI * 2.04);
+      c.quadraticCurveTo(18, -56, -58, -26);
+      c.closePath();
+      c.fill();
+      drawBlush(c, -32, 6, 15, 10, 0.48);
+      drawBlush(c, 32, 6, 15, 10, 0.48);
+      drawRealisticEye(c, -21, -18, 10, '#447a49', 0.95, 0.1, 0);
+      drawRealisticEye(c, 21, -18, 10, '#447a49', 0.95, 0.1, 0);
+      // Широка щаслива усмішка ("І-і-і!")
+      c.fillStyle = '#ffffff';
+      c.beginPath();
+      c.arc(0, 12, 26, 0.08, Math.PI - 0.08);
+      c.closePath();
+      c.fill();
+      c.strokeStyle = '#9e3545';
+      c.lineWidth = 3;
+      c.stroke();
+      c.restore();
+
+      // ---- ДІВЧИНКА (справа) ----
+      c.save();
+      c.translate(86, 20 - bounce2);
+      // Хвостики
+      c.fillStyle = '#b86c25';
+      c.beginPath();
+      c.ellipse(-58, -16, 18, 34, 0.3, 0, Math.PI * 2);
+      c.ellipse(58, -16, 18, 34, -0.3, 0, Math.PI * 2);
+      c.fill();
+      // Сукенка
+      c.fillStyle = '#f25c84';
+      c.beginPath();
+      c.moveTo(-76, 175);
+      c.quadraticCurveTo(-68, 72, -24, 68);
+      c.lineTo(24, 68);
+      c.quadraticCurveTo(68, 72, 76, 175);
+      c.closePath();
+      c.fill();
+      drawHeadBase(c, 0, -14, 58, 62);
+      // Волосся
+      c.fillStyle = '#d18232';
+      c.beginPath();
+      c.arc(0, -24, 61, Math.PI * 0.96, Math.PI * 2.04);
+      c.quadraticCurveTo(22, -52, 0, -44);
+      c.quadraticCurveTo(-22, -52, -58, -26);
+      c.closePath();
+      c.fill();
+      drawBlush(c, -32, 6, 15, 10, 0.48);
+      drawBlush(c, 32, 6, 15, 10, 0.48);
+      drawRealisticEye(c, -21, -18, 10, '#3a6fa3', 0.95, -0.1, 0);
+      drawRealisticEye(c, 21, -18, 10, '#3a6fa3', 0.95, -0.1, 0);
+      // Широка щаслива усмішка ("І-і-і!")
+      c.fillStyle = '#ffffff';
+      c.beginPath();
+      c.arc(0, 12, 26, 0.08, Math.PI - 0.08);
+      c.closePath();
+      c.fill();
+      c.strokeStyle = '#9e3545';
+      c.lineWidth = 3;
+      c.stroke();
+      c.restore();
+
+      // Мерехтливі зірочки радості
+      for (let i = 0; i < 6; i++) {
+        const sx = -170 + i * 68;
+        const sy = -135 + Math.sin(t * 3 + i) * 14;
+        drawSparkle(c, sx, sy, 9 + 3 * Math.sin(t * 5 + i), '#ffffff');
+      }
+    }
+  };
+
+  // ==================== РАМКА СЦЕНИ (СТИЛІЗОВАНА ДЕРЕВ'ЯНО-ЗОЛОТА АРКА) ====================
+  function drawSceneFrame(item, t, cx, cy, fw, fh) {
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    const rad = Math.min(fw, fh) * 0.14;
+
+    // Тінь рамки
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+    ctx.shadowBlur = 34;
+    ctx.shadowOffsetY = 14;
+    ctx.fillStyle = '#4a2812';
+    ctx.beginPath();
+    ctx.roundRect(-fw / 2 - 14, -fh / 2 - 14, fw + 28, fh + 28, rad + 10);
+    ctx.fill();
+    ctx.restore();
+
+    // Різьблена дерев'яно-золота оправа
+    const frameG = ctx.createLinearGradient(-fw / 2, -fh / 2, fw / 2, fh / 2);
+    frameG.addColorStop(0, '#ffe39c');
+    frameG.addColorStop(0.25, '#c48633');
+    frameG.addColorStop(0.55, '#6b3b18');
+    frameG.addColorStop(0.85, '#d49a42');
+    frameG.addColorStop(1, '#fff0c2');
+    ctx.fillStyle = frameG;
+    ctx.beginPath();
+    ctx.roundRect(-fw / 2 - 12, -fh / 2 - 12, fw + 24, fh + 24, rad + 8);
+    ctx.fill();
+
+    // Внутрішня область сцени (обрізаємо по скругленій формі)
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(-fw / 2, -fh / 2, fw, fh, rad);
+    ctx.clip();
+
+    // Масштабуємо сцену 480x380 під розмір рамки
+    const scale = Math.min(fw / 480, fh / 380);
+    ctx.scale(scale, scale);
+
+    if (SCENES[item.id]) {
+      SCENES[item.id](ctx, t);
+    }
+    ctx.restore();
+
+    // Тонкий внутрішній золотий кант і м'яке віньєтування
+    ctx.strokeStyle = 'rgba(255, 240, 198, 0.65)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(-fw / 2, -fh / 2, fw, fh, rad);
+    ctx.stroke();
+
+    // Декоративні кутові заклепки
+    const corners = [
+      [-fw / 2 - 4, -fh / 2 - 4],
+      [fw / 2 + 4, -fh / 2 - 4],
+      [-fw / 2 - 4, fh / 2 + 4],
+      [fw / 2 + 4, fh / 2 + 4]
+    ];
+    corners.forEach(([rx, ry]) => {
+      ctx.fillStyle = '#fff0c2';
+      ctx.beginPath();
+      ctx.arc(rx, ry, 5, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    ctx.restore();
+  }
+
+  // ==================== ГОЛОВНИЙ ЦИКЛ АНІМАЦІЇ ====================
+  let lastTime = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    const t = now / 1000;
+
+    if (transition < 1) transition = Math.min(1, transition + dt * 3.6);
+    if (pulse > 0) pulse = Math.max(0, pulse - dt * 2.8);
+
+    const ease = 1 - Math.pow(1 - transition, 3);
+    const item = currentItem();
+
+    drawStudioBackground(t, item);
+
+    // Адаптивна широкоформатна композиція (літера зліва, реалістична сцена справа)
+    const isWide = W >= H * 1.15;
+    let letterX, letterY, letterSize, frameX, frameY, frameW, frameH;
+
+    if (isWide) {
+      letterSize = Math.min(W * 0.27, H * 0.56);
+      letterX = W * 0.25;
+      letterY = H * 0.47;
+      frameW = Math.min(W * 0.48, H * 0.88);
+      frameH = frameW * 0.78;
+      if (frameH > H * 0.72) {
+        frameH = H * 0.72;
+        frameW = frameH / 0.78;
+      }
+      frameX = W * 0.67;
+      frameY = H * 0.47;
+    } else {
+      letterSize = Math.min(W * 0.42, H * 0.28);
+      letterX = W * 0.5;
+      letterY = H * 0.23;
+      frameW = Math.min(W * 0.84, H * 0.56);
+      frameH = frameW * 0.76;
+      frameX = W * 0.5;
+      frameY = H * 0.62;
+    }
+
+    // Плавний в'їзд картки
+    const slideOffset = (1 - ease) * 45 * transDir;
+    ctx.save();
+    ctx.globalAlpha = ease;
+    drawStylizedLetter(item, t, letterX - slideOffset * 0.5, letterY, letterSize);
+    drawSceneFrame(item, t, frameX + slideOffset, frameY, frameW, frameH);
+    ctx.restore();
+
+    // Частинки фідбеку
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += 0.14;
+      p.rot += p.vrot;
+      p.life -= p.decay;
+      if (p.life <= 0) {
+        particles.splice(i, 1);
+        continue;
+      }
+      ctx.save();
+      ctx.globalAlpha = p.life;
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = p.color;
+      if (p.shape === 0) {
+        drawSparkle(ctx, 0, 0, p.r, p.color);
+      } else if (p.shape === 1) {
+        ctx.beginPath();
+        ctx.arc(0, 0, p.r * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillRect(-p.r * 0.5, -p.r * 0.35, p.r, p.r * 0.7);
+      }
+      ctx.restore();
+    }
+
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
