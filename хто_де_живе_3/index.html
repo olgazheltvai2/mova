@@ -92,12 +92,11 @@
       gap: 8px;
       padding: 8px 12px;
       border-radius: 999px;
-      background: linear-gradient(145deg, rgba(66, 44, 27, 0.82), rgba(40, 27, 17, 0.88));
+      background: linear-gradient(145deg, rgba(66, 44, 27, 0.92), rgba(40, 27, 17, 0.95));
       border: 2px solid rgba(230, 194, 122, 0.48);
       box-shadow:
         0 10px 28px rgba(18, 12, 6, 0.42),
         inset 0 1px 2px rgba(255, 238, 195, 0.28);
-      backdrop-filter: blur(8px);
     }
 
     .tool-divider {
@@ -298,14 +297,13 @@
       align-items: center;
       justify-content: center;
       background:
-        radial-gradient(ellipse at 50% 45%, rgba(252, 244, 222, 0.68) 0%, rgba(224, 206, 166, 0.56) 65%, rgba(154, 128, 86, 0.52) 100%);
+        radial-gradient(ellipse at 50% 45%, rgba(252, 244, 222, 0.8) 0%, rgba(224, 206, 166, 0.72) 65%, rgba(154, 128, 86, 0.68) 100%);
       border: 5px solid rgba(132, 92, 52, 0.88);
       box-shadow:
         0 22px 54px rgba(16, 26, 14, 0.42),
         0 0 0 2px rgba(240, 210, 146, 0.65),
         inset 0 0 42px rgba(96, 68, 34, 0.28),
         inset 0 2px 6px rgba(255, 248, 228, 0.55);
-      backdrop-filter: blur(5px);
       overflow: hidden;
     }
 
@@ -344,7 +342,7 @@
       width: auto;
       height: auto;
       border-radius: 18px;
-      filter: drop-shadow(0 12px 24px rgba(28, 22, 12, 0.28));
+      box-shadow: 0 12px 24px rgba(28, 22, 12, 0.28);
     }
 
     .animal-overlay {
@@ -407,14 +405,13 @@
       justify-content: center;
       cursor: pointer;
       background:
-        radial-gradient(ellipse at 50% 42%, rgba(250, 241, 216, 0.78) 0%, rgba(219, 201, 158, 0.68) 72%, rgba(164, 138, 92, 0.64) 100%);
+        radial-gradient(ellipse at 50% 42%, rgba(250, 241, 216, 0.86) 0%, rgba(219, 201, 158, 0.78) 72%, rgba(164, 138, 92, 0.74) 100%);
       border: 4px solid rgba(126, 86, 48, 0.86);
       box-shadow:
         0 12px 28px rgba(16, 24, 12, 0.34),
         0 0 0 1.5px rgba(238, 208, 142, 0.58),
         inset 0 0 24px rgba(102, 72, 34, 0.22),
         inset 0 2px 4px rgba(255, 250, 232, 0.55);
-      backdrop-filter: blur(4px);
       transition:
         transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1),
         box-shadow 0.24s ease,
@@ -459,7 +456,7 @@
       object-fit: contain;
       border-radius: 12px;
       pointer-events: none;
-      filter: drop-shadow(0 8px 16px rgba(28, 20, 10, 0.26));
+      box-shadow: 0 8px 16px rgba(28, 20, 10, 0.24);
       transition: opacity 0.15s ease;
     }
 
@@ -502,11 +499,12 @@
     /* Flying Animal Clone */
     .flying-clone {
       position: fixed;
+      left: 0;
+      top: 0;
       z-index: 48;
       pointer-events: none;
       transform-origin: center center;
-      filter: drop-shadow(0 14px 24px rgba(24, 18, 8, 0.35));
-      will-change: left, top, width, height, transform;
+      will-change: transform;
     }
 
     /* =========================================================
@@ -853,6 +851,7 @@
       // =========================================================
       const state = {
         imageUrls: new Map(),
+        preloadedImages: new Map(),
         mode: 'mode1', // 'mode1' | 'mode2' | 'mix'
         soundEnabled: true,
         conflicts: [],
@@ -1551,29 +1550,91 @@
 
       // Main Canvas Loop
       let lastTime = performance.now();
+      let bgAccum = 0;
+      let fxDirty = false;
+
       function resizeCanvases() {
-        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        dpr = Math.min(window.devicePixelRatio || 1, 1.5);
         W = window.innerWidth;
         H = window.innerHeight;
-        [el.bgCanvas, el.fxCanvas].forEach((c) => {
-          c.width = Math.floor(W * dpr);
-          c.height = Math.floor(H * dpr);
-          c.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0);
-        });
+
+        // Render soft painterly background at 1x resolution (4x faster on HiDPI screens)
+        el.bgCanvas.width = Math.floor(W);
+        el.bgCanvas.height = Math.floor(H);
+        bgCtx.setTransform(1, 0, 0, 1, 0, 0);
+
+        el.fxCanvas.width = Math.floor(W * dpr);
+        el.fxCanvas.height = Math.floor(H * dpr);
+        fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
         initWorld();
+        drawBackground(performance.now() / 1000, 0.016);
       }
 
       function animateLoop(now) {
         const dt = Math.min(0.05, (now - lastTime) / 1000);
         lastTime = now;
-        drawBackground(now / 1000, dt);
-        updateAndDrawFX(dt);
+
+        // Throttle background to ~30fps to save CPU/GPU during gameplay & network loading
+        bgAccum += dt;
+        if (bgAccum >= 0.033) {
+          drawBackground(now / 1000, bgAccum);
+          bgAccum = 0;
+        }
+
+        // Only update/clear FX canvas when particles are active
+        if (particles.length > 0) {
+          updateAndDrawFX(dt);
+          fxDirty = true;
+        } else if (fxDirty) {
+          fxCtx.clearRect(0, 0, W, H);
+          fxDirty = false;
+        }
+
         requestAnimationFrame(animateLoop);
       }
 
       // =========================================================
-      // 7. IMAGE AUTO-DETECTION & MANUAL UPLOAD
+      // 7. IMAGE AUTO-DETECTION, PRELOADING & MANUAL UPLOAD
       // =========================================================
+      function preloadUrl(url) {
+        if (!url || state.preloadedImages.has(url)) {
+          return Promise.resolve();
+        }
+        return new Promise((resolve) => {
+          const img = new Image();
+          img.decoding = 'async';
+          const done = () => {
+            state.preloadedImages.set(url, img);
+            resolve();
+          };
+          img.onload = done;
+          img.onerror = resolve;
+          img.src = url;
+        });
+      }
+
+      function preloadPair(pair) {
+        if (!pair) return Promise.resolve();
+        return Promise.all([
+          preloadUrl(state.imageUrls.get(pair.houseFile)),
+          preloadUrl(state.imageUrls.get(pair.animalFile)),
+        ]);
+      }
+
+      function prefetchUpcoming() {
+        const upcoming = state.deck.slice(-3);
+        upcoming.forEach((p) => preloadPair(p));
+      }
+
+      async function preloadAllInBackground(pairs) {
+        const batchSize = 3;
+        for (let i = 0; i < pairs.length; i += batchSize) {
+          const batch = pairs.slice(i, i + batchSize);
+          await Promise.all(batch.map((p) => preloadPair(p)));
+        }
+      }
+
       function probeImage(url) {
         return new Promise((resolve) => {
           const img = new Image();
@@ -1598,6 +1659,7 @@
               state.imageUrls.set(p.animalFile, base + encodeURIComponent(p.animalFile));
             });
             onImagesReady();
+            preloadAllInBackground(PAIRS_DATA);
             return;
           }
         }
@@ -1788,6 +1850,9 @@
           state.mode === 'mix' ? (Math.random() < 0.5 ? 'mode1' : 'mode2') : state.mode;
 
         const choices = pickChoices(pair, getReadyPairs());
+        choices.forEach((c) => preloadPair(c));
+        prefetchUpcoming();
+
         el.mainFrame.innerHTML = '';
         el.choicesCol.innerHTML = '';
 
@@ -1797,6 +1862,7 @@
           wrap.className = 'house-wrap';
           const houseImg = document.createElement('img');
           houseImg.className = 'house-img';
+          houseImg.decoding = 'async';
           houseImg.src = state.imageUrls.get(pair.houseFile);
           houseImg.alt = '';
           const overlay = createAnimalOverlay(pair);
@@ -1809,6 +1875,7 @@
             slot.className = 'choice-slot';
             const img = document.createElement('img');
             img.className = 'choice-animal';
+            img.decoding = 'async';
             img.src = state.imageUrls.get(cPair.animalFile);
             img.alt = '';
             slot.appendChild(img);
@@ -1823,6 +1890,7 @@
           targetWrap.className = 'house-wrap hidden-target';
           const targetHouseImg = document.createElement('img');
           targetHouseImg.className = 'house-img';
+          targetHouseImg.decoding = 'async';
           targetHouseImg.src = state.imageUrls.get(pair.houseFile);
           targetHouseImg.alt = '';
           const targetOverlay = createAnimalOverlay(pair);
@@ -1833,6 +1901,7 @@
           // Waiting animal centered in front on main stage
           const mainAnimal = document.createElement('img');
           mainAnimal.className = 'main-animal-img';
+          mainAnimal.decoding = 'async';
           mainAnimal.src = state.imageUrls.get(pair.animalFile);
           mainAnimal.alt = '';
           el.mainFrame.appendChild(mainAnimal);
@@ -1842,6 +1911,7 @@
             slot.className = 'choice-slot';
             const houseImg = document.createElement('img');
             houseImg.className = 'choice-house';
+            houseImg.decoding = 'async';
             houseImg.src = state.imageUrls.get(cPair.houseFile);
             houseImg.alt = '';
             slot.appendChild(houseImg);
@@ -1923,7 +1993,7 @@
         }, 2200);
       }
 
-      // Mode 2: House flies along arc behind animal while animal glides into exact calibrated pose
+      // Mode 2: House flies along arc behind animal while animal glides into exact calibrated pose (GPU transform only)
       function animateHouseToAnimalFlight(sourceHouseImg, targetHouseImg, mainAnimalImg, targetOverlay, pair, onLand) {
         const hsRect = sourceHouseImg.getBoundingClientRect();
         const heRect = targetHouseImg.getBoundingClientRect();
@@ -1947,6 +2017,8 @@
         houseClone.style.zIndex = '46';
         houseClone.style.borderRadius = '18px';
         houseClone.style.objectFit = 'contain';
+        houseClone.style.width = `${heRect.width}px`;
+        houseClone.style.height = `${heRect.height}px`;
         document.body.appendChild(houseClone);
 
         // Gliding animal clone (strictly in front of house clone)
@@ -1955,9 +2027,11 @@
         animalClone.className = 'flying-clone';
         animalClone.style.zIndex = '48';
         animalClone.style.objectFit = 'contain';
+        animalClone.style.width = `${aeRect.width}px`;
+        animalClone.style.height = `${aeRect.height}px`;
         document.body.appendChild(animalClone);
 
-        const duration = 680;
+        const duration = 640;
         const startTime = performance.now();
 
         const hsCx = hsRect.left + hsRect.width / 2;
@@ -1965,42 +2039,36 @@
         const heCx = heRect.left + heRect.width / 2;
         const heCy = heRect.top + heRect.height / 2;
         const arcLift = Math.min(140, Math.hypot(heCx - hsCx, heCy - hsCy) * 0.24);
+        const hStartSx = hsRect.width / heRect.width;
+        const hStartSy = hsRect.height / heRect.height;
 
         const asCx = asRect.left + asRect.width / 2;
         const asCy = asRect.top + asRect.height / 2;
         const aeCx = aeRect.left + aeRect.width / 2;
         const aeCy = aeRect.top + aeRect.height / 2;
+        const aStartSx = asRect.width / aeRect.width;
+        const aStartSy = asRect.height / aeRect.height;
 
         function step(now) {
           const rawT = Math.min(1, (now - startTime) / duration);
           const t = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
 
-          // House arc position & scale
-          const hW = lerp(hsRect.width, heRect.width, t);
-          const hH = lerp(hsRect.height, heRect.height, t);
+          // House arc position & scale via pure GPU transform
           const hCx = lerp(hsCx, heCx, t);
           const hCy = lerp(hsCy, heCy, t) - Math.sin(Math.PI * t) * arcLift;
-
-          houseClone.style.width = `${hW}px`;
-          houseClone.style.height = `${hH}px`;
-          houseClone.style.left = `${hCx - hW / 2}px`;
-          houseClone.style.top = `${hCy - hH / 2}px`;
+          const hSx = lerp(hStartSx, 1, t);
+          const hSy = lerp(hStartSy, 1, t);
+          houseClone.style.transform = `translate3d(${hCx - heRect.width / 2}px, ${hCy - heRect.height / 2}px, 0) scale(${hSx}, ${hSy})`;
 
           // Animal glide & resize into exact relative pose on top of house
-          const aW = lerp(asRect.width, aeRect.width, t);
-          const aH = lerp(asRect.height, aeRect.height, t);
           const aCx = lerp(asCx, aeCx, t);
           const aCy = lerp(asCy, aeCy, t);
+          const aSx = lerp(aStartSx, 1, t) * (pair.flipX ? lerp(1, -1, t) : 1);
+          const aSy = lerp(aStartSy, 1, t);
           const aRot = lerp(0, pair.rotation, t);
-          const aScaleX = pair.flipX ? lerp(1, -1, t) : 1;
+          animalClone.style.transform = `translate3d(${aCx - aeRect.width / 2}px, ${aCy - aeRect.height / 2}px, 0) rotate(${aRot}deg) scale(${aSx}, ${aSy})`;
 
-          animalClone.style.width = `${aW}px`;
-          animalClone.style.height = `${aH}px`;
-          animalClone.style.left = `${aCx - aW / 2}px`;
-          animalClone.style.top = `${aCy - aH / 2}px`;
-          animalClone.style.transform = `rotate(${aRot}deg) scaleX(${aScaleX})`;
-
-          if (rawT < 0.94 && Math.random() < 0.72) {
+          if (rawT < 0.94 && Math.random() < 0.55) {
             emitTrailParticle(hCx, hCy);
           }
 
@@ -2015,7 +2083,7 @@
         requestAnimationFrame(step);
       }
 
-      // Parabolic arc flight with golden particle trail
+      // Parabolic arc flight with golden particle trail (GPU transform only)
       function animateParabolicFlight(sourceImg, targetOverlay, pair, onLand) {
         const sRect = sourceImg.getBoundingClientRect();
         const eRect = targetOverlay.getBoundingClientRect();
@@ -2028,35 +2096,33 @@
         clone.src = state.imageUrls.get(pair.animalFile);
         clone.className = 'flying-clone';
         clone.style.objectFit = 'contain';
+        clone.style.width = `${eRect.width}px`;
+        clone.style.height = `${eRect.height}px`;
         document.body.appendChild(clone);
 
-        const duration = 640;
+        const duration = 600;
         const startTime = performance.now();
         const sCx = sRect.left + sRect.width / 2;
         const sCy = sRect.top + sRect.height / 2;
         const eCx = eRect.left + eRect.width / 2;
         const eCy = eRect.top + eRect.height / 2;
         const arcLift = Math.min(150, Math.hypot(eCx - sCx, eCy - sCy) * 0.28);
+        const startSx = sRect.width / eRect.width;
+        const startSy = sRect.height / eRect.height;
 
         function step(now) {
           const rawT = Math.min(1, (now - startTime) / duration);
-          // Smooth cubic ease-in-out
           const t = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
 
-          const curW = lerp(sRect.width, eRect.width, t);
-          const curH = lerp(sRect.height, eRect.height, t);
           const curCx = lerp(sCx, eCx, t);
           const curCy = lerp(sCy, eCy, t) - Math.sin(Math.PI * t) * arcLift;
+          const curSx = lerp(startSx, 1, t) * (pair.flipX ? lerp(1, -1, t) : 1);
+          const curSy = lerp(startSy, 1, t);
           const curRot = lerp(0, pair.rotation, t);
-          const curScaleX = pair.flipX ? lerp(1, -1, t) : 1;
 
-          clone.style.width = `${curW}px`;
-          clone.style.height = `${curH}px`;
-          clone.style.left = `${curCx - curW / 2}px`;
-          clone.style.top = `${curCy - curH / 2}px`;
-          clone.style.transform = `rotate(${curRot}deg) scaleX(${curScaleX})`;
+          clone.style.transform = `translate3d(${curCx - eRect.width / 2}px, ${curCy - eRect.height / 2}px, 0) rotate(${curRot}deg) scale(${curSx}, ${curSy})`;
 
-          if (rawT < 0.94 && Math.random() < 0.72) {
+          if (rawT < 0.94 && Math.random() < 0.55) {
             emitTrailParticle(curCx, curCy);
           }
 
