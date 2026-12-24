@@ -1,0 +1,1374 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Story Theater</title>
+  <style>
+    /* ==========================================================================
+       RESET & FULL-VIEWPORT WIDESCREEN LAYOUT
+       ========================================================================== */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #16070a;
+      font-family: Arial, 'Trebuchet MS', sans-serif;
+    }
+
+    /* Animated classic theater stage background canvas */
+    #bgCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+      display: block;
+    }
+
+    /* ==========================================================================
+       SINGLE GRAND THEATER CURTAINS (FRAMING THE ENTIRE VIEWPORT)
+       ========================================================================== */
+    .grand-curtain-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 25;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .grand-curtain {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 52vw;
+      background:
+        repeating-linear-gradient(
+          90deg,
+          #47060e 0%,
+          #8c1122 5.5%,
+          #b31a2f 10%,
+          #690b17 15%,
+          #3b040b 20%
+        );
+      box-shadow: inset 0 0 48px rgba(18, 2, 4, 0.72);
+      transition: transform 0.48s cubic-bezier(0.65, 0, 0.35, 1), border-radius 0.45s ease;
+    }
+
+    .grand-curtain-left {
+      left: 0;
+      border-right: 5px solid #dca843;
+      border-bottom-right-radius: 34% 62%;
+      transform: translateX(-83%);
+      box-shadow:
+        10px 0 32px rgba(10, 1, 3, 0.72),
+        inset -16px 0 28px rgba(32, 3, 7, 0.65);
+    }
+
+    .grand-curtain-right {
+      right: 0;
+      border-left: 5px solid #dca843;
+      border-bottom-left-radius: 34% 62%;
+      transform: translateX(83%);
+      box-shadow:
+        -10px 0 32px rgba(10, 1, 3, 0.72),
+        inset 16px 0 28px rgba(32, 3, 7, 0.65);
+    }
+
+    .grand-curtain-layer.closed .grand-curtain-left {
+      transform: translateX(0%);
+      border-bottom-right-radius: 0;
+    }
+
+    .grand-curtain-layer.closed .grand-curtain-right {
+      transform: translateX(0%);
+      border-bottom-left-radius: 0;
+    }
+
+    .grand-tieback {
+      position: absolute;
+      top: 52%;
+      width: clamp(46px, 5vw, 76px);
+      height: clamp(68px, 8vw, 108px);
+      transition: opacity 0.25s ease, transform 0.35s ease;
+      filter: drop-shadow(0 5px 8px rgba(10, 2, 4, 0.65));
+    }
+
+    .grand-tieback-left { left: 0; }
+    .grand-tieback-right { right: 0; transform: scaleX(-1); }
+
+    .grand-curtain-layer.closed .grand-tieback {
+      opacity: 0;
+    }
+
+    .grand-valance {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: clamp(38px, 7.2vh, 72px);
+      filter: drop-shadow(0 8px 14px rgba(8, 1, 3, 0.75));
+    }
+
+    /* Subtle brass sound toggle button in top-right corner */
+    .sound-toggle-btn {
+      position: fixed;
+      top: clamp(12px, 2vh, 22px);
+      right: clamp(12px, 2vw, 24px);
+      z-index: 40;
+      width: clamp(42px, 3.6vw, 52px);
+      height: clamp(42px, 3.6vw, 52px);
+      border-radius: 50%;
+      border: 2.5px solid #d4a24c;
+      background: radial-gradient(circle at 32% 28%, #6e2d18 0%, #3d150c 68%, #220905 100%);
+      box-shadow:
+        0 6px 16px rgba(10, 2, 4, 0.6),
+        inset 0 2px 4px rgba(255, 226, 160, 0.35),
+        0 0 0 2px #36130a;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.2s ease, filter 0.2s ease, opacity 0.2s ease;
+      outline: none;
+      opacity: 0.88;
+    }
+
+    .sound-toggle-btn:hover {
+      transform: scale(1.08);
+      filter: brightness(1.15);
+      opacity: 1;
+    }
+
+    .sound-toggle-btn:active {
+      transform: scale(0.95);
+    }
+
+    .sound-toggle-btn svg {
+      width: 54%;
+      height: 54%;
+    }
+
+    .sound-toggle-btn.muted .sound-waves {
+      display: none;
+    }
+
+    .sound-toggle-btn:not(.muted) .sound-mute-x {
+      display: none;
+    }
+
+    /* Foreground sparkle & petal burst canvas */
+    #fxCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 50;
+      pointer-events: none;
+      display: block;
+    }
+
+    /* Main centered theater layout */
+    .theater-viewport {
+      position: relative;
+      z-index: 15;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: clamp(34px, 5.5vh, 62px) clamp(14px, 2.4vw, 36px) clamp(16px, 2.6vh, 32px);
+    }
+
+    /* Row holding Left Arrow + Theater Stage + Right Arrow */
+    .theater-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: clamp(12px, 2.2vw, 34px);
+      width: 100%;
+      max-width: 1520px;
+    }
+
+    /* ==========================================================================
+       CARVED WOOD & BRASS NAVIGATION MEDALLIONS
+       ========================================================================== */
+    .nav-medallion {
+      position: relative;
+      z-index: 35;
+      flex-shrink: 0;
+      width: clamp(54px, 5.4vw, 84px);
+      height: clamp(54px, 5.4vw, 84px);
+      border-radius: 50%;
+      border: 4px solid #d4a24c;
+      background:
+        radial-gradient(circle at 32% 28%, #8b4a24 0%, #5a2b12 58%, #361708 100%);
+      box-shadow:
+        0 10px 24px rgba(24, 10, 4, 0.55),
+        inset 0 3px 6px rgba(255, 224, 160, 0.35),
+        inset 0 -5px 10px rgba(20, 7, 2, 0.7),
+        0 0 0 3px #4b230d,
+        0 0 0 6px rgba(212, 162, 76, 0.45);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.22s ease, filter 0.22s ease;
+      outline: none;
+    }
+
+    .nav-medallion::before {
+      content: "";
+      position: absolute;
+      inset: 5px;
+      border-radius: 50%;
+      border: 1.5px dashed rgba(247, 214, 138, 0.45);
+      pointer-events: none;
+    }
+
+    .nav-medallion:hover {
+      transform: scale(1.09) translateY(-2px);
+      filter: brightness(1.1);
+      box-shadow:
+        0 14px 28px rgba(24, 10, 4, 0.6),
+        inset 0 3px 8px rgba(255, 232, 178, 0.5),
+        inset 0 -5px 10px rgba(20, 7, 2, 0.7),
+        0 0 0 3px #4b230d,
+        0 0 18px rgba(255, 212, 112, 0.55);
+    }
+
+    .nav-medallion:active {
+      transform: scale(0.95) translateY(2px);
+    }
+
+    .nav-medallion svg {
+      width: 48%;
+      height: 48%;
+      filter: drop-shadow(0 2px 3px rgba(20, 8, 2, 0.65));
+    }
+
+    /* ==========================================================================
+       ORNATE WOODEN PICTURE FRAME ON THE STAGE (16:9)
+       ========================================================================== */
+    .stage-wrapper {
+      position: relative;
+      width: min(73vw, calc(74vh * 16 / 9));
+      aspect-ratio: 16 / 9;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Decorative arched wooden crest on top of the picture frame */
+    .stage-crest {
+      position: absolute;
+      top: -20px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 30%;
+      height: 26px;
+      z-index: 14;
+      pointer-events: none;
+      filter: drop-shadow(0 5px 8px rgba(20, 8, 2, 0.5));
+    }
+
+    /* Outer mahogany/gold gallery frame */
+    .stage-frame {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      padding: clamp(10px, 1.25vw, 18px);
+      border-radius: 20px;
+      background:
+        repeating-linear-gradient(
+          92deg,
+          rgba(255, 210, 140, 0.04) 0px,
+          rgba(255, 210, 140, 0.04) 2px,
+          transparent 2px,
+          transparent 9px
+        ),
+        linear-gradient(145deg, #7c3f1d 0%, #58280f 38%, #421c09 70%, #6b3416 100%);
+      border: 3.5px solid #d4a146;
+      box-shadow:
+        0 26px 56px rgba(10, 2, 2, 0.78),
+        0 0 0 3.5px #381506,
+        0 0 0 6px rgba(214, 166, 80, 0.3),
+        inset 0 4px 10px rgba(255, 222, 162, 0.3),
+        inset 0 -8px 16px rgba(18, 6, 2, 0.75);
+      cursor: pointer;
+    }
+
+    /* Brass corner rivets */
+    .rivet {
+      position: absolute;
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #fff0b8 0%, #d9a441 55%, #7a5212 100%);
+      box-shadow: 0 2px 4px rgba(15, 6, 2, 0.7), inset 0 1px 2px rgba(255, 255, 255, 0.6);
+      z-index: 25;
+      pointer-events: none;
+    }
+    .rivet.tl { top: 7px; left: 7px; }
+    .rivet.tr { top: 7px; right: 7px; }
+    .rivet.bl { bottom: 7px; left: 7px; }
+    .rivet.br { bottom: 7px; right: 7px; }
+
+    /* Inner canvas opening (100% unobstructed artwork) */
+    .stage-screen {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 10px;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse at center, #3b2214 0%, #231209 75%, #160a04 100%);
+      box-shadow:
+        inset 0 0 22px rgba(0, 0, 0, 0.75),
+        0 0 0 2px rgba(218, 170, 82, 0.55);
+    }
+
+    /* Story image */
+    #storyImage {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+      position: relative;
+      z-index: 2;
+      transition: transform 0.35s ease, opacity 0.25s ease;
+    }
+
+    /* Warm wooden easel placeholder when local .webp is missing */
+    #fallbackEasel {
+      position: absolute;
+      inset: 0;
+      z-index: 3;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background:
+        radial-gradient(circle at 50% 42%, #5b371e 0%, #3a2010 65%, #231208 100%);
+    }
+
+    #fallbackEasel.visible {
+      display: flex;
+    }
+
+    /* ==========================================================================
+       THEATRICAL PARCHMENT POEM SCROLL OVERLAY
+       ========================================================================== */
+    .scroll-backdrop {
+      position: absolute;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: clamp(16px, 3vw, 44px);
+      background: rgba(24, 11, 5, 0.42);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.32s ease;
+    }
+
+    .scroll-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .parchment-scroll {
+      position: relative;
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      width: min(94%, 980px);
+      transform: scaleX(0.06) scaleY(0.88);
+      opacity: 0;
+      transition:
+        transform 0.46s cubic-bezier(0.22, 1.12, 0.36, 1),
+        opacity 0.28s ease;
+      filter: drop-shadow(0 18px 34px rgba(15, 6, 2, 0.68));
+      cursor: pointer;
+    }
+
+    .scroll-backdrop.open .parchment-scroll {
+      transform: scaleX(1) scaleY(1);
+      opacity: 1;
+    }
+
+    /* Carved wooden rollers on left & right of parchment */
+    .scroll-roller {
+      position: relative;
+      width: clamp(20px, 2.2vw, 30px);
+      flex-shrink: 0;
+      border-radius: 14px;
+      background: linear-gradient(
+        90deg,
+        #3a1909 0%,
+        #7a3e1d 32%,
+        #a35c2e 52%,
+        #5e2b11 80%,
+        #2d1206 100%
+      );
+      border: 2px solid #c9943b;
+      box-shadow: inset 0 2px 6px rgba(255, 224, 162, 0.35);
+      z-index: 3;
+    }
+
+    /* Golden finials at top & bottom of rollers */
+    .scroll-roller::before,
+    .scroll-roller::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 130%;
+      height: 18px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #fff0b4 0%, #d49b38 55%, #734c10 100%);
+      border: 1.5px solid #4e2b09;
+      box-shadow: 0 3px 6px rgba(15, 6, 2, 0.5);
+    }
+    .scroll-roller::before { top: -12px; }
+    .scroll-roller::after { bottom: -12px; }
+
+    /* Warm textured cream-gold patterned parchment body (never plain white) */
+    .scroll-paper {
+      position: relative;
+      flex: 1;
+      min-height: clamp(160px, 28vh, 290px);
+      margin: 10px -6px;
+      padding: clamp(22px, 3.6vh, 46px) clamp(24px, 4vw, 54px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background:
+        radial-gradient(circle at 20% 20%, rgba(255, 244, 212, 0.55) 0%, transparent 55%),
+        radial-gradient(circle at 80% 80%, rgba(214, 167, 94, 0.32) 0%, transparent 60%),
+        repeating-linear-gradient(
+          0deg,
+          rgba(168, 120, 56, 0.045) 0px,
+          rgba(168, 120, 56, 0.045) 1px,
+          transparent 1px,
+          transparent 14px
+        ),
+        linear-gradient(135deg, #f6e4bc 0%, #edd19a 48%, #f4dfa8 75%, #e4c180 100%);
+      border-top: 3px solid #b88234;
+      border-bottom: 3px solid #b88234;
+      box-shadow:
+        inset 18px 0 24px -12px rgba(92, 48, 14, 0.42),
+        inset -18px 0 24px -12px rgba(92, 48, 14, 0.42),
+        inset 0 0 26px rgba(176, 122, 46, 0.28);
+      overflow: hidden;
+    }
+
+    /* Inner decorative double border */
+    .scroll-paper::before {
+      content: "";
+      position: absolute;
+      inset: 10px 14px;
+      border: 2px solid rgba(154, 98, 34, 0.42);
+      border-radius: 8px;
+      pointer-events: none;
+    }
+
+    /* Subtle botanical SVG flourishes in parchment corners */
+    .corner-flourish {
+      position: absolute;
+      width: clamp(30px, 4vw, 52px);
+      height: clamp(30px, 4vw, 52px);
+      opacity: 0.65;
+      pointer-events: none;
+    }
+    .corner-flourish.tl { top: 14px; left: 18px; }
+    .corner-flourish.tr { top: 14px; right: 18px; transform: scaleX(-1); }
+    .corner-flourish.bl { bottom: 14px; left: 18px; transform: scaleY(-1); }
+    .corner-flourish.br { bottom: 14px; right: 18px; transform: scale(-1, -1); }
+
+    /* Large, ultra-legible Ukrainian poem text */
+    #poemText {
+      position: relative;
+      z-index: 2;
+      font-family: Arial, 'Trebuchet MS', sans-serif;
+      font-size: clamp(2rem, 3.6vw, 3.8rem);
+      font-weight: 800;
+      line-height: 1.35;
+      color: #2b1409;
+      text-align: center;
+      white-space: pre-line;
+      text-shadow: 0 1px 0 rgba(255, 245, 218, 0.85);
+      letter-spacing: 0.01em;
+    }
+
+    /* ==========================================================================
+       BRASS-AND-WOOD PULL-TAB BUTTON BELOW THE STAGE (ICON ONLY)
+       ========================================================================== */
+    .pull-tab-btn {
+      position: relative;
+      z-index: 35;
+      margin-top: clamp(10px, 1.8vh, 20px);
+      width: clamp(78px, 8vw, 114px);
+      height: clamp(46px, 5.2vh, 62px);
+      border-radius: 16px 16px 28px 28px;
+      border: 3.5px solid #d6a448;
+      background:
+        linear-gradient(180deg, #8c4b23 0%, #5e2c11 55%, #3d1a08 100%);
+      box-shadow:
+        0 10px 22px rgba(20, 8, 2, 0.55),
+        inset 0 2px 5px rgba(255, 224, 158, 0.38),
+        inset 0 -4px 8px rgba(18, 6, 2, 0.7),
+        0 0 0 3px #421c08;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.22s ease, filter 0.22s ease;
+      outline: none;
+    }
+
+    .pull-tab-btn:hover {
+      transform: translateY(-2px) scale(1.06);
+      filter: brightness(1.1);
+      box-shadow:
+        0 14px 26px rgba(20, 8, 2, 0.62),
+        inset 0 2px 7px rgba(255, 232, 175, 0.5),
+        0 0 0 3px #421c08,
+        0 0 16px rgba(255, 210, 108, 0.5);
+    }
+
+    .pull-tab-btn:active {
+      transform: translateY(2px) scale(0.96);
+    }
+
+    .pull-tab-btn.active {
+      background:
+        linear-gradient(180deg, #b87c2a 0%, #8a5415 55%, #5c350a 100%);
+      box-shadow:
+        0 8px 18px rgba(20, 8, 2, 0.55),
+        0 0 18px rgba(255, 215, 110, 0.65),
+        0 0 0 3px #421c08;
+    }
+
+    .pull-tab-btn svg {
+      width: 52%;
+      height: 68%;
+      filter: drop-shadow(0 2px 3px rgba(20, 8, 2, 0.6));
+      transition: transform 0.3s ease;
+    }
+
+    .pull-tab-btn.active svg {
+      transform: scale(1.1) rotate(-6deg);
+    }
+
+    /* Responsive adjustments for smaller / portrait screens */
+    @media (max-width: 760px) {
+      .theater-row {
+        gap: 8px;
+      }
+      .stage-wrapper {
+        width: min(74vw, calc(70vh * 16 / 9));
+      }
+      .stage-frame {
+        padding: 9px;
+        border-radius: 16px;
+      }
+      #poemText {
+        font-size: clamp(1.35rem, 4.4vw, 2.2rem);
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Animated classic theater stage background -->
+  <canvas id="bgCanvas"></canvas>
+
+  <!-- Single Grand Velvet Theater Curtains (frame the screen & close on transitions) -->
+  <div id="grandCurtains" class="grand-curtain-layer" aria-hidden="true">
+    <div class="grand-curtain grand-curtain-left"></div>
+    <div class="grand-curtain grand-curtain-right"></div>
+
+    <!-- Golden Braided Tiebacks -->
+    <svg class="grand-tieback grand-tieback-left" viewBox="0 0 70 100" fill="none">
+      <path d="M0 16 Q42 32 54 44" stroke="#e8b84b" stroke-width="8" stroke-linecap="round" />
+      <circle cx="54" cy="44" r="7.5" fill="#ffd978" stroke="#7d5211" stroke-width="2" />
+      <path d="M48 50 L42 84 L66 84 L60 50 Z" fill="#d9a136" stroke="#7d5211" stroke-width="2" />
+    </svg>
+    <svg class="grand-tieback grand-tieback-right" viewBox="0 0 70 100" fill="none">
+      <path d="M0 16 Q42 32 54 44" stroke="#e8b84b" stroke-width="8" stroke-linecap="round" />
+      <circle cx="54" cy="44" r="7.5" fill="#ffd978" stroke="#7d5211" stroke-width="2" />
+      <path d="M48 50 L42 84 L66 84 L60 50 Z" fill="#d9a136" stroke="#7d5211" stroke-width="2" />
+    </svg>
+
+    <!-- Single Top Scalloped Velvet Valance -->
+    <svg class="grand-valance" viewBox="0 0 1200 84" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="grandValanceGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#3f050c" />
+          <stop offset="58%" stop-color="#961325" />
+          <stop offset="100%" stop-color="#520711" />
+        </linearGradient>
+      </defs>
+      <path d="M0,0 L1200,0 L1200,38 Q1114,80 1028,38 Q942,80 857,38 Q771,80 685,38 Q600,80 514,38 Q428,80 342,38 Q257,80 171,38 Q85,80 0,38 Z"
+            fill="url(#grandValanceGrad)" stroke="#e3b14a" stroke-width="4.5" />
+    </svg>
+  </div>
+
+  <!-- Subtle Sound Toggle Icon (Top Right) -->
+  <button id="soundToggleBtn" class="sound-toggle-btn" type="button" aria-label="Toggle Sound">
+    <svg viewBox="0 0 32 32" fill="none">
+      <defs>
+        <linearGradient id="speakerGold" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#fff4c4" />
+          <stop offset="60%" stop-color="#e3ae49" />
+          <stop offset="100%" stop-color="#9e6a16" />
+        </linearGradient>
+      </defs>
+      <path d="M5 12H10.5L17 6.5V25.5L10.5 20H5V12Z" fill="url(#speakerGold)" stroke="#3b1808" stroke-width="1.6" stroke-linejoin="round" />
+      <g class="sound-waves" stroke="url(#speakerGold)" stroke-width="2.2" stroke-linecap="round">
+        <path d="M21 11.5C22.8 13 22.8 19 21 20.5" />
+        <path d="M24.5 8.5C27.5 11.5 27.5 20.5 24.5 23.5" />
+      </g>
+      <g class="sound-mute-x" stroke="#ff9b7a" stroke-width="2.4" stroke-linecap="round">
+        <path d="M21 12L27 20" />
+        <path d="M27 12L21 20" />
+      </g>
+    </svg>
+  </button>
+
+  <!-- Foreground celebration sparkles & petals canvas -->
+  <canvas id="fxCanvas"></canvas>
+
+  <!-- Main Widescreen Theater -->
+  <main class="theater-viewport">
+    <div class="theater-row">
+      <!-- Previous Slide Medallion -->
+      <button id="prevBtn" class="nav-medallion" type="button" aria-label="Previous">
+        <svg viewBox="0 0 48 48" fill="none">
+          <defs>
+            <linearGradient id="goldArrowL" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#fff4c4" />
+              <stop offset="55%" stop-color="#e5b34c" />
+              <stop offset="100%" stop-color="#9e6b18" />
+            </linearGradient>
+          </defs>
+          <path d="M31 9L14 24L31 39V29.5H38V18.5H31V9Z" fill="url(#goldArrowL)" stroke="#472309" stroke-width="2.2" stroke-linejoin="round" />
+        </svg>
+      </button>
+
+      <!-- Ornate Wooden 16:9 Theater Stage -->
+      <div class="stage-wrapper">
+        <!-- Carved top wooden crest -->
+        <svg class="stage-crest" viewBox="0 0 260 40" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="crestWood" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#8f4c23" />
+              <stop offset="100%" stop-color="#4b210b" />
+            </linearGradient>
+            <linearGradient id="crestGold" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#b88128" />
+              <stop offset="50%" stop-color="#ffe79e" />
+              <stop offset="100%" stop-color="#b88128" />
+            </linearGradient>
+          </defs>
+          <path d="M10,38 C40,38 55,6 130,4 C205,6 220,38 250,38 Z" fill="url(#crestWood)" stroke="url(#crestGold)" stroke-width="3.5" />
+          <circle cx="130" cy="21" r="7" fill="url(#crestGold)" stroke="#4b210b" stroke-width="2" />
+          <circle cx="96" cy="26" r="4" fill="url(#crestGold)" />
+          <circle cx="164" cy="26" r="4" fill="url(#crestGold)" />
+        </svg>
+
+        <div id="stageFrame" class="stage-frame">
+          <!-- Brass corner rivets -->
+          <span class="rivet tl"></span>
+          <span class="rivet tr"></span>
+          <span class="rivet bl"></span>
+          <span class="rivet br"></span>
+
+          <!-- Stage Viewport -->
+          <div id="stageScreen" class="stage-screen">
+            <!-- Current Story Image -->
+            <img id="storyImage" src="1.webp" alt="" draggable="false" />
+
+            <!-- Stylized Golden Theater Emblem Fallback (only visible if local .webp fails to load) -->
+            <div id="fallbackEasel">
+              <svg viewBox="0 0 640 360" width="86%" height="86%">
+                <defs>
+                  <linearGradient id="maskGold" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#fff1ba" />
+                    <stop offset="50%" stop-color="#dfaa42" />
+                    <stop offset="100%" stop-color="#8c5812" />
+                  </linearGradient>
+                  <radialGradient id="emblemGlow" cx="50%" cy="46%" r="48%">
+                    <stop offset="0%" stop-color="#ffd97d" stop-opacity="0.22" />
+                    <stop offset="100%" stop-color="#ffd97d" stop-opacity="0" />
+                  </radialGradient>
+                </defs>
+                <!-- Soft golden halo -->
+                <circle cx="320" cy="158" r="118" fill="url(#emblemGlow)" />
+                <!-- Ornamental theater wreath ring -->
+                <circle cx="320" cy="154" r="76" fill="none" stroke="url(#maskGold)" stroke-width="3" stroke-dasharray="6 5" opacity="0.65" />
+                <!-- Classic Comedy Mask -->
+                <path d="M272 114 C272 104, 308 100, 326 112 C330 144, 320 176, 298 184 C278 176, 268 144, 272 114 Z"
+                      fill="url(#maskGold)" stroke="#472109" stroke-width="3" />
+                <path d="M284 134 Q290 128 296 134" stroke="#3b1908" stroke-width="3" fill="none" stroke-linecap="round" />
+                <path d="M304 132 Q310 126 316 132" stroke="#3b1908" stroke-width="3" fill="none" stroke-linecap="round" />
+                <path d="M286 154 Q299 169 313 152" stroke="#3b1908" stroke-width="3.5" fill="none" stroke-linecap="round" />
+                <!-- Classic Melpomene / Story Mask -->
+                <path d="M318 122 C336 112, 368 116, 368 128 C372 158, 362 188, 342 196 C322 188, 314 156, 318 122 Z"
+                      fill="url(#maskGold)" stroke="#472109" stroke-width="3" opacity="0.92" />
+                <ellipse cx="333" cy="144" rx="5.5" ry="3.5" fill="#3b1908" />
+                <ellipse cx="353" cy="146" rx="5.5" ry="3.5" fill="#3b1908" />
+                <path d="M332 169 Q343 161 354 170" stroke="#3b1908" stroke-width="3.2" fill="none" stroke-linecap="round" />
+                <!-- Subtle expected filename -->
+                <text id="fallbackFilename" x="320" y="274" text-anchor="middle" fill="#f3d48c" font-family="Arial, sans-serif" font-weight="700" font-size="24" opacity="0.78">1.webp</text>
+              </svg>
+            </div>
+
+            <!-- Unfurling Parchment Scroll Overlay -->
+            <div id="scrollBackdrop" class="scroll-backdrop">
+              <div id="parchmentScroll" class="parchment-scroll">
+                <div class="scroll-roller"></div>
+                <div class="scroll-paper">
+                  <!-- Botanical Corner Flourishes -->
+                  <svg class="corner-flourish tl" viewBox="0 0 60 60" fill="none">
+                    <path d="M6 52 C8 22, 22 8, 52 6" stroke="#9e6624" stroke-width="2.5" stroke-linecap="round" />
+                    <path d="M12 34 C20 26, 28 24, 38 14" stroke="#9e6624" stroke-width="1.8" stroke-linecap="round" />
+                    <circle cx="14" cy="14" r="4" fill="#c78c34" />
+                  </svg>
+                  <svg class="corner-flourish tr" viewBox="0 0 60 60" fill="none">
+                    <path d="M6 52 C8 22, 22 8, 52 6" stroke="#9e6624" stroke-width="2.5" stroke-linecap="round" />
+                    <path d="M12 34 C20 26, 28 24, 38 14" stroke="#9e6624" stroke-width="1.8" stroke-linecap="round" />
+                    <circle cx="14" cy="14" r="4" fill="#c78c34" />
+                  </svg>
+                  <svg class="corner-flourish bl" viewBox="0 0 60 60" fill="none">
+                    <path d="M6 52 C8 22, 22 8, 52 6" stroke="#9e6624" stroke-width="2.5" stroke-linecap="round" />
+                    <path d="M12 34 C20 26, 28 24, 38 14" stroke="#9e6624" stroke-width="1.8" stroke-linecap="round" />
+                    <circle cx="14" cy="14" r="4" fill="#c78c34" />
+                  </svg>
+                  <svg class="corner-flourish br" viewBox="0 0 60 60" fill="none">
+                    <path d="M6 52 C8 22, 22 8, 52 6" stroke="#9e6624" stroke-width="2.5" stroke-linecap="round" />
+                    <path d="M12 34 C20 26, 28 24, 38 14" stroke="#9e6624" stroke-width="1.8" stroke-linecap="round" />
+                    <circle cx="14" cy="14" r="4" fill="#c78c34" />
+                  </svg>
+
+                  <!-- Active Ukrainian Poem -->
+                  <div id="poemText"></div>
+                </div>
+                <div class="scroll-roller"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Next Slide Medallion -->
+      <button id="nextBtn" class="nav-medallion" type="button" aria-label="Next">
+        <svg viewBox="0 0 48 48" fill="none">
+          <defs>
+            <linearGradient id="goldArrowR" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#fff4c4" />
+              <stop offset="55%" stop-color="#e5b34c" />
+              <stop offset="100%" stop-color="#9e6b18" />
+            </linearGradient>
+          </defs>
+          <path d="M17 9L34 24L17 39V29.5H10V18.5H17V9Z" fill="url(#goldArrowR)" stroke="#472309" stroke-width="2.2" stroke-linejoin="round" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- Stylized Brass-and-Wood Pull-Tab Button (Custom Scroll & Feather SVG, No Text) -->
+    <button id="poemToggleBtn" class="pull-tab-btn" type="button" aria-label="Toggle Poem">
+      <svg viewBox="0 0 64 48" fill="none">
+        <defs>
+          <linearGradient id="scrollIconGold" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#fff5cc" />
+            <stop offset="60%" stop-color="#e4b04a" />
+            <stop offset="100%" stop-color="#9e6a16" />
+          </linearGradient>
+        </defs>
+        <!-- Rolled scroll body -->
+        <rect x="10" y="10" width="44" height="28" rx="4" fill="url(#scrollIconGold)" stroke="#472208" stroke-width="2.5" />
+        <rect x="6" y="7" width="8" height="34" rx="4" fill="#d99f38" stroke="#472208" stroke-width="2.2" />
+        <rect x="50" y="7" width="8" height="34" rx="4" fill="#d99f38" stroke="#472208" stroke-width="2.2" />
+        <!-- Decorative wave lines on scroll -->
+        <path d="M20 20H44M20 28H38" stroke="#5c2c0e" stroke-width="2.8" stroke-linecap="round" />
+      </svg>
+    </button>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* ========================================================================
+         EXACT STORY DATA (10 IMAGES & EXACT UKRAINIAN POEMS)
+         ======================================================================== */
+      const STORIES = [
+        { file: "1.webp", poem: "Рік у рік біля воріт\nРиє нору чорний кріт." },
+        { file: "2.webp", poem: "Подивіться на Іринку,\nЇсть Іринка мандаринку." },
+        { file: "3.webp", poem: "Ворон-кухар для ворони\nВранці варить макарони." },
+        { file: "4.webp", poem: "Кіт збирався до роботи,\nТа завадили турботи." },
+        { file: "5.webp", poem: "Три синички, три сестрички\nПрали в річці рукавички." },
+        { file: "6.webp", poem: "Я по воду на криничку\nПоведу малу сестричку." },
+        { file: "7.webp", poem: "Рома та Рита співають у хорі,\nВвечері разом гуляють надворі." },
+        { file: "8.webp", poem: "Падав сніг на поріг,\nКіт зробив собі пиріг." },
+        { file: "9.webp", poem: "Подивіться: у дворі\nВ чорних шапках снігурі." },
+        { file: "10.webp", poem: "На городі у Марічки\nАґрус, огірки, порічки." }
+      ];
+
+      /* ========================================================================
+         DOM ELEMENTS & STATE
+         ======================================================================== */
+      const storyImage = document.getElementById('storyImage');
+      const fallbackEasel = document.getElementById('fallbackEasel');
+      const fallbackFilename = document.getElementById('fallbackFilename');
+      const stageScreen = document.getElementById('stageScreen');
+      const stageFrame = document.getElementById('stageFrame');
+      const grandCurtains = document.getElementById('grandCurtains');
+      const scrollBackdrop = document.getElementById('scrollBackdrop');
+      const poemText = document.getElementById('poemText');
+      const prevBtn = document.getElementById('prevBtn');
+      const nextBtn = document.getElementById('nextBtn');
+      const poemToggleBtn = document.getElementById('poemToggleBtn');
+      const soundToggleBtn = document.getElementById('soundToggleBtn');
+
+      let currentIndex = 0;
+      let isPoemOpen = false;
+      let isTransitioning = false;
+      let isMuted = false;
+
+      soundToggleBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        isMuted = !isMuted;
+        soundToggleBtn.classList.toggle('muted', isMuted);
+      });
+
+      /* ========================================================================
+         WEB AUDIO API — GENTLE THEATER SOUND SYNTHESIZER
+         ======================================================================== */
+      let audioCtx = null;
+
+      function getAudioContext() {
+        if (isMuted) return null;
+        if (!audioCtx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (AudioContextClass) {
+            audioCtx = new AudioContextClass();
+          }
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+        return audioCtx;
+      }
+
+      // Soft harp / marimba note helper
+      function playNote(ctx, freq, startTime, duration, volume, type = 'sine') {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, startTime);
+
+        gain.gain.setValueAtTime(0.0001, startTime);
+        gain.gain.linearRampToValueAtTime(volume, startTime + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(startTime);
+        osc.stop(startTime + duration + 0.02);
+      }
+
+      // Soft filtered noise burst for velvet swoosh or parchment rustle
+      function playSoftNoise(ctx, startTime, duration, filterFreq, volume) {
+        const bufferSize = Math.floor(ctx.sampleRate * duration);
+        const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * 0.5;
+        }
+        const noise = ctx.createBufferSource();
+        noise.buffer = buffer;
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(filterFreq, startTime);
+        filter.Q.setValueAtTime(1.2, startTime);
+
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.0001, startTime);
+        gain.gain.linearRampToValueAtTime(volume, startTime + duration * 0.3);
+        gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+        noise.start(startTime);
+      }
+
+      // Opening poem scroll: cheerful rising harp/marimba arpeggio + soft rustle
+      function playOpenPoemSound() {
+        try {
+          const ctx = getAudioContext();
+          if (!ctx) return;
+          const now = ctx.currentTime;
+          playSoftNoise(ctx, now, 0.22, 1100, 0.045);
+          const notes = [523.25, 659.25, 783.99, 1046.5]; // C5, E5, G5, C6
+          notes.forEach((freq, i) => {
+            playNote(ctx, freq, now + i * 0.065, 0.45, 0.09, 'triangle');
+          });
+        } catch (e) {}
+      }
+
+      // Closing poem scroll: soft descending wooden marimba pluck
+      function playClosePoemSound() {
+        try {
+          const ctx = getAudioContext();
+          if (!ctx) return;
+          const now = ctx.currentTime;
+          playNote(ctx, 587.33, now, 0.18, 0.08, 'sine');
+          playNote(ctx, 440.0, now + 0.07, 0.24, 0.08, 'triangle');
+        } catch (e) {}
+      }
+
+      // Next/Previous slide: wooden gear click + velvet swoosh + gentle chime
+      function playSlideChangeSound() {
+        try {
+          const ctx = getAudioContext();
+          if (!ctx) return;
+          const now = ctx.currentTime;
+          // Wooden click
+          playNote(ctx, 260, now, 0.055, 0.11, 'triangle');
+          // Velvet curtain swoosh
+          playSoftNoise(ctx, now + 0.04, 0.36, 700, 0.06);
+          // Bright gentle chime as curtains reopen
+          playNote(ctx, 783.99, now + 0.34, 0.38, 0.07, 'sine');
+          playNote(ctx, 987.77, now + 0.41, 0.42, 0.06, 'sine');
+        } catch (e) {}
+      }
+
+      /* ========================================================================
+         LIVING GRAND CLASSIC THEATER STAGE BACKGROUND (HTML5 CANVAS)
+         ======================================================================== */
+      const bgCanvas = document.getElementById('bgCanvas');
+      const bgCtx = bgCanvas.getContext('2d');
+      const fxCanvas = document.getElementById('fxCanvas');
+      const fxCtx = fxCanvas.getContext('2d');
+
+      let W = window.innerWidth;
+      let H = window.innerHeight;
+
+      function resizeCanvases() {
+        W = window.innerWidth;
+        H = window.innerHeight;
+        bgCanvas.width = W;
+        bgCanvas.height = H;
+        fxCanvas.width = W;
+        fxCanvas.height = H;
+      }
+
+      window.addEventListener('resize', resizeCanvases);
+      resizeCanvases();
+
+      // Luminous golden dust motes floating inside spotlight rays
+      const dustMotes = Array.from({ length: 48 }, () => ({
+        x: Math.random(),
+        y: Math.random(),
+        r: 1.2 + Math.random() * 2.6,
+        speedY: 0.00008 + Math.random() * 0.00018,
+        speedX: (Math.random() - 0.5) * 0.00009,
+        phase: Math.random() * Math.PI * 2
+      }));
+
+      // Draw subtle gilded theater box / brass wall sconce in deep background
+      function drawWallSconce(ctx, x, y, t, side) {
+        const flicker = 0.88 + Math.sin(t * 0.004 + side * 2) * 0.08 + Math.sin(t * 0.011 + side) * 0.04;
+        ctx.save();
+        ctx.translate(x, y);
+
+        // Warm sconce glow on dark damask wall
+        const glow = ctx.createRadialGradient(0, -8, 4, 0, -8, Math.min(W, H) * 0.14);
+        glow.addColorStop(0, `rgba(255, 214, 118, ${0.34 * flicker})`);
+        glow.addColorStop(0.45, `rgba(218, 128, 38, ${0.14 * flicker})`);
+        glow.addColorStop(1, 'rgba(180, 70, 20, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, -8, Math.min(W, H) * 0.14, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Brass backplate
+        ctx.fillStyle = '#a87424';
+        ctx.beginPath();
+        ctx.ellipse(0, 12, 8, 18, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Warm glass shade
+        const bulb = ctx.createRadialGradient(0, -6, 1, 0, -6, 12);
+        bulb.addColorStop(0, '#fffbe0');
+        bulb.addColorStop(0.65, '#ffd066');
+        bulb.addColorStop(1, '#c97518');
+        ctx.fillStyle = bulb;
+        ctx.beginPath();
+        ctx.ellipse(0, -6, 9, 13, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      // Draw perspective wooden theater stage floor & vintage brass footlights
+      function drawStageFloor(ctx, t) {
+        const horizonY = H * 0.78;
+        const floorGrad = ctx.createLinearGradient(0, horizonY, 0, H);
+        floorGrad.addColorStop(0, '#2a120a');
+        floorGrad.addColorStop(0.35, '#4b2212');
+        floorGrad.addColorStop(0.75, '#663018');
+        floorGrad.addColorStop(1, '#3b190b');
+
+        ctx.fillStyle = floorGrad;
+        ctx.fillRect(0, horizonY, W, H - horizonY);
+
+        // Subtle warm spotlight reflection on stage floor
+        const floorGlow = ctx.createRadialGradient(W * 0.5, horizonY + (H - horizonY) * 0.35, 20, W * 0.5, horizonY + (H - horizonY) * 0.5, W * 0.42);
+        floorGlow.addColorStop(0, 'rgba(255, 208, 118, 0.22)');
+        floorGlow.addColorStop(0.6, 'rgba(220, 138, 48, 0.08)');
+        floorGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = floorGlow;
+        ctx.fillRect(0, horizonY, W, H - horizonY);
+
+        // Perspective wooden planks
+        ctx.save();
+        ctx.strokeStyle = 'rgba(24, 8, 4, 0.45)';
+        ctx.lineWidth = 1.6;
+        const vanishX = W * 0.5;
+        const vanishY = H * 0.46;
+        const plankCount = 18;
+        for (let i = -plankCount; i <= plankCount; i++) {
+          const bottomX = vanishX + (i / plankCount) * W * 1.15;
+          const dx = bottomX - vanishX;
+          const dy = H - vanishY;
+          const ratio = (horizonY - vanishY) / dy;
+          const topX = vanishX + dx * ratio;
+          ctx.beginPath();
+          ctx.moveTo(topX, horizonY);
+          ctx.lineTo(bottomX, H);
+          ctx.stroke();
+        }
+
+        // Horizontal wood plank seams
+        for (let row = 1; row <= 4; row++) {
+          const y = horizonY + Math.pow(row / 4.4, 1.5) * (H - horizonY);
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(W, y);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Front stage rim trim
+        ctx.fillStyle = '#240c06';
+        ctx.fillRect(0, H - 14, W, 14);
+        ctx.fillStyle = '#a87424';
+        ctx.fillRect(0, H - 16, W, 3);
+
+        // Row of glowing vintage brass footlights along the bottom edge
+        const lampCount = 11;
+        for (let i = 0; i < lampCount; i++) {
+          const lx = W * (0.08 + (i / (lampCount - 1)) * 0.84);
+          const ly = H - 14;
+          const pulse = 0.86 + Math.sin(t * 0.0035 + i * 0.85) * 0.14;
+
+          // Warm amber halo cast upward
+          const halo = ctx.createRadialGradient(lx, ly - 6, 3, lx, ly - 10, 68);
+          halo.addColorStop(0, `rgba(255, 232, 148, ${0.42 * pulse})`);
+          halo.addColorStop(0.45, `rgba(255, 174, 62, ${0.16 * pulse})`);
+          halo.addColorStop(1, 'rgba(255, 140, 30, 0)');
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(lx, ly - 10, 68, Math.PI, Math.PI * 2);
+          ctx.fill();
+
+          // Vintage brass shell hood
+          ctx.fillStyle = '#c48f32';
+          ctx.beginPath();
+          ctx.arc(lx, ly, 11, Math.PI, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#4a260a';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+
+          // Glowing filament bulb
+          ctx.fillStyle = `rgba(255, 248, 210, ${0.95 * pulse})`;
+          ctx.beginPath();
+          ctx.arc(lx, ly - 3, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Draw subtle animated golden spotlight beams descending diagonally
+      function drawSpotlights(ctx, t) {
+        const sway1 = Math.sin(t * 0.0007) * W * 0.035;
+        const sway2 = Math.cos(t * 0.0006) * W * 0.035;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+
+        // Left diagonal spotlight
+        const grad1 = ctx.createLinearGradient(W * 0.14, 0, W * 0.54 + sway1, H * 0.9);
+        grad1.addColorStop(0, 'rgba(255, 234, 165, 0.16)');
+        grad1.addColorStop(0.55, 'rgba(255, 206, 112, 0.07)');
+        grad1.addColorStop(1, 'rgba(255, 190, 90, 0)');
+        ctx.fillStyle = grad1;
+        ctx.beginPath();
+        ctx.moveTo(W * 0.12, 0);
+        ctx.lineTo(W * 0.20, 0);
+        ctx.lineTo(W * 0.68 + sway1, H);
+        ctx.lineTo(W * 0.34 + sway1, H);
+        ctx.closePath();
+        ctx.fill();
+
+        // Right diagonal spotlight
+        const grad2 = ctx.createLinearGradient(W * 0.86, 0, W * 0.46 + sway2, H * 0.9);
+        grad2.addColorStop(0, 'rgba(255, 234, 165, 0.16)');
+        grad2.addColorStop(0.55, 'rgba(255, 206, 112, 0.07)');
+        grad2.addColorStop(1, 'rgba(255, 190, 90, 0)');
+        ctx.fillStyle = grad2;
+        ctx.beginPath();
+        ctx.moveTo(W * 0.80, 0);
+        ctx.lineTo(W * 0.88, 0);
+        ctx.lineTo(W * 0.66 + sway2, H);
+        ctx.lineTo(W * 0.32 + sway2, H);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      function drawBackground(t) {
+        // Deep atmospheric burgundy/mahogany theater interior backdrop
+        const bgGrad = bgCtx.createRadialGradient(W * 0.5, H * 0.42, W * 0.06, W * 0.5, H * 0.48, Math.max(W, H) * 0.78);
+        bgGrad.addColorStop(0, '#4a141c');
+        bgGrad.addColorStop(0.45, '#2b0a10');
+        bgGrad.addColorStop(1, '#120407');
+        bgCtx.fillStyle = bgGrad;
+        bgCtx.fillRect(0, 0, W, H);
+
+        // Subtle warm brass wall sconces in the deep background
+        drawWallSconce(bgCtx, W * 0.22, H * 0.30, t, 1);
+        drawWallSconce(bgCtx, W * 0.78, H * 0.30, t, 2);
+
+        // Perspective wooden stage floor & glowing footlights
+        drawStageFloor(bgCtx, t);
+
+        // Diagonal golden spotlight beams
+        drawSpotlights(bgCtx, t);
+
+        // Gently drifting luminous dust motes / golden sparkles
+        dustMotes.forEach((m) => {
+          m.y -= m.speedY;
+          m.x += m.speedX + Math.sin(t * 0.0008 + m.phase) * 0.00008;
+          if (m.y < -0.04) {
+            m.y = 1.04;
+            m.x = 0.12 + Math.random() * 0.76;
+          }
+          const alpha = 0.25 + Math.sin(t * 0.0025 + m.phase) * 0.25;
+          bgCtx.fillStyle = `rgba(255, 232, 154, ${Math.max(0.05, alpha)})`;
+          bgCtx.beginPath();
+          bgCtx.arc(m.x * W, m.y * H, m.r, 0, Math.PI * 2);
+          bgCtx.fill();
+        });
+      }
+
+      /* ========================================================================
+         FOREGROUND CELEBRATION SPARKLES & PETALS FX
+         ======================================================================== */
+      const sparkles = [];
+      const fxColors = ['#fff2a8', '#ffd166', '#f4a261', '#ffdf8e', '#e76f51', '#ffe8c2'];
+
+      function spawnBurst(x, y, count = 24) {
+        for (let i = 0; i < count; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const speed = 1.6 + Math.random() * 5.2;
+          sparkles.push({
+            x: x + (Math.random() - 0.5) * 80,
+            y: y + (Math.random() - 0.5) * 50,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 1.5,
+            size: 5 + Math.random() * 8,
+            color: fxColors[Math.floor(Math.random() * fxColors.length)],
+            rot: Math.random() * Math.PI * 2,
+            vrot: (Math.random() - 0.5) * 0.16,
+            life: 1,
+            decay: 0.014 + Math.random() * 0.015,
+            isStar: Math.random() > 0.35
+          });
+        }
+      }
+
+      function updateAndDrawFX() {
+        fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+        for (let i = sparkles.length - 1; i >= 0; i--) {
+          const p = sparkles[i];
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vy += 0.06;
+          p.vx *= 0.985;
+          p.rot += p.vrot;
+          p.life -= p.decay;
+
+          if (p.life <= 0) {
+            sparkles.splice(i, 1);
+            continue;
+          }
+
+          fxCtx.save();
+          fxCtx.globalAlpha = Math.max(0, p.life);
+          fxCtx.translate(p.x, p.y);
+          fxCtx.rotate(p.rot);
+          fxCtx.fillStyle = p.color;
+
+          if (p.isStar) {
+            // 4-point golden sparkle star
+            const s = p.size;
+            fxCtx.beginPath();
+            fxCtx.moveTo(0, -s);
+            fxCtx.quadraticCurveTo(s * 0.22, -s * 0.22, s, 0);
+            fxCtx.quadraticCurveTo(s * 0.22, s * 0.22, 0, s);
+            fxCtx.quadraticCurveTo(-s * 0.22, s * 0.22, -s, 0);
+            fxCtx.quadraticCurveTo(-s * 0.22, -s * 0.22, 0, -s);
+            fxCtx.fill();
+          } else {
+            // Soft storybook petal
+            fxCtx.beginPath();
+            fxCtx.ellipse(0, 0, p.size * 0.85, p.size * 0.45, 0, 0, Math.PI * 2);
+            fxCtx.fill();
+          }
+          fxCtx.restore();
+        }
+      }
+
+      /* ========================================================================
+         STORY DISPLAY & INTERACTION LOGIC
+         ======================================================================== */
+      function loadSlide(index) {
+        const story = STORIES[index];
+        poemText.textContent = story.poem;
+        fallbackFilename.textContent = story.file;
+        fallbackEasel.classList.remove('visible');
+        storyImage.style.opacity = '1';
+        storyImage.src = story.file;
+      }
+
+      storyImage.addEventListener('error', () => {
+        storyImage.style.opacity = '0';
+        fallbackEasel.classList.add('visible');
+      });
+
+      storyImage.addEventListener('load', () => {
+        fallbackEasel.classList.remove('visible');
+        storyImage.style.opacity = '1';
+      });
+
+      function setPoemOpen(open) {
+        if (isPoemOpen === open) return;
+        isPoemOpen = open;
+        scrollBackdrop.classList.toggle('open', isPoemOpen);
+        poemToggleBtn.classList.toggle('active', isPoemOpen);
+
+        const rect = stageScreen.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+
+        if (isPoemOpen) {
+          playOpenPoemSound();
+          spawnBurst(cx, cy, 30);
+        } else {
+          playClosePoemSound();
+        }
+      }
+
+      function togglePoem() {
+        if (isTransitioning) return;
+        setPoemOpen(!isPoemOpen);
+      }
+
+      function changeSlide(delta) {
+        if (isTransitioning) return;
+        isTransitioning = true;
+
+        // Automatically hide poem so the child sees the new picture first
+        if (isPoemOpen) {
+          isPoemOpen = false;
+          scrollBackdrop.classList.remove('open');
+          poemToggleBtn.classList.remove('active');
+        }
+
+        playSlideChangeSound();
+        grandCurtains.classList.add('closed');
+
+        const rect = stageScreen.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+
+        // Swap image at curtain midpoint
+        setTimeout(() => {
+          currentIndex = (currentIndex + delta + STORIES.length) % STORIES.length;
+          loadSlide(currentIndex);
+        }, 420);
+
+        // Reopen grand curtains with celebratory sparkles
+        setTimeout(() => {
+          grandCurtains.classList.remove('closed');
+          spawnBurst(cx, cy, 24);
+        }, 500);
+
+        setTimeout(() => {
+          isTransitioning = false;
+        }, 920);
+      }
+
+      // Click / Tap Listeners
+      stageFrame.addEventListener('click', togglePoem);
+      poemToggleBtn.addEventListener('click', togglePoem);
+      prevBtn.addEventListener('click', () => changeSlide(-1));
+      nextBtn.addEventListener('click', () => changeSlide(1));
+
+      // Keyboard Shortcuts
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          changeSlide(1);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          changeSlide(-1);
+        } else if (e.key === ' ' || e.key === 'Enter') {
+          e.preventDefault();
+          togglePoem();
+        }
+      });
+
+      /* ========================================================================
+         MAIN ANIMATION LOOP & INIT
+         ======================================================================== */
+      function animate(t) {
+        drawBackground(t);
+        updateAndDrawFX();
+        requestAnimationFrame(animate);
+      }
+
+      loadSlide(currentIndex);
+      requestAnimationFrame(animate);
+    })();
+  </script>
+</body>
+</html>
