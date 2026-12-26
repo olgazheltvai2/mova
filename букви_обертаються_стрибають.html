@@ -1,0 +1,1056 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Тренажер для читання</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #262338;
+    --mut: #6b6680;
+    --line: #e4e0ee;
+    --bg-soft: #f2eff9;
+    --bg-soft-hover: #e5dff4;
+  }
+
+  * {
+    box-sizing: border-box;
+    min-width: 0;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  html, body {
+    height: 100%;
+    margin: 0;
+    background: #ffffff;
+  }
+
+  body {
+    color: var(--ink);
+    font: 15px/1.45 "Nunito", "Trebuchet MS", sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button, textarea {
+    font: inherit;
+    color: inherit;
+  }
+
+  :focus-visible {
+    outline: 3px solid #262338;
+    outline-offset: 2px;
+  }
+
+  .page {
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Верхня компактна панель перемикання режимів */
+  .top-bar {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(6px);
+    border-bottom: 1.5px solid var(--line);
+    padding: 8px 12px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .tab {
+    height: 34px;
+    padding: 5px 12px;
+    border: 1.5px solid transparent;
+    border-radius: 18px;
+    background: var(--bg-soft);
+    color: var(--ink);
+    font-size: 13.5px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s, transform 0.1s;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+  }
+
+  .tab:hover {
+    background: var(--bg-soft-hover);
+  }
+
+  .tab:active {
+    transform: translateY(1px);
+  }
+
+  .tab[aria-selected="true"] {
+    background: #1f5fd6;
+    color: #ffffff;
+    box-shadow: 0 2px 8px rgba(31, 95, 214, 0.25);
+  }
+
+  /* Основна сцена показу тексту */
+  .stage {
+    flex: 1 0 auto;
+    min-height: 58vh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    padding: 20px 5vw 16px;
+    position: relative;
+    user-select: none;
+  }
+
+  .stage.clickable {
+    cursor: pointer;
+  }
+
+  .stage-inner {
+    width: 100%;
+    max-width: 1400px;
+    margin: auto 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Базовий розмір шрифту залежно від режиму */
+  #text {
+    position: relative;
+    width: 100%;
+    margin: 0;
+    font-weight: 800;
+    line-height: 1.45;
+    text-align: center;
+    font-size: calc(clamp(42px, 8vw, 110px) * var(--k, 1));
+  }
+
+  #text.size-words {
+    font-size: calc(clamp(42px, 8vw, 110px) * var(--k, 1));
+    line-height: 1.3;
+  }
+
+  #text.size-sentences {
+    font-size: calc(clamp(28px, 4.5vw, 64px) * var(--k, 1));
+    line-height: 1.45;
+  }
+
+  #text.size-poems {
+    font-size: calc(clamp(22px, 3.3vw, 48px) * var(--k, 1));
+    line-height: 1.48;
+  }
+
+  #text p {
+    margin: 0;
+    min-height: 1.4em;
+  }
+
+  #text p.gap {
+    min-height: 0.7em;
+  }
+
+  .author {
+    margin: 14px 0 0;
+    font-size: clamp(14px, 1.8vw, 20px);
+    font-weight: 600;
+    color: var(--mut);
+    text-align: center;
+  }
+
+  .hint {
+    margin: 14px 0 0;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #9690ab;
+    text-align: center;
+    pointer-events: none;
+  }
+
+  /* Літери та анімації */
+  .w {
+    display: inline-block;
+    max-width: 100%;
+  }
+
+  .l {
+    display: inline-block;
+    color: var(--c);
+    -webkit-text-stroke: var(--o, 0);
+    paint-order: stroke fill;
+    transform-origin: var(--ox, 50%) var(--oy, 50%);
+  }
+
+  .go .w.on .l {
+    animation: hop var(--d) var(--s) infinite;
+  }
+
+  .spin .w.on .r {
+    animation: turn var(--rd) var(--rs) linear infinite;
+  }
+
+  .go.spin .w.on .r {
+    animation: hop var(--d) var(--s) infinite, turn var(--rd) var(--rs) linear infinite;
+  }
+
+  /* translate, а не transform: стрибок лишається вертикальним, коли літера крутиться */
+  @keyframes hop {
+    0% {
+      translate: 0 0;
+      animation-timing-function: cubic-bezier(.333, .667, .667, 1);
+    }
+    35% {
+      translate: 0 var(--h);
+      animation-timing-function: cubic-bezier(.333, 0, .667, .333);
+    }
+    70%, 100% {
+      translate: 0 0;
+    }
+  }
+
+  @keyframes turn {
+    from { rotate: 0deg; }
+    to { rotate: 360deg; }
+  }
+
+  /* Нижня компактна панель керування */
+  .bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    background: rgba(255, 255, 255, 0.97);
+    backdrop-filter: blur(6px);
+    border-top: 1.5px solid var(--line);
+    padding: 8px 10px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .b {
+    height: 35px;
+    padding: 5px 11px;
+    border: 0;
+    border-radius: 18px;
+    font-size: 13.5px;
+    font-weight: 800;
+    cursor: pointer;
+    background: var(--b, #1f5fd6);
+    color: #ffffff;
+    transition: filter 0.15s, transform 0.1s;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+
+  .b:hover {
+    filter: brightness(0.92);
+  }
+
+  .b:active {
+    transform: translateY(1px);
+  }
+
+  .b:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  .b.soft {
+    background: var(--bg-soft);
+    color: var(--ink);
+  }
+
+  .b.soft:hover {
+    background: var(--bg-soft-hover);
+    filter: none;
+  }
+
+  .b.sz {
+    min-width: 38px;
+    padding: 5px 9px;
+    font-size: 14px;
+  }
+
+  /* Навігація по елементах режиму */
+  .nav-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: var(--bg-soft);
+    padding: 2px;
+    border-radius: 20px;
+  }
+
+  .nav-btn {
+    height: 31px;
+    min-width: 32px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 16px;
+    background: #ffffff;
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 900;
+    cursor: pointer;
+    box-shadow: 0 1px 3px rgba(38, 35, 56, 0.1);
+    transition: background 0.15s, transform 0.1s;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .nav-btn:hover {
+    background: #ece7f8;
+  }
+
+  .nav-btn:active {
+    transform: translateY(1px);
+  }
+
+  .counter {
+    min-width: 48px;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 900;
+    color: var(--ink);
+    padding: 0 4px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Компактне спливаюче меню вибору режиму кольорів */
+  #menu {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 10px;
+    width: 196px;
+    padding: 8px;
+    background: #ffffff;
+    border: 2px solid #7a2fd0;
+    border-radius: 16px;
+    box-shadow: 0 8px 22px rgba(38, 35, 56, 0.18);
+  }
+
+  #menu p {
+    margin: 2px 6px 6px;
+    font-size: 12.5px;
+    font-weight: 900;
+    color: var(--mut);
+  }
+
+  #menu button {
+    display: block;
+    width: 100%;
+    height: 34px;
+    margin-top: 4px;
+    padding: 4px 12px;
+    border: 0;
+    border-radius: 14px;
+    background: #f3ecfc;
+    font-weight: 800;
+    font-size: 13.5px;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+
+  #menu button:hover {
+    background: #e5d5fa;
+  }
+
+  #menu [aria-pressed="true"] {
+    background: #7a2fd0;
+    color: #ffffff;
+  }
+
+  #msg {
+    flex-basis: 100%;
+    margin: 2px 0 0;
+    text-align: center;
+    font-weight: 800;
+    font-size: 13px;
+    color: #b34a00;
+  }
+
+  #msg:empty {
+    display: none;
+  }
+
+  /* Панель редагування власного тексту */
+  #edit {
+    background: #fff8de;
+    border-top: 1.5px solid #e7d89c;
+    padding: 16px 5vw 22px;
+  }
+
+  #edit > div {
+    max-width: 820px;
+    margin: auto;
+  }
+
+  #edit label {
+    display: block;
+    font-size: 15px;
+    font-weight: 900;
+    margin-bottom: 6px;
+  }
+
+  textarea {
+    display: block;
+    width: 100%;
+    min-height: 130px;
+    padding: 10px 12px;
+    border: 1.5px solid #c9b76d;
+    border-radius: 14px;
+    background: #ffffff;
+    font-size: 16px;
+    font-weight: 600;
+    resize: vertical;
+  }
+
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  @media (max-width: 600px) {
+    .top-bar {
+      padding: 6px 8px;
+      gap: 5px;
+    }
+    .tab {
+      height: 32px;
+      padding: 4px 10px;
+      font-size: 12.5px;
+    }
+    .bar {
+      padding: 7px 6px;
+      gap: 5px;
+    }
+    .b {
+      height: 33px;
+      padding: 4px 9px;
+      font-size: 12.5px;
+    }
+    .b.sz {
+      min-width: 34px;
+      padding: 4px 7px;
+      font-size: 13px;
+    }
+    .nav-btn {
+      height: 29px;
+      min-width: 28px;
+    }
+    .counter {
+      min-width: 42px;
+      font-size: 12px;
+    }
+    .stage {
+      min-height: 50vh;
+    }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <!-- Верхня панель вибору 4 режимів -->
+  <nav class="top-bar" role="tablist" aria-label="Режими читання">
+    <button class="tab" type="button" role="tab" data-mode="short" aria-selected="true">Короткі слова</button>
+    <button class="tab" type="button" role="tab" data-mode="hard" aria-selected="false">Складніші слова</button>
+    <button class="tab" type="button" role="tab" data-mode="sentences" aria-selected="false">Речення</button>
+    <button class="tab" type="button" role="tab" data-mode="poems" aria-selected="false">Віршики</button>
+  </nav>
+
+  <!-- Основна сцена -->
+  <main class="stage clickable" id="stage">
+    <div class="stage-inner">
+      <div id="text" class="size-words" lang="uk"></div>
+      <p id="author" class="author" hidden></p>
+    </div>
+    <p id="hint" class="hint">Натисніть на екран або ▶ для наступного</p>
+  </main>
+
+  <!-- Нижня компактна панель керування -->
+  <div class="bar" role="toolbar" aria-label="Керування">
+    <div class="nav-group" id="navGroup">
+      <button class="nav-btn" id="prev" type="button" aria-label="Попередній">◀</button>
+      <span class="counter" id="counter">1 / 30</span>
+      <button class="nav-btn" id="next" type="button" aria-label="Наступний">▶</button>
+    </div>
+
+    <button class="b" id="jump" type="button"></button>
+    <button class="b" id="turn" type="button"></button>
+    <button class="b" id="mix" type="button" style="--b:#7a2fd0" aria-expanded="false" aria-controls="menu">🌈 Кольори</button>
+    <button class="b sz" id="less" type="button" style="--b:#1f5fd6" aria-label="Зменшити шрифт">А−</button>
+    <button class="b sz" id="more" type="button" style="--b:#1f5fd6" aria-label="Збільшити шрифт">А+</button>
+    <button class="b soft" id="tog" type="button" aria-controls="edit" aria-expanded="false">✏️ Редагувати</button>
+    <button class="b soft" id="full" type="button" aria-label="На весь екран">⛶ Весь екран</button>
+
+    <div id="menu" role="group" aria-label="Режим фарбування" hidden>
+      <p>Свій колір має:</p>
+      <button type="button" data-m="letter">Кожна буква</button>
+      <button type="button" data-m="word">Кожне слово</button>
+      <button type="button" data-m="line">Кожен рядок</button>
+      <button type="button" data-m="sent">Кожне речення</button>
+    </div>
+    <p id="msg" role="status"></p>
+  </div>
+
+  <!-- Панель редагування власного тексту -->
+  <section id="edit" hidden>
+    <div>
+      <label for="src">Власний текст для читання</label>
+      <textarea id="src" lang="uk" spellcheck="true" placeholder="Вставте сюди власні слова, речення, скоромовку або вірш..."></textarea>
+      <div class="row">
+        <button class="b" id="show" type="button" style="--b:#14803c">Показати текст</button>
+        <button class="b soft" id="clearEdit" type="button" style="background:#ffffff">Очистити</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(() => {
+  // ===== ДАНІ ДЛЯ 4 РЕЖИМІВ (РІВНО ПО 30 ЕЛЕМЕНТІВ) =====
+  const DATA = {
+    short: [
+      "кіт", "дім", "ліс", "сон", "мак", "сир", "мед", "жук", "рак", "кит",
+      "зуб", "дуб", "луг", "сніг", "хліб", "слон", "вовк", "гриб", "птах", "сад",
+      "ніч", "день", "дощ", "грім", "міст", "лист", "кущ", "їжак", "сова", "лиса"
+    ],
+    hard: [
+      "метелик", "веселка", "сонечко", "бджілка", "полуниця", "черепаха", "білочка", "джерельце", "ластівка", "їжачок",
+      "соняшник", "дзвіночок", "кульбабка", "парасолька", "велосипед", "сніжинка", "крижинка", "горобчик", "жайворонок", "павутинка",
+      "кавунчик", "апельсин", "мандрівник", "пригода", "таємниця", "м’ячик", "пір’їнка", "солов’ї", "щастячко", "книжечка"
+    ],
+    sentences: [
+      "Рудий кіт гріється на теплому сонечку.",
+      "У зеленому лісі співають веселі пташки.",
+      "Маленький їжачок несе на спинці яблуко.",
+      "Після теплого дощу з’явилася яскрава веселка.",
+      "Білочка стрибає з гілки на гілку.",
+      "На лузі цвітуть жовті кульбабки.",
+      "Дівчинка малює синю річку та човник.",
+      "Хлопчик швидко їде на новому велосипеді.",
+      "Бджілка збирає солодкий нектар із квітів.",
+      "У саду достигли червоні вишні.",
+      "Пухнасте кошеня грається з клубком ниток.",
+      "На небі пливуть легкі білі хмаринки.",
+      "Восени з дерев падає золоте листя.",
+      "Взимку діти ліплять великого сніговика.",
+      "Собачка радісно виляє пухнастим хвостом.",
+      "Черепаха повільно повзе по зеленій траві.",
+      "Метелик сів на червону квітку маку.",
+      "У ставку плавають білі лебеді.",
+      "Мама спекла смачний пиріг із яблуками.",
+      "Бабуся читає онукам цікаву казку.",
+      "Дідусь майструє дерев’яну шпаківню.",
+      "Навесні повернулися з вирію ластівки.",
+      "Ведмідь шукає в лісі солодку малину.",
+      "Зайчик сховався під кущем калини.",
+      "Уночі на темному небі сяють зірочки.",
+      "Дзвінкий струмок біжить між камінцями.",
+      "Соняшник повертає голівку до сонця.",
+      "Папуга навчився казати привіт.",
+      "Хто багато читає, той багато знає.",
+      "Друзі разом будують замок із піску."
+    ],
+    poems: [
+      { text: "Падав сніг на поріг,\nКіт зліпив собі пиріг.\nПоки смажив, поки пік,\nА пиріг водою стік.\nКіт не знав, що на пиріг\nТреба тісто, а не сніг!", author: "Платон Воронько" },
+      { text: "Їжачок-хитрячок\nІз голок та шпичок\nПошив собі піджачок.\nІ у тому піджачку\nВін гуляє по садку.", author: "Платон Воронько" },
+      { text: "Облітав журавель\nСто морів, сто земель.\nОблітав, обходив,\nКрила, ноги натрудив.", author: "Платон Воронько" },
+      { text: "Заєць спати захотів,\nСам постелю постелив,\nСам собі приніс подушку,\nПідмостив її під вушко.\nТа у зайця довге вухо —\nВсе звисає із подушки!", author: "Михайло Стельмах" },
+      { text: "— Чому це ти подряпаний? —\nЮрко пита Тимка.\nТимко йому розказує:\n— Та я ж купав кота!\n— А я от не подряпаний,\nХоч теж купав свого...\n— Еге ж, ти ж не викручував\nІ не сушив його!", author: "Грицько Бойко" },
+      { text: "Щоб здоров’я гарне мати,\nТреба рано уставати,\nНе лінитись, умиватись,\nФізкультурою займатись!", author: "Грицько Бойко" },
+      { text: "Я біжу, біжу по гаю,\nЯ метелика впіймаю.\nА метелик не схотів —\nГеть від мене полетів!", author: "Наталя Забіла" },
+      { text: "Сірий зайчик сів на пень,\nСірий зайчик цілий день\nВушками пряде,\nЗвістки нам несе.", author: "Наталя Забіла" },
+      { text: "Де ти, білочко, живеш?\nЩо ти, білочко, гризеш?\n— У зеленому ліску,\nУ дуплі, у сосняку.\nЯ гризу горішки,\nІ гриби, і шишки!", author: "Марія Познанська" },
+      { text: "На стрункій високій ніжці\nБіля річки на лужку\nУ косинці-білосніжці\nСтрів я квітоньку таку.", author: "Марія Познанська" },
+      { text: "Там, де гори і долини,\nДе гуляє вітровій, —\nТам цвіте краса-країна\nЗ дивним ім’ям Сльозолий.\nІ колись в країні тій\nБув на троні цар Плаксій.", author: "Василь Симоненко" },
+      { text: "У лісі, в лісі темному,\nДе ходить хитрий лис,\nРосла собі ялиночка,\nІ зайчик з нею ріс.", author: "Іван Нехода" },
+      { text: "Раз я взувся в чобітки,\nОдягнувся в кожушинку,\nСам запрігся в саночки\nІ поїхав по ялинку.", author: "Олександр Олесь" },
+      { text: "В небі жайворонки в’ються,\nЗаливаються-сміються,\nГрають, дзвонять цілий день,\nІ щебечуть, і співають,\nІ з весною світ вітають\nДзвоном радісних пісень.", author: "Олександр Олесь" },
+      { text: "А я у гай ходила\nПо квітку ось яку!\nА там дерева — люлі,\nІ все отак зозулі:\nКу-ку! Ку-ку!", author: "Павло Тичина" },
+      { text: "Ми дзвіночки,\nЛісові дзвіночки,\nСлавим день.\nМи співаєм,\nДзвоном зустрічаєм:\nДень! День!", author: "Павло Тичина" },
+      { text: "Білі мухи налетіли —\nВсе подвір’я стало біле.\nНе злічити білих мух,\nЩо летять, неначе пух.", author: "Максим Рильський" },
+      { text: "Годі, діточки, вам спать!\nЧас давно вже вам устать!\nГляньте: сонечко сміється,\nВ небі жайворонок в’ється!", author: "Олена Пчілка" },
+      { text: "Діти бігають, стрибають,\nДалі — весело гукають:\n«Ах, метелик!.. подивіться!\nОсь він, ось він метушиться!»", author: "Олена Пчілка" },
+      { text: "Поблискують черешеньки\nВ листі зелененькім,\nЧерешеньки ваблять очі\nДіточкам маленьким.", author: "Леся Українка" },
+      { text: "На зеленому горбочку,\nУ вишневому садочку,\nПритулилася хатинка,\nМов маленькая дитинка.", author: "Леся Українка" },
+      { text: "Кицю, кицю, де була?\nЩо ти їла, що пила?\n— Я на річці була,\nТам водичку пила.", author: "Іван Франко" },
+      { text: "Дивувалась зима:\nЧом це тануть сніги?\nЧом льоди скресли всі\nНа широкій ріці?", author: "Іван Франко" },
+      { text: "Котилася тарілочка\nПо крутій горі,\nЗабавляла любих діток\nУ моїм дворі.", author: "Леонід Глібов" },
+      { text: "Химерний, маленький,\nБокастий, товстенький\nЧимось-то напхався,\nУ траву сховався.", author: "Леонід Глібов" },
+      { text: "Весною Чижик молоденький,\nТакий співучий, проворненький,\nВ садочку все собі скакав\nТа якось у сильце й попав.", author: "Леонід Глібов" },
+      { text: "Тече вода з-під явора\nЯром на долину.\nПишається над водою\nЧервона калина.", author: "Тарас Шевченко" },
+      { text: "Зацвіла в долині\nЧервона калина,\nНіби засміялась\nДівчина-дитина.", author: "Тарас Шевченко" },
+      { text: "Дід приїхав із села,\nХодить по столиці.\nМає гроші — не мина\nЖодної крамниці.", author: "Павло Глазовий" },
+      { text: "Бігли коні під мостами\nЗ золотими копитами.\nДзень-брень — вийди геть!", author: "Тамара Коломієць" }
+    ]
+  };
+
+  // Палітра 8 яскравих кольорів; жовтий має темніший обідок для контрасту на білому
+  const COLORS = [
+    ['#e5162d'],
+    ['#ee6a00'],
+    ['#ffc800', '#a86a00'],
+    ['#12963f'],
+    ['#0095d9'],
+    ['#1d49dd'],
+    ['#8a2be2'],
+    ['#ec2f92']
+  ];
+  const LOOP = 3.6;
+
+  const $ = id => document.getElementById(id);
+  const mem = {
+    get(k) { try { return localStorage.getItem('rt-' + k); } catch { return null; } },
+    set(k, v) { try { localStorage.setItem('rt-' + k, v); } catch {} }
+  };
+
+  // Стан додатку
+  let activeTab = 'short'; // 'short' | 'hard' | 'sentences' | 'poems' | 'custom'
+  const indices = { short: 0, hard: 0, sentences: 0, poems: 0 };
+  let customText = mem.get('customText') || '';
+  let text = '';
+  let authorText = '';
+  let k = +(mem.get('k')) || 1;
+  let go = true;
+  let spin = false;
+  let colorMode = mem.get('colorMode') || 'letter';
+
+  let letters = [];
+  let words = [];
+  let lineCols = [];
+
+  const split = (window.Intl && Intl.Segmenter)
+    ? (s => [...new Intl.Segmenter('uk', { granularity: 'grapheme' }).segment(s)].map(x => x.segment))
+    : (s => s.match(/\P{M}\p{M}*/gu) || []);
+
+  const rnd = (a, b) => a + Math.random() * (b - a);
+
+  // ===== ФАРБУВАННЯ ТА АНІМАЦІЯ ЛІТЕР =====
+  const eye = new IntersectionObserver(es => {
+    es.forEach(e => e.target.classList.toggle('on', e.isIntersecting));
+  }, { rootMargin: '80px' });
+
+  const tint = (l, c) => {
+    l.c = c;
+    const [f, o] = COLORS[c];
+    l.el.style.setProperty('--c', f);
+    l.el.style.setProperty('--o', o ? '.07em ' + o : '0');
+  };
+
+  const pick = (...no) => {
+    let c;
+    do { c = (Math.random() * COLORS.length) | 0; } while (no.includes(c));
+    return c;
+  };
+
+  function rows() {
+    let y = null, n = -1;
+    for (const w of words) {
+      const t = w.el.offsetTop;
+      if (y === null || Math.abs(t - y) > 4) { n++; y = t; }
+      w.line = n;
+    }
+  }
+
+  function byLine() {
+    rows();
+    for (const w of words) {
+      if (lineCols[w.line] === undefined) lineCols[w.line] = pick(lineCols[w.line - 1]);
+      w.ls.forEach(l => tint(l, lineCols[w.line]));
+    }
+  }
+
+  function paint() {
+    if (colorMode === 'line') {
+      const old = lineCols;
+      lineCols = [];
+      old.forEach((c, i) => { lineCols[i] = pick(c, lineCols[i - 1]); });
+      byLine();
+      return;
+    }
+    let prev = -1, key = null;
+    for (const w of words) {
+      for (const l of w.ls) {
+        const id = colorMode === 'letter' ? l : colorMode === 'word' ? w : w.sent;
+        if (id !== key) {
+          key = id;
+          prev = pick(prev, l.c);
+        }
+        tint(l, prev);
+      }
+    }
+  }
+
+  function sentences() {
+    let n = 0;
+    words.forEach((w, i) => {
+      w.sent = n;
+      const nx = words[i + 1];
+      if (!nx) return;
+      let j = i + 1;
+      while (words[j] && words[j].p === nx.p && !/[\p{L}\p{N}]/u.test(words[j].s)) j++;
+      const first = (words[j]?.s.match(/[\p{L}\p{N}]/u) || [''])[0];
+      const low = first !== first.toUpperCase();
+      if (nx.gap || (/[.!?…]["»”’)\]]*$/.test(w.s) && !low)) n++;
+    });
+  }
+
+  // Вибір літер для обертання: 1 у короткому слові, 2 у довгому (від 6 літер), уникаючи «о»
+  function choose(ls) {
+    const all = ls.filter(l => /\p{L}/u.test(l.ch));
+    const good = all.filter(l => !/^о/i.test(l.ch));
+    const a = good.length ? good : all;
+    if (!a.length) return;
+    const one = a[(Math.random() * a.length) | 0];
+    const out = [one];
+    if (all.length >= 6) {
+      const i = ls.indexOf(one);
+      const far = a.filter(l => Math.abs(ls.indexOf(l) - i) > 1);
+      const b = far.length ? far : a.filter(l => l !== one);
+      if (b.length) out.push(b[(Math.random() * b.length) | 0]);
+    }
+    for (const l of out) {
+      l.r = 1 + ((Math.random() * 2) | 0);
+      l.rt = (Math.random() * 72) | 0;
+      l.el.classList.add('r');
+      l.el.style.setProperty('--rd', LOOP / l.r + 's');
+      l.el.style.setProperty('--rs', rnd(0, 1.2) + 's');
+    }
+  }
+
+  // Вісь обертання — середина самої літери через canvas measureText
+  const ruler = document.createElement('canvas').getContext('2d');
+  function axes() {
+    ruler.font = '800 200px Nunito,"Trebuchet MS",sans-serif';
+    for (const l of letters) {
+      if (l.r) {
+        const m = ruler.measureText(l.ch);
+        const base = (300 - m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2 + m.fontBoundingBoxAscent;
+        l.el.style.setProperty('--ox', (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 400 + 'em');
+        l.el.style.setProperty('--oy', (base - (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2) / 200 + 'em');
+      }
+    }
+  }
+
+  function render() {
+    eye.disconnect();
+    letters = [];
+    words = [];
+    lineCols = [];
+    let gap = false;
+    const out = document.createDocumentFragment();
+
+    text.replace(/\r/g, '').replace(/\s+$/, '').split('\n').forEach((line, pi) => {
+      const p = document.createElement('p');
+      if (!line.trim()) {
+        p.className = 'gap';
+        gap = true;
+      } else {
+        line.trim().split(/\s+/).forEach((word, i) => {
+          if (i) p.append(' ');
+          const w = document.createElement('span');
+          const ls = [];
+          w.className = 'w';
+          w.setAttribute('role', 'img');
+          w.setAttribute('aria-label', word);
+          for (const ch of split(word)) {
+            const el = document.createElement('span');
+            el.className = 'l';
+            el.textContent = ch;
+            w.append(el);
+            const l = {
+              el, ch, c: -1,
+              n: 2 + ((Math.random() * 3) | 0),
+              h: rnd(0.13, 0.34),
+              t: Math.random(),
+              r: 0, rt: 0
+            };
+            el.style.setProperty('--d', LOOP / l.n + 's');
+            el.style.setProperty('--h', -l.h + 'em');
+            el.style.setProperty('--s', -l.t * LOOP / l.n + 's');
+            ls.push(l);
+            letters.push(l);
+          }
+          choose(ls);
+          words.push({ el: w, ls, s: word, p: pi, gap });
+          gap = false;
+          p.append(w);
+        });
+      }
+      out.append(p);
+    });
+
+    $('text').replaceChildren(out);
+    sentences();
+    axes();
+    paint();
+    words.forEach(w => eye.observe(w.el));
+
+    if (authorText) {
+      $('author').textContent = '— ' + authorText;
+      $('author').hidden = false;
+    } else {
+      $('author').hidden = true;
+      $('author').textContent = '';
+    }
+  }
+
+  function motion(g, s) {
+    const live = letters.filter(l => l.el.parentNode.classList.contains('on'));
+    const at = live.map(l => {
+      const c = getComputedStyle(l.el);
+      return [c.translate, c.rotate];
+    });
+    const hop = go && !g;
+    const turn = spin && !s;
+    go = g;
+    spin = s;
+    $('text').classList.toggle('go', g);
+    $('text').classList.toggle('spin', s);
+    live.forEach((l, i) => {
+      const [t, r] = at[i];
+      if (hop && t !== 'none') l.el.animate([{ translate: t }, { translate: '0 0' }], { duration: 300, easing: 'ease-out' });
+      if (turn && l.r && r !== 'none') l.el.animate([{ rotate: r }, { rotate: '360deg' }], { duration: 500, easing: 'ease-out' });
+    });
+    const setBtn = (el, on, onLabel, offLabel, offColor) => {
+      el.textContent = on ? onLabel : offLabel;
+      el.style.setProperty('--b', on ? '#d3222f' : offColor);
+    };
+    setBtn($('jump'), g, '🛑 Стоп', '▶️ Стрибати', '#14803c');
+    setBtn($('turn'), s, '🛑 Стоп', '🔄 Обертати', '#b34a00');
+  }
+
+  // ===== КЕРУВАННЯ РЕЖИМАМИ ТА НАВІГАЦІЄЮ =====
+  function updateStageSizeClass() {
+    const el = $('text');
+    el.classList.remove('size-words', 'size-sentences', 'size-poems');
+    if (activeTab === 'short' || activeTab === 'hard') {
+      el.classList.add('size-words');
+    } else if (activeTab === 'sentences') {
+      el.classList.add('size-sentences');
+    } else {
+      el.classList.add('size-poems');
+    }
+  }
+
+  function showCurrentModeItem() {
+    const isCustom = activeTab === 'custom';
+    $('navGroup').hidden = isCustom;
+    $('hint').hidden = isCustom;
+    $('stage').classList.toggle('clickable', !isCustom);
+
+    document.querySelectorAll('.tab').forEach(tab => {
+      tab.setAttribute('aria-selected', tab.dataset.mode === activeTab ? 'true' : 'false');
+    });
+
+    updateStageSizeClass();
+
+    if (isCustom) {
+      text = customText;
+      authorText = '';
+    } else {
+      const list = DATA[activeTab];
+      const idx = indices[activeTab];
+      const item = list[idx];
+      if (activeTab === 'poems') {
+        text = item.text;
+        authorText = item.author;
+      } else {
+        text = item;
+        authorText = '';
+      }
+      $('counter').textContent = `${idx + 1} / ${list.length}`;
+    }
+
+    render();
+  }
+
+  function switchTab(modeName) {
+    activeTab = modeName;
+    say('');
+    showCurrentModeItem();
+  }
+
+  function step(delta) {
+    if (activeTab === 'custom') return;
+    const len = DATA[activeTab].length;
+    indices[activeTab] = (indices[activeTab] + delta + len) % len;
+    showCurrentModeItem();
+  }
+
+  // ===== ДОПОМІЖНІ UI ФУНКЦІЇ =====
+  function menu(open) {
+    $('menu').hidden = !open;
+    $('mix').setAttribute('aria-expanded', String(open));
+    if (open) {
+      const b = $('mix'), m = $('menu');
+      m.style.left = Math.max(10, Math.min(b.offsetLeft + (b.offsetWidth - m.offsetWidth) / 2, innerWidth - m.offsetWidth - 10)) + 'px';
+    }
+  }
+
+  function setColorMode(m) {
+    colorMode = m;
+    mem.set('colorMode', m);
+    document.querySelectorAll('#menu button').forEach(b => {
+      b.setAttribute('aria-pressed', String(b.dataset.m === m));
+    });
+  }
+
+  function size(v) {
+    k = Math.min(2.5, Math.max(0.45, v));
+    $('text').style.setProperty('--k', k);
+    mem.set('k', k);
+    $('less').disabled = k <= 0.45;
+    $('more').disabled = k >= 2.5;
+  }
+
+  function panel(open) {
+    $('edit').hidden = !open;
+    $('tog').textContent = open ? '✕ Сховати' : '✏️ Редагувати';
+    $('tog').setAttribute('aria-expanded', String(open));
+  }
+
+  function say(t) {
+    $('msg').textContent = t;
+  }
+
+  // ===== ПОДІЇ =====
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => switchTab(tab.dataset.mode));
+  });
+
+  $('prev').addEventListener('click', () => step(-1));
+  $('next').addEventListener('click', () => step(1));
+
+  // Клік по сцені перемикає на наступний елемент у 4 режимах
+  $('stage').addEventListener('click', () => {
+    if (activeTab !== 'custom') step(1);
+  });
+
+  // Клавіші навігації (коли фокус не в полі введення)
+  addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !$('menu').hidden) {
+      menu(false);
+      $('mix').focus();
+      return;
+    }
+    const tag = document.activeElement?.tagName;
+    if (tag === 'TEXTAREA' || tag === 'INPUT') return;
+    if (activeTab !== 'custom') {
+      if (e.key === 'ArrowRight' || e.key === ' ') {
+        e.preventDefault();
+        step(1);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        step(-1);
+      }
+    }
+  });
+
+  $('jump').addEventListener('click', () => { say(''); motion(!go, spin); });
+  $('turn').addEventListener('click', () => { say(''); motion(go, !spin); });
+  $('mix').addEventListener('click', () => menu($('menu').hidden));
+
+  $('menu').addEventListener('click', e => {
+    const m = e.target.dataset.m;
+    if (m) {
+      setColorMode(m);
+      paint();
+    }
+  });
+
+  addEventListener('pointerdown', e => {
+    if (!e.target.closest('#menu,#mix')) menu(false);
+  });
+
+  addEventListener('resize', () => menu(false));
+
+  $('less').addEventListener('click', () => size(k / 1.15));
+  $('more').addEventListener('click', () => size(k * 1.15));
+
+  $('tog').addEventListener('click', () => {
+    const open = $('edit').hidden;
+    panel(open);
+    if (open) {
+      $('edit').scrollIntoView({ block: 'end', behavior: 'smooth' });
+      $('src').focus({ preventScroll: true });
+    }
+  });
+
+  $('show').addEventListener('click', () => {
+    const val = $('src').value.trim();
+    if (!val) {
+      say('Спершу вставте текст у поле.');
+      $('src').focus();
+      return;
+    }
+    customText = val;
+    mem.set('customText', customText);
+    activeTab = 'custom';
+    say('');
+    showCurrentModeItem();
+    panel(false);
+    scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
+  $('clearEdit').addEventListener('click', () => {
+    $('src').value = '';
+    $('src').focus();
+  });
+
+  // Повноекранний режим
+  $('full').hidden = !document.fullscreenEnabled;
+  $('full').addEventListener('click', () => {
+    const req = document.fullscreenElement
+      ? document.exitFullscreen()
+      : document.documentElement.requestFullscreen();
+    req.catch(() => say('Повний екран недоступний. Натисніть F11.'));
+  });
+
+  document.addEventListener('fullscreenchange', () => {
+    const f = !!document.fullscreenElement;
+    $('full').textContent = f ? '✕ Вийти' : '⛶ Весь екран';
+    if (f) panel(false);
+  });
+
+  // ===== ІНІЦІАЛІЗАЦІЯ =====
+  $('src').value = customText;
+  panel(false);
+  size(k);
+  setColorMode(colorMode);
+  motion(go, spin);
+  showCurrentModeItem();
+
+  document.fonts.load('800 40px Nunito', 'Абв').then(axes);
+
+  const fit = new ResizeObserver(() => {
+    if (colorMode === 'line') byLine();
+  });
+  fit.observe($('text'));
+})();
+</script>
+</body>
+</html>
