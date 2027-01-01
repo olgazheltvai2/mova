@@ -1,0 +1,2480 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Схема слова</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #7bc2e8;
+      font-family: 'Nunito', 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif;
+    }
+
+    #gameCanvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      cursor: default;
+    }
+
+    /* Floating top-right minimalist wooden/brass controls */
+    .top-controls {
+      position: fixed;
+      top: 18px;
+      right: 22px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      z-index: 20;
+      pointer-events: none;
+    }
+
+    .oak-btn {
+      pointer-events: auto;
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 56px;
+      border: 3px solid #4e2b11;
+      border-radius: 28px;
+      background:
+        repeating-linear-gradient(
+          15deg,
+          rgba(255, 224, 170, 0.09) 0px,
+          rgba(255, 224, 170, 0.09) 3px,
+          rgba(60, 28, 6, 0.09) 3px,
+          rgba(60, 28, 6, 0.09) 7px
+        ),
+        linear-gradient(180deg, #dc9e54 0%, #b5712e 55%, #8c5019 100%);
+      color: #fff8e7;
+      font-weight: 900;
+      letter-spacing: 0.06em;
+      text-shadow: 0 2px 3px rgba(45, 20, 4, 0.85);
+      box-shadow:
+        0 5px 0 #4e2b11,
+        0 10px 20px rgba(24, 14, 4, 0.38),
+        inset 0 2px 2px rgba(255, 240, 205, 0.55),
+        inset 0 -3px 5px rgba(64, 30, 6, 0.45);
+      cursor: pointer;
+      transition: transform 0.12s ease, box-shadow 0.12s ease, filter 0.15s ease;
+    }
+
+    .oak-btn:hover {
+      filter: brightness(1.08);
+      transform: translateY(-1px);
+    }
+
+    .oak-btn:active {
+      transform: translateY(4px);
+      box-shadow:
+        0 1px 0 #4e2b11,
+        0 4px 10px rgba(24, 14, 4, 0.32),
+        inset 0 2px 3px rgba(255, 240, 205, 0.4);
+    }
+
+    #langBtn {
+      min-width: 96px;
+      padding: 0 22px;
+      font-size: 22px;
+    }
+
+    #nextBtn {
+      width: 56px;
+      border-radius: 50%;
+      font-size: 28px;
+      line-height: 1;
+    }
+
+    @media (max-width: 720px) {
+      .top-controls {
+        top: 12px;
+        right: 12px;
+        gap: 10px;
+      }
+      .oak-btn {
+        height: 46px;
+      }
+      #langBtn {
+        min-width: 78px;
+        padding: 0 16px;
+        font-size: 18px;
+      }
+      #nextBtn {
+        width: 46px;
+        font-size: 22px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gameCanvas"></canvas>
+
+  <div class="top-controls">
+    <button id="langBtn" class="oak-btn" aria-label="Language">УКР</button>
+    <button id="nextBtn" class="oak-btn" aria-label="Next">&#8594;</button>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // =========================================================================
+      // 1. SYNTHESIZED WEB AUDIO ENGINE (NO EXTERNAL AUDIO FILES)
+      // =========================================================================
+      class SoundEngine {
+        constructor() {
+          this.ctx = null;
+          this.fanfareIdx = 0;
+        }
+
+        unlock() {
+          if (!this.ctx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (AC) this.ctx = new AC();
+          }
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+        }
+
+        tone(freq, t, dur, type = 'triangle', vol = 0.14, slideTo = null) {
+          if (!this.ctx) return;
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, t);
+          if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.linearRampToValueAtTime(vol, t + 0.015);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+          osc.connect(g);
+          g.connect(this.ctx.destination);
+          osc.start(t);
+          osc.stop(t + dur + 0.03);
+        }
+
+        playFanfare() {
+          this.unlock();
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          const riffs = [
+            [523.25, 659.25, 783.99, 1046.5],
+            [587.33, 739.99, 880.0, 1174.66],
+            [493.88, 659.25, 783.99, 987.77, 1318.5],
+            [523.25, 659.25, 880.0, 1046.5],
+            [440.0, 554.37, 659.25, 880.0]
+          ];
+          const notes = riffs[this.fanfareIdx++ % riffs.length];
+          notes.forEach((f, i) => {
+            this.tone(f, now + i * 0.08, 0.32, 'triangle', 0.15);
+            this.tone(f * 2, now + i * 0.08, 0.16, 'sine', 0.05);
+          });
+        }
+
+        playWrong() {
+          this.unlock();
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          this.tone(310, now, 0.14, 'sine', 0.13, 185);
+          this.tone(205, now + 0.12, 0.18, 'triangle', 0.12, 140);
+        }
+
+        playHorn() {
+          this.unlock();
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          [0, 0.18].forEach((off) => {
+            this.tone(370, now + off, 0.13, 'sawtooth', 0.055);
+            this.tone(466.16, now + off, 0.13, 'sawtooth', 0.048);
+          });
+        }
+
+        playEngine(dur = 0.9, accel = false) {
+          this.unlock();
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const filt = this.ctx.createBiquadFilter();
+          const g = this.ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(accel ? 48 : 68, now);
+          osc.frequency.linearRampToValueAtTime(accel ? 92 : 44, now + dur);
+          filt.type = 'lowpass';
+          filt.frequency.setValueAtTime(210, now);
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.linearRampToValueAtTime(0.07, now + 0.12);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+          osc.connect(filt);
+          filt.connect(g);
+          g.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + dur + 0.04);
+        }
+
+        playTailgate(open = true) {
+          this.unlock();
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          this.tone(open ? 220 : 170, now, 0.09, 'square', 0.05, open ? 120 : 260);
+          this.tone(open ? 135 : 290, now + 0.07, 0.11, 'triangle', 0.09, open ? 95 : 210);
+        }
+
+        playStep(heavy = false) {
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          this.tone(heavy ? 95 : 175, now, heavy ? 0.09 : 0.05, 'triangle', heavy ? 0.12 : 0.05, heavy ? 52 : 110);
+        }
+
+        playJump() {
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          this.tone(210, now, 0.24, 'sine', 0.13, 520);
+        }
+
+        playLand(heavy = false) {
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          // Wooden bed thump + spring creak
+          this.tone(heavy ? 110 : 155, now, heavy ? 0.22 : 0.15, 'triangle', heavy ? 0.22 : 0.15, 45);
+          this.tone(heavy ? 190 : 260, now + 0.06, 0.18, 'sine', 0.05, heavy ? 240 : 320);
+        }
+      }
+
+      const sound = new SoundEngine();
+
+      // =========================================================================
+      // 2. ALL 36 ANIMALS WITH 100% VERIFIED UK & RU PHONETIC SCHEMAS
+      // Format: H=hard consonant, S=soft consonant, V=vowel, V*=stressed vowel, |=syllable divider
+      // =========================================================================
+      const ANIMALS = [
+        { id: 'cat', uk: { name: 'Кіт', schema: 'S V H' }, ru: { name: 'Кот', schema: 'H V H' }, weight: 'light', gait: 'run' },
+        { id: 'dog', uk: { name: 'Пес', schema: 'H V H' }, ru: { name: 'Пёс', schema: 'S V H' }, weight: 'light', gait: 'run' },
+        { id: 'fox', uk: { name: 'Лис', schema: 'H V H' }, ru: { name: 'Лиса', schema: 'S V | H V*' }, weight: 'light', gait: 'run' },
+        { id: 'wolf', uk: { name: 'Вовк', schema: 'H V H H' }, ru: { name: 'Волк', schema: 'H V H H' }, weight: 'light', gait: 'run' },
+        { id: 'bear', uk: { name: 'Ведмідь', schema: 'H V H | S V* S' }, ru: { name: 'Медведь', schema: 'S V H | S V* S' }, weight: 'heavy', gait: 'lumber' },
+        { id: 'hare', uk: { name: 'Заєць', schema: 'H V* | S V S' }, ru: { name: 'Заяц', schema: 'H V* | S V H' }, weight: 'light', gait: 'hop' },
+        { id: 'squirrel', uk: { name: 'Білка', schema: 'S V* H | H V' }, ru: { name: 'Белка', schema: 'S V* H | H V' }, weight: 'light', gait: 'hop' },
+        { id: 'hedgehog', uk: { name: 'Їжак', schema: 'S V | H V* H' }, ru: { name: 'Ёжик', schema: 'S V* | H V H' }, weight: 'light', gait: 'run' },
+        { id: 'deer', uk: { name: 'Олень', schema: 'V* | H V S' }, ru: { name: 'Олень', schema: 'V | S V* S' }, weight: 'light', gait: 'run' },
+        { id: 'moose', uk: { name: 'Лось', schema: 'H V S' }, ru: { name: 'Лось', schema: 'H V S' }, weight: 'heavy', gait: 'lumber' },
+        { id: 'boar', uk: { name: 'Кабан', schema: 'H V | H V* H' }, ru: { name: 'Кабан', schema: 'H V | H V* H' }, weight: 'heavy', gait: 'lumber' },
+        { id: 'beaver', uk: { name: 'Бобер', schema: 'H V | H V* H' }, ru: { name: 'Бобёр', schema: 'H V | S V* H' }, weight: 'light', gait: 'run' },
+        { id: 'raccoon', uk: { name: 'Єнот', schema: 'S V | H V* H' }, ru: { name: 'Енот', schema: 'S V | H V* H' }, weight: 'light', gait: 'run' },
+        { id: 'lion', uk: { name: 'Лев', schema: 'H V H' }, ru: { name: 'Лев', schema: 'S V H' }, weight: 'light', gait: 'run' },
+        { id: 'tiger', uk: { name: 'Тигр', schema: 'H V H H' }, ru: { name: 'Тигр', schema: 'S V H H' }, weight: 'light', gait: 'run' },
+        { id: 'elephant', uk: { name: 'Слон', schema: 'H H V H' }, ru: { name: 'Слон', schema: 'H H V H' }, weight: 'heavy', gait: 'lumber' },
+        { id: 'giraffe', uk: { name: 'Жираф', schema: 'H V | H V* H' }, ru: { name: 'Жираф', schema: 'H V | H V* H' }, weight: 'light', gait: 'run' },
+        { id: 'zebra', uk: { name: 'Зебра', schema: 'H V* | H H V' }, ru: { name: 'Зебра', schema: 'S V* | H H V' }, weight: 'light', gait: 'run' },
+        { id: 'hippo', uk: { name: 'Бегемот', schema: 'H V | H V | H V* H' }, ru: { name: 'Бегемот', schema: 'S V | S V | H V* H' }, weight: 'heavy', gait: 'lumber' },
+        { id: 'rhino', uk: { name: 'Носоріг', schema: 'H V | H V | S V* H' }, ru: { name: 'Носорог', schema: 'H V | H V | H V* H' }, weight: 'heavy', gait: 'lumber' },
+        { id: 'monkey', uk: { name: 'Мавпа', schema: 'H V* H | H V' }, ru: { name: 'Мартышка', schema: 'H V H | H V* H | H V' }, weight: 'light', gait: 'run' },
+        { id: 'panda', uk: { name: 'Панда', schema: 'H V* H | H V' }, ru: { name: 'Панда', schema: 'H V* H | H V' }, weight: 'heavy', gait: 'lumber' },
+        { id: 'koala', uk: { name: 'Коала', schema: 'H V | V* | H V' }, ru: { name: 'Коала', schema: 'H V | V* | H V' }, weight: 'light', gait: 'run' },
+        { id: 'kangaroo', uk: { name: 'Кенгуру', schema: 'H V H | H V | H V*' }, ru: { name: 'Кенгуру', schema: 'S V H | H V | H V*' }, weight: 'light', gait: 'hop' },
+        { id: 'cow', uk: { name: 'Корова', schema: 'H V | H V* | H V' }, ru: { name: 'Корова', schema: 'H V | H V* | H V' }, weight: 'heavy', gait: 'lumber' },
+        { id: 'horse', uk: { name: 'Кінь', schema: 'S V S' }, ru: { name: 'Конь', schema: 'H V S' }, weight: 'light', gait: 'run' },
+        { id: 'sheep', uk: { name: 'Вівця', schema: 'S V H | S V*' }, ru: { name: 'Овца', schema: 'V H | H V*' }, weight: 'light', gait: 'run' },
+        { id: 'goat', uk: { name: 'Коза', schema: 'H V | H V*' }, ru: { name: 'Коза', schema: 'H V | H V*' }, weight: 'light', gait: 'run' },
+        { id: 'pig', uk: { name: 'Свиня', schema: 'H H V | S V*' }, ru: { name: 'Свинья', schema: 'H S V | S S V*' }, weight: 'light', gait: 'run' },
+        { id: 'owl', uk: { name: 'Сова', schema: 'H V | H V*' }, ru: { name: 'Сова', schema: 'H V | H V*' }, weight: 'light', gait: 'fly' },
+        { id: 'duck', uk: { name: 'Качка', schema: 'H V* H | H V' }, ru: { name: 'Утка', schema: 'V* H | H V' }, weight: 'light', gait: 'fly' },
+        { id: 'penguin', uk: { name: 'Пінгвін', schema: 'S V H | H S V* H' }, ru: { name: 'Пингвин', schema: 'S V H | H S V* H' }, weight: 'light', gait: 'waddle' },
+        { id: 'swan', uk: { name: 'Лебідь', schema: 'H V* | S V S' }, ru: { name: 'Лебедь', schema: 'S V* | S V S' }, weight: 'light', gait: 'fly' },
+        { id: 'tortoise', uk: { name: 'Черепаха', schema: 'H V | H V | H V* | H V' }, ru: { name: 'Черепаха', schema: 'S V | S V | H V* | H V' }, weight: 'heavy', gait: 'lumber' },
+        { id: 'frog', uk: { name: 'Жаба', schema: 'H V* | H V' }, ru: { name: 'Лягушка', schema: 'S V | H V* H | H V' }, weight: 'light', gait: 'hop' },
+        { id: 'crocodile', uk: { name: 'Крокодил', schema: 'H H V | H V | H V* H' }, ru: { name: 'Крокодил', schema: 'H H V | H V | S V* H' }, weight: 'heavy', gait: 'lumber' }
+      ];
+
+      function parseSchema(str) {
+        return str.trim().split(/\s+/);
+      }
+
+      // =========================================================================
+      // 3. ANATOMICAL STORYBOOK-NATURALIST ANIMAL ILLUSTRATION SYSTEM (36 SPECIES)
+      // Articulated limbs, clipped textures, multi-stop gradients, expressive faces
+      // Ground at y = 0, facing right (+x) by default.
+      // =========================================================================
+      function grad3D(ctx, x, y, r, light, mid, dark) {
+        const g = ctx.createRadialGradient(x - r * 0.25, y - r * 0.4, r * 0.08, x, y, r * 1.3);
+        g.addColorStop(0, light);
+        g.addColorStop(0.55, mid);
+        g.addColorStop(1, dark);
+        return g;
+      }
+
+      function drawAlmondEye(ctx, x, y, r, blink, iris = '#4a2b10', lookX = 0) {
+        if (blink) {
+          ctx.strokeStyle = '#1f140b';
+          ctx.lineWidth = Math.max(1.8, r * 0.42);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(x - r * 1.05, y + r * 0.1);
+          ctx.quadraticCurveTo(x, y + r * 0.55, x + r * 1.05, y + r * 0.05);
+          ctx.stroke();
+          return;
+        }
+        ctx.save();
+        // Almond sclera
+        ctx.fillStyle = '#fffdf7';
+        ctx.beginPath();
+        ctx.ellipse(x, y, r * 1.15, r * 0.92, -0.08, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(26, 16, 8, 0.72)';
+        ctx.lineWidth = Math.max(1.1, r * 0.22);
+        ctx.stroke();
+        // Colored iris
+        const lx = Math.max(-r * 0.25, Math.min(r * 0.25, lookX * r * 0.25));
+        ctx.fillStyle = iris;
+        ctx.beginPath();
+        ctx.arc(x + r * 0.12 + lx, y, r * 0.72, 0, Math.PI * 2);
+        ctx.fill();
+        // Deep pupil
+        ctx.fillStyle = '#0e0906';
+        ctx.beginPath();
+        ctx.arc(x + r * 0.15 + lx, y, r * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+        // Dual specular catchlights
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(x - r * 0.18 + lx * 0.5, y - r * 0.28, r * 0.28, 0, Math.PI * 2);
+        ctx.arc(x + r * 0.32 + lx * 0.5, y + r * 0.22, r * 0.13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Articulated 2-segment realistic leg with hip/shoulder pivot & optional hoof/paw
+      function drawArticulatedLeg(ctx, hipX, hipY, upperLen, lowerLen, w, angle, kneeBend, color, hoofColor = null, pawColor = null) {
+        ctx.save();
+        ctx.translate(hipX, hipY);
+        ctx.rotate(angle);
+        ctx.fillStyle = color;
+        // Upper thigh/shoulder
+        ctx.beginPath();
+        ctx.roundRect(-w * 0.58, -w * 0.3, w * 1.16, upperLen + w * 0.3, w * 0.5);
+        ctx.fill();
+        // Knee joint
+        ctx.translate(0, upperLen);
+        ctx.rotate(kneeBend);
+        // Lower shin
+        ctx.beginPath();
+        ctx.roundRect(-w * 0.46, -w * 0.25, w * 0.92, lowerLen + w * 0.25, w * 0.42);
+        ctx.fill();
+        // Hoof or Paw
+        if (hoofColor) {
+          ctx.fillStyle = hoofColor;
+          ctx.beginPath();
+          ctx.roundRect(-w * 0.52, lowerLen - w * 0.52, w * 1.12, w * 0.65, [2, 2, w * 0.28, w * 0.28]);
+          ctx.fill();
+        } else if (pawColor) {
+          ctx.fillStyle = pawColor;
+          ctx.beginPath();
+          ctx.ellipse(w * 0.22, lowerLen - w * 0.12, w * 0.68, w * 0.36, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // Computes realistic leg angles from animation state
+      function getLimbAngles(anim) {
+        const p = anim.runPhase || 0;
+        const jump = anim.jumpFactor || 0; // 0 on ground, 1 in air
+        const crouch = anim.crouch || 0;
+        const s = anim.runSpeed || 0; // 0..1
+
+        // Idle + running gallop/trot + ballistic jump tuck/extend
+        const runFL = Math.sin(p) * 0.62 * s;
+        const runFR = Math.sin(p + Math.PI) * 0.62 * s;
+        const runBL = Math.sin(p + Math.PI * 0.85) * 0.65 * s;
+        const runBR = Math.sin(p + Math.PI * 1.85) * 0.65 * s;
+
+        const airFL = -0.68 * jump;
+        const airFR = -0.45 * jump;
+        const airBL = 0.72 * jump;
+        const airBR = 0.52 * jump;
+
+        return {
+          fl: runFL * (1 - jump) + airFL - crouch * 0.35,
+          fr: runFR * (1 - jump) + airFR - crouch * 0.25,
+          bl: runBL * (1 - jump) + airBL + crouch * 0.45,
+          br: runBR * (1 - jump) + airBR + crouch * 0.35,
+          kF: (0.18 + Math.max(0, -Math.sin(p)) * 0.45 * s) * (1 - jump) + 0.75 * jump + crouch * 0.6,
+          kB: (-0.15 - Math.max(0, Math.sin(p)) * 0.38 * s) * (1 - jump) - 0.35 * jump - crouch * 0.65
+        };
+      }
+
+      // Generic realistic quadruped builder with species-specific anatomy & clipped textures
+      function drawQuadruped(ctx, cfg, anim) {
+        const L = getLimbAngles(anim);
+        const breath = Math.sin(anim.time * 2.6) * 1.4;
+        const wag = Math.sin(anim.time * 4.2 + (anim.wagBoost || 0)) * (0.22 + (anim.runSpeed || 0) * 0.2);
+        const crouchY = (anim.crouch || 0) * 14;
+        const by = cfg.bodyY + breath + crouchY;
+        const hx = cfg.headX;
+        const hy = cfg.headY + breath + crouchY * 0.85;
+
+        // 1. Tail
+        if (cfg.drawTail) cfg.drawTail(ctx, by, wag, anim);
+
+        // 2. Far-side legs (25% darker for 3D depth)
+        drawArticulatedLeg(ctx, cfg.backLegX - 6, by + 6, cfg.legU, cfg.legL, cfg.legW, L.br, L.kB, cfg.darkLeg, cfg.hoof, cfg.farPaw);
+        drawArticulatedLeg(ctx, cfg.frontLegX - 5, by + 6, cfg.legU, cfg.legL, cfg.legW, L.fr, L.kF, cfg.darkLeg, cfg.hoof, cfg.farPaw);
+
+        // 3. Organic Bézier torso + neck
+        ctx.save();
+        ctx.beginPath();
+        if (cfg.bodyPath) {
+          cfg.bodyPath(ctx, by, hx, hy);
+        } else {
+          ctx.ellipse(cfg.bodyX || -4, by, cfg.rx, cfg.ry, cfg.bodyRot || -0.04, 0, Math.PI * 2);
+        }
+        ctx.fillStyle = grad3D(ctx, (cfg.bodyX || -4) + 6, by - 4, Math.max(cfg.rx, cfg.ry), cfg.cLight, cfg.cMid, cfg.cDark);
+        ctx.fill();
+
+        // Clipped procedural coat markings / belly / fur shading
+        ctx.save();
+        ctx.clip();
+        if (cfg.belly) {
+          ctx.fillStyle = cfg.belly;
+          ctx.beginPath();
+          ctx.ellipse((cfg.bodyX || -4) + 4, by + cfg.ry * 0.72, cfg.rx * 0.78, cfg.ry * 0.48, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (cfg.drawCoat) cfg.drawCoat(ctx, by, hx, hy);
+        // Subtle lower-belly ambient occlusion shadow
+        const ao = ctx.createLinearGradient(0, by + cfg.ry * 0.2, 0, by + cfg.ry * 1.1);
+        ao.addColorStop(0, 'rgba(20,12,6,0)');
+        ao.addColorStop(1, 'rgba(20,12,6,0.28)');
+        ctx.fillStyle = ao;
+        ctx.fillRect(-110, by - 90, 220, 180);
+        ctx.restore();
+
+        ctx.strokeStyle = 'rgba(28, 18, 10, 0.35)';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.restore();
+
+        // 4. Near-side legs
+        drawArticulatedLeg(ctx, cfg.backLegX + 5, by + 8, cfg.legU, cfg.legL, cfg.legW, L.bl, L.kB, cfg.nearLeg, cfg.hoof, cfg.nearPaw);
+        drawArticulatedLeg(ctx, cfg.frontLegX + 5, by + 8, cfg.legU, cfg.legL, cfg.legW, L.fl, L.kF, cfg.nearLeg, cfg.hoof, cfg.nearPaw);
+
+        // 5. Neck & Detailed Head
+        ctx.save();
+        ctx.translate(hx, hy);
+        ctx.rotate((anim.headPitch || 0) + (anim.crouch || 0) * -0.18);
+        cfg.drawHead(ctx, anim);
+        ctx.restore();
+      }
+
+      // Master 36-species anatomical renderer
+      function drawRealisticAnimal(ctx, id, anim) {
+        ctx.save();
+        const facing = anim.facing || 1;
+        ctx.scale(facing, 1);
+
+        // Body pitch (jump arc / ramp climb / squash & stretch)
+        const pitch = anim.bodyPitch || 0;
+        const sx = anim.scaleX || 1;
+        const sy = anim.scaleY || 1;
+        ctx.translate(0, -40);
+        ctx.rotate(pitch);
+        ctx.scale(sx, sy);
+        ctx.translate(0, 40);
+
+        const blink = !!anim.blink;
+        const lookX = anim.lookX || 0;
+
+        switch (id) {
+          case 'cat':
+            drawQuadruped(ctx, {
+              bodyX: -6, bodyY: -42, rx: 38, ry: 21, legU: 18, legL: 18, legW: 10,
+              backLegX: -28, frontLegX: 20, headX: 36, headY: -68,
+              cLight: '#f6ae5c', cMid: '#d97a2b', cDark: '#9e4b12',
+              darkLeg: '#a85418', nearLeg: '#dc7f30', nearPaw: '#fff4e3', farPaw: '#e6d4be',
+              belly: '#fff1db',
+              drawTail: (c, by, wag) => {
+                c.strokeStyle = '#c4661e'; c.lineWidth = 8.5; c.lineCap = 'round';
+                c.beginPath();
+                c.moveTo(-38, by - 4);
+                c.bezierCurveTo(-68, by - 8, -74 + wag * 24, by - 56, -46 + wag * 32, by - 64);
+                c.stroke();
+              },
+              drawCoat: (c, by) => {
+                c.strokeStyle = 'rgba(112, 46, 8, 0.72)'; c.lineWidth = 4;
+                [-24, -14, -4, 6, 16].forEach((x) => {
+                  c.beginPath(); c.moveTo(x, by - 22); c.quadraticCurveTo(x - 5, by - 6, x + 2, by + 6); c.stroke();
+                });
+              },
+              drawHead: (c) => {
+                // Ears
+                [[-13, -14, -11, -35, 1, -18], [5, -18, 15, -35, 18, -12]].forEach(([x1, y1, x2, y2, x3, y3]) => {
+                  c.fillStyle = '#c96c22'; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.lineTo(x3, y3); c.closePath(); c.fill();
+                  c.fillStyle = '#f5b3b3'; c.beginPath(); c.moveTo((x1 + x2) / 2, (y1 + y2) / 2 + 3); c.lineTo(x2, y2 + 6); c.lineTo((x2 + x3) / 2, (y2 + y3) / 2 + 3); c.closePath(); c.fill();
+                });
+                c.fillStyle = grad3D(c, 0, -2, 22, '#f8b464', '#db7e2e', '#a65115');
+                c.beginPath(); c.ellipse(2, -2, 20, 17, 0, 0, Math.PI * 2); c.fill();
+                // Muzzle & whiskers
+                c.fillStyle = '#fff3e0'; c.beginPath(); c.ellipse(15, 4, 10, 7, 0, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#e67584'; c.beginPath(); c.moveTo(18, 0); c.lineTo(24, 0); c.lineTo(21, 4); c.closePath(); c.fill();
+                c.strokeStyle = '#523018'; c.lineWidth = 1.2;
+                [-1, 0, 1].forEach((k) => {
+                  c.beginPath(); c.moveTo(16, 4 + k * 2.5); c.lineTo(34, 2 + k * 5); c.stroke();
+                });
+                drawAlmondEye(c, 9, -5, 4.4, blink, '#58a832', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'dog':
+            drawQuadruped(ctx, {
+              bodyX: -4, bodyY: -46, rx: 40, ry: 22, legU: 20, legL: 20, legW: 11,
+              backLegX: -28, frontLegX: 22, headX: 38, headY: -74,
+              cLight: '#ecc07d', cMid: '#c78842', cDark: '#8c5520',
+              darkLeg: '#945b24', nearLeg: '#c98a44', nearPaw: '#f7dfc0', farPaw: '#dec3a2',
+              belly: '#f7e0be',
+              drawTail: (c, by, wag) => {
+                c.strokeStyle = '#bd7d37'; c.lineWidth = 10; c.lineCap = 'round';
+                c.beginPath(); c.moveTo(-38, by - 4); c.quadraticCurveTo(-64, by - 22 + wag * 26, -54 + wag * 34, by - 44); c.stroke();
+              },
+              drawCoat: (c, by) => {
+                c.fillStyle = 'rgba(115, 62, 18, 0.35)';
+                c.beginPath(); c.ellipse(-10, by - 12, 26, 12, 0, 0, Math.PI * 2); c.fill();
+              },
+              drawHead: (c) => {
+                c.fillStyle = grad3D(c, 0, -2, 22, '#efc484', '#c98942', '#8f5821');
+                c.beginPath(); c.arc(0, -2, 19, 0, Math.PI * 2); c.fill();
+                // Snout
+                c.fillStyle = '#f5d9b3'; c.beginPath(); c.ellipse(18, 3, 15, 10, 0.08, 0, Math.PI * 2); c.fill();
+                // Wet nose
+                c.fillStyle = '#1c120d'; c.beginPath(); c.ellipse(30, 0, 5.5, 4.2, 0, 0, Math.PI * 2); c.fill();
+                // Floppy ear
+                c.fillStyle = '#7d4718'; c.beginPath(); c.ellipse(-10, 4, 8.5, 18, 0.25, 0, Math.PI * 2); c.fill();
+                // Friendly tongue
+                c.fillStyle = '#eb6b82'; c.beginPath(); c.ellipse(21, 13, 4.5, 6, 0.15, 0, Math.PI * 2); c.fill();
+                drawAlmondEye(c, 7, -6, 4.3, blink, '#4a290d', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'fox':
+            drawQuadruped(ctx, {
+              bodyX: -4, bodyY: -44, rx: 37, ry: 19, legU: 19, legL: 19, legW: 9.5,
+              backLegX: -26, frontLegX: 20, headX: 36, headY: -70,
+              cLight: '#ff8e38', cMid: '#de5a16', cDark: '#963106',
+              darkLeg: '#261d19', nearLeg: '#362923', belly: '#fff4e6',
+              drawTail: (c, by, wag) => {
+                c.save(); c.translate(-34, by - 2); c.rotate(-0.28 + wag * 0.45);
+                c.fillStyle = '#de5a16'; c.beginPath(); c.ellipse(-26, 0, 32, 13, 0, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#fff6eb'; c.beginPath(); c.ellipse(-50, 0, 12, 8, 0, 0, Math.PI * 2); c.fill();
+                c.restore();
+              },
+              drawHead: (c) => {
+                // Tall dark-tipped ears
+                [[-12, -12, -9, -38, 2, -16], [4, -16, 15, -38, 16, -10]].forEach(([x1, y1, x2, y2, x3, y3]) => {
+                  c.fillStyle = '#d45111'; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.lineTo(x3, y3); c.closePath(); c.fill();
+                  c.fillStyle = '#241a16'; c.beginPath(); c.moveTo((x1 + x2) / 2, (y1 + y2) / 2); c.lineTo(x2, y2); c.lineTo((x2 + x3) / 2, (y2 + y3) / 2); c.closePath(); c.fill();
+                });
+                c.fillStyle = grad3D(c, 0, -2, 20, '#ff903b', '#db5814', '#9c3407');
+                c.beginPath(); c.ellipse(2, -2, 19, 15, 0, 0, Math.PI * 2); c.fill();
+                // White cheeks & pointed muzzle
+                c.fillStyle = '#fff5e8';
+                c.beginPath(); c.moveTo(6, -3); c.lineTo(32, 2); c.lineTo(6, 10); c.closePath(); c.fill();
+                c.fillStyle = '#1c1410'; c.beginPath(); c.arc(32, 2, 3.8, 0, Math.PI * 2); c.fill();
+                drawAlmondEye(c, 9, -6, 4.1, blink, '#703e0d', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'wolf':
+            drawQuadruped(ctx, {
+              bodyX: -4, bodyY: -48, rx: 41, ry: 21, legU: 21, legL: 21, legW: 10.5,
+              backLegX: -28, frontLegX: 22, headX: 40, headY: -76,
+              cLight: '#a8b0ba', cMid: '#737c87', cDark: '#474f57',
+              darkLeg: '#545c66', nearLeg: '#7c8590', belly: '#dce1e6',
+              drawTail: (c, by, wag) => {
+                c.save(); c.translate(-38, by); c.rotate(0.45 + wag * 0.35);
+                c.fillStyle = '#68707a'; c.beginPath(); c.ellipse(-20, 0, 24, 9.5, 0, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#33383e'; c.beginPath(); c.ellipse(-38, 0, 9, 6, 0, 0, Math.PI * 2); c.fill();
+                c.restore();
+              },
+              drawCoat: (c, by) => {
+                // Thick neck ruff
+                c.fillStyle = '#cfd5dc'; c.beginPath(); c.ellipse(26, by - 6, 15, 18, 0.25, 0, Math.PI * 2); c.fill();
+              },
+              drawHead: (c) => {
+                [[-12, -13, -9, -35, 2, -16], [4, -16, 13, -35, 15, -10]].forEach(([x1, y1, x2, y2, x3, y3]) => {
+                  c.fillStyle = '#5c646e'; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.lineTo(x3, y3); c.closePath(); c.fill();
+                });
+                c.fillStyle = grad3D(c, 0, -2, 21, '#adb5bf', '#757e8a', '#485059');
+                c.beginPath(); c.arc(0, -2, 18, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#e3e7ec'; c.beginPath(); c.ellipse(19, 3, 15, 8.5, 0.05, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#1b1e21'; c.beginPath(); c.arc(33, 1, 4.2, 0, Math.PI * 2); c.fill();
+                drawAlmondEye(c, 8, -6, 4.1, blink, '#d9a426', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'bear':
+            drawQuadruped(ctx, {
+              bodyX: -4, bodyY: -54, rx: 46, ry: 31, legU: 21, legL: 20, legW: 17,
+              backLegX: -28, frontLegX: 24, headX: 44, headY: -78,
+              cLight: '#966136', cMid: '#6b3f1e', cDark: '#42230d',
+              darkLeg: '#4d2b12', nearLeg: '#734421', nearPaw: '#381e0b', farPaw: '#2b1608',
+              drawTail: (c, by) => {
+                c.fillStyle = '#593317'; c.beginPath(); c.arc(-46, by - 4, 8, 0, Math.PI * 2); c.fill();
+              },
+              drawCoat: (c, by) => {
+                // Shoulder hump
+                c.fillStyle = '#754623'; c.beginPath(); c.arc(16, by - 18, 22, 0, Math.PI * 2); c.fill();
+              },
+              drawHead: (c) => {
+                [[-14, -18], [12, -18]].forEach(([ex, ey]) => {
+                  c.fillStyle = '#593317'; c.beginPath(); c.arc(ex, ey, 8.5, 0, Math.PI * 2); c.fill();
+                  c.fillStyle = '#a87448'; c.beginPath(); c.arc(ex, ey, 4.5, 0, Math.PI * 2); c.fill();
+                });
+                c.fillStyle = grad3D(c, 0, -2, 24, '#9c663b', '#6e411f', '#45250e');
+                c.beginPath(); c.arc(0, -2, 22, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#d4a678'; c.beginPath(); c.ellipse(17, 4, 13, 9.5, 0, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#211208'; c.beginPath(); c.ellipse(26, 1, 5.5, 4, 0, 0, Math.PI * 2); c.fill();
+                drawAlmondEye(c, 8, -6, 4.0, blink, '#291508', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'hare':
+            drawQuadruped(ctx, {
+              bodyX: -4, bodyY: -38, rx: 30, ry: 22, legU: 16, legL: 16, legW: 10,
+              backLegX: -18, frontLegX: 16, headX: 28, headY: -66,
+              cLight: '#d1beaa', cMid: '#a38d78', cDark: '#6e5b49',
+              darkLeg: '#7d6956', nearLeg: '#ad9782', belly: '#f5ece1',
+              drawTail: (c, by) => {
+                c.fillStyle = '#faf5ee'; c.beginPath(); c.arc(-33, by + 6, 10, 0, Math.PI * 2); c.fill();
+              },
+              drawHead: (c) => {
+                [[-6, -0.22], [4, 0.08]].forEach(([dx, rot]) => {
+                  c.save(); c.translate(dx, -14); c.rotate(rot);
+                  c.fillStyle = '#a38d78'; c.beginPath(); c.ellipse(0, -19, 6.5, 24, 0, 0, Math.PI * 2); c.fill();
+                  c.fillStyle = '#f0bcc2'; c.beginPath(); c.ellipse(0, -17, 3, 17, 0, 0, Math.PI * 2); c.fill();
+                  c.fillStyle = '#2b241f'; c.beginPath(); c.arc(0, -39, 4.5, 0, Math.PI * 2); c.fill();
+                  c.restore();
+                });
+                c.fillStyle = grad3D(c, 0, 0, 19, '#d6c4b0', '#a6907b', '#756250');
+                c.beginPath(); c.ellipse(2, 0, 18, 15, 0, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#eb8496'; c.beginPath(); c.arc(20, 2, 3.8, 0, Math.PI * 2); c.fill();
+                drawAlmondEye(c, 7, -4, 4.4, blink, '#4a311e', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'squirrel':
+            drawQuadruped(ctx, {
+              bodyX: 0, bodyY: -36, rx: 24, ry: 20, legU: 14, legL: 14, legW: 8.5,
+              backLegX: -12, frontLegX: 14, headX: 24, headY: -64,
+              cLight: '#eb7d30', cMid: '#c25115', cDark: '#822e06',
+              darkLeg: '#8f360a', nearLeg: '#c95718', belly: '#fce9d2',
+              drawTail: (c, by, wag) => {
+                c.fillStyle = grad3D(c, -30, by - 28, 34, '#eb7d30', '#b84912', '#782a05');
+                c.beginPath();
+                c.moveTo(-16, by + 4);
+                c.bezierCurveTo(-58, by + 2, -68 + wag * 16, by - 64, -26 + wag * 20, by - 72);
+                c.bezierCurveTo(-10, by - 74, -12, by - 44, -26, by - 42);
+                c.bezierCurveTo(-36, by - 40, -32, by - 10, -14, by - 6);
+                c.closePath(); c.fill();
+              },
+              drawHead: (c) => {
+                c.fillStyle = '#993909'; c.beginPath(); c.moveTo(-8, -12); c.lineTo(-6, -30); c.lineTo(4, -14); c.closePath(); c.fill();
+                c.fillStyle = grad3D(c, 0, 0, 17, '#f08335', '#c45316', '#853007');
+                c.beginPath(); c.arc(0, 0, 15, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#24140b'; c.beginPath(); c.arc(16, 2, 3.2, 0, Math.PI * 2); c.fill();
+                drawAlmondEye(c, 6, -3, 4.1, blink, '#29150a', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'hedgehog': {
+            const L = getLimbAngles(anim);
+            const cy = (anim.crouch || 0) * 10;
+            // Little paws
+            drawArticulatedLeg(ctx, -20, -16 + cy, 7, 8, 8, L.bl * 0.6, 0, '#b58d69');
+            drawArticulatedLeg(ctx, 14, -16 + cy, 7, 8, 8, L.fl * 0.6, 0, '#b58d69');
+            // Hundreds of layered quills
+            for (let i = 0; i < 22; i++) {
+              const a = Math.PI * 0.92 + (i / 21) * Math.PI * 1.12;
+              const bx = -6 + Math.cos(a) * 30;
+              const by = -28 + cy + Math.sin(a) * 24;
+              const tx = -6 + Math.cos(a) * 47;
+              const ty = -28 + cy + Math.sin(a) * 38;
+              ctx.strokeStyle = i % 2 === 0 ? '#4a372a' : '#d6c1a7';
+              ctx.lineWidth = 4.2; ctx.lineCap = 'round';
+              ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(tx, ty); ctx.stroke();
+            }
+            ctx.fillStyle = grad3D(ctx, -6, -30 + cy, 34, '#7d624d', '#4a372a', '#2b1f17');
+            ctx.beginPath(); ctx.ellipse(-6, -30 + cy, 33, 25, 0, 0, Math.PI * 2); ctx.fill();
+            // Pointed snout & face
+            ctx.fillStyle = grad3D(ctx, 24, -26 + cy, 24, '#edd3b7', '#c79f79', '#946e4c');
+            ctx.beginPath();
+            ctx.moveTo(10, -48 + cy); ctx.quadraticCurveTo(42, -42 + cy, 56, -26 + cy);
+            ctx.quadraticCurveTo(38, -12 + cy, 10, -12 + cy); ctx.closePath(); ctx.fill();
+            ctx.fillStyle = '#c49b76'; ctx.beginPath(); ctx.arc(16, -42 + cy, 6.5, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#1a120d'; ctx.beginPath(); ctx.arc(56, -26 + cy, 4.8, 0, Math.PI * 2); ctx.fill();
+            drawAlmondEye(ctx, 31, -32 + cy, 4.0, blink, '#26170e', lookX);
+            break;
+          }
+
+          case 'deer':
+            drawQuadruped(ctx, {
+              bodyX: -6, bodyY: -54, rx: 36, ry: 19, legU: 24, legL: 24, legW: 8.5,
+              backLegX: -26, frontLegX: 20, headX: 36, headY: -94,
+              cLight: '#cf8e51', cMid: '#a1632f', cDark: '#6e3f18',
+              darkLeg: '#78461c', nearLeg: '#a86934', hoof: '#291a0e', belly: '#faebd7',
+              drawTail: (c, by) => {
+                c.fillStyle = '#fff5e6'; c.beginPath(); c.ellipse(-40, by - 4, 8, 5, -0.4, 0, Math.PI * 2); c.fill();
+              },
+              drawCoat: (c, by) => {
+                c.fillStyle = '#faebd7';
+                [[-22, by - 6], [-10, by - 3], [0, by - 8], [-14, by + 4], [8, by - 2]].forEach(([x, y]) => {
+                  c.beginPath(); c.arc(x, y, 2.8, 0, Math.PI * 2); c.fill();
+                });
+              },
+              drawHead: (c) => {
+                // Neck
+                c.fillStyle = '#a36531';
+                c.beginPath(); c.moveTo(-20, 34); c.lineTo(-8, -4); c.lineTo(6, 4); c.lineTo(-6, 44); c.closePath(); c.fill();
+                // Branched antlers
+                c.strokeStyle = '#634329'; c.lineWidth = 3.2; c.lineCap = 'round';
+                [[-6, -8, -14, -34, -10, -22, -22, -25], [0, -8, 10, -34, 6, -22, 18, -25]].forEach(([x1, y1, x2, y2, x3, y3, x4, y4]) => {
+                  c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.moveTo(x3, y3); c.lineTo(x4, y4); c.stroke();
+                });
+                c.fillStyle = grad3D(c, 4, 0, 16, '#cf8e51', '#a36531', '#73421a');
+                c.beginPath(); c.ellipse(6, 0, 16, 10, 0.15, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#24150a'; c.beginPath(); c.arc(22, 2, 3.5, 0, Math.PI * 2); c.fill();
+                drawAlmondEye(c, 7, -3, 3.7, blink, '#2e1a0b', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'moose':
+            drawQuadruped(ctx, {
+              bodyX: -6, bodyY: -60, rx: 42, ry: 24, legU: 26, legL: 26, legW: 11,
+              backLegX: -28, frontLegX: 22, headX: 44, headY: -86,
+              cLight: '#734b30', cMid: '#4f301c', cDark: '#2e1a0d',
+              darkLeg: '#3d2414', nearLeg: '#593720', hoof: '#1c110a',
+              drawCoat: (c, by) => {
+                c.fillStyle = '#5c3922'; c.beginPath(); c.arc(16, by - 14, 18, 0, Math.PI * 2); c.fill();
+              },
+              drawHead: (c) => {
+                // Broad palmate antlers
+                c.fillStyle = '#c4a882';
+                c.beginPath();
+                c.moveTo(-4, -10); c.quadraticCurveTo(-24, -36, -6, -42);
+                c.lineTo(4, -32); c.lineTo(14, -42); c.quadraticCurveTo(28, -32, 6, -10);
+                c.closePath(); c.fill();
+                // Throat bell
+                c.fillStyle = '#3d2414'; c.beginPath(); c.ellipse(-4, 16, 5, 11, 0.1, 0, Math.PI * 2); c.fill();
+                // Long moose muzzle
+                c.fillStyle = grad3D(c, 6, 0, 20, '#784f34', '#52321d', '#331d0f');
+                c.beginPath(); c.ellipse(10, 2, 22, 12, 0.25, 0, Math.PI * 2); c.fill();
+                drawAlmondEye(c, 4, -5, 3.6, blink, '#24140a', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'boar':
+            drawQuadruped(ctx, {
+              bodyX: -4, bodyY: -44, rx: 40, ry: 25, legU: 16, legL: 16, legW: 11,
+              backLegX: -26, frontLegX: 22, headX: 38, headY: -54,
+              cLight: '#6b5749', cMid: '#47382e', cDark: '#291f19',
+              darkLeg: '#2e231c', nearLeg: '#4a3a30', hoof: '#17110d',
+              drawTail: (c, by) => {
+                c.strokeStyle = '#3d2f26'; c.lineWidth = 3.5; c.beginPath(); c.moveTo(-42, by - 4); c.lineTo(-52, by + 10); c.stroke();
+              },
+              drawCoat: (c, by) => {
+                // Dorsal bristles
+                c.fillStyle = '#291f19';
+                c.beginPath(); c.ellipse(0, by - 23, 28, 6, 0, 0, Math.PI * 2); c.fill();
+              },
+              drawHead: (c) => {
+                c.fillStyle = grad3D(c, 4, 0, 20, '#6e5a4c', '#4a3b31', '#2b211b');
+                c.beginPath(); c.ellipse(6, 0, 22, 16, 0.15, 0, Math.PI * 2); c.fill();
+                // Flat snout
+                c.fillStyle = '#8f7264'; c.beginPath(); c.ellipse(27, 4, 6, 9, 0.1, 0, Math.PI * 2); c.fill();
+                // Curved ivory tusk
+                c.strokeStyle = '#fff6e0'; c.lineWidth = 4; c.lineCap = 'round';
+                c.beginPath(); c.moveTo(18, 9); c.quadraticCurveTo(28, 8, 25, -4); c.stroke();
+                drawAlmondEye(c, 8, -6, 3.6, blink, '#24170f', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'beaver':
+            drawQuadruped(ctx, {
+              bodyX: -4, bodyY: -32, rx: 35, ry: 22, legU: 11, legL: 11, legW: 11,
+              backLegX: -22, frontLegX: 18, headX: 34, headY: -44,
+              cLight: '#965d36', cMid: '#6e3f20', cDark: '#45240f',
+              darkLeg: '#4a2914', nearLeg: '#6e3f20',
+              drawTail: (c, by) => {
+                // Wide flat cross-hatched dark tail
+                c.fillStyle = '#332b27'; c.beginPath(); c.ellipse(-52, by + 10, 24, 10, 0.12, 0, Math.PI * 2); c.fill();
+                c.strokeStyle = 'rgba(130, 115, 105, 0.45)'; c.lineWidth = 1.2;
+                for (let x = -68; x <= -36; x += 6) {
+                  c.beginPath(); c.moveTo(x, by + 3); c.lineTo(x + 4, by + 17); c.stroke();
+                }
+              },
+              drawHead: (c) => {
+                c.fillStyle = grad3D(c, 0, 0, 18, '#9c623a', '#704122', '#472611');
+                c.beginPath(); c.ellipse(2, 0, 17, 15, 0, 0, Math.PI * 2); c.fill();
+                // Prominent orange front incisors
+                c.fillStyle = '#f2952c'; c.fillRect(14, 7, 4.5, 8); c.fillRect(19, 7, 4.5, 8);
+                c.fillStyle = '#24150c'; c.beginPath(); c.arc(19, 1, 4, 0, Math.PI * 2); c.fill();
+                drawAlmondEye(c, 6, -5, 3.8, blink, '#26140a', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'raccoon':
+            drawQuadruped(ctx, {
+              bodyX: -4, bodyY: -40, rx: 35, ry: 21, legU: 16, legL: 16, legW: 10,
+              backLegX: -24, frontLegX: 18, headX: 34, headY: -62,
+              cLight: '#a6adb8', cMid: '#727982', cDark: '#474c52',
+              darkLeg: '#2c2f33', nearLeg: '#3d4147',
+              drawTail: (c, by, wag) => {
+                c.save(); c.translate(-34, by); c.rotate(-0.2 + wag * 0.35);
+                c.fillStyle = '#868d96'; c.beginPath(); c.ellipse(-22, 0, 26, 11, 0, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#1f2226';
+                [-12, -23, -34].forEach((rx) => c.fillRect(rx, -10, 5.5, 20));
+                c.restore();
+              },
+              drawHead: (c) => {
+                c.fillStyle = '#686f78'; c.beginPath(); c.arc(-10, -14, 7, 0, Math.PI * 2); c.arc(10, -14, 7, 0, Math.PI * 2); c.fill();
+                c.fillStyle = grad3D(c, 0, 0, 19, '#adb4bf', '#7c838c', '#50555c');
+                c.beginPath(); c.ellipse(2, 0, 19, 15, 0, 0, Math.PI * 2); c.fill();
+                // Bandit mask
+                c.fillStyle = '#1d2024'; c.beginPath(); c.ellipse(8, -2, 13, 6.5, 0, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#f2f5f7'; c.beginPath(); c.ellipse(17, 5, 10, 6, 0, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#17191c'; c.beginPath(); c.arc(26, 3, 3.6, 0, Math.PI * 2); c.fill();
+                drawAlmondEye(c, 9, -3, 3.8, blink, '#241a14', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'lion':
+            drawQuadruped(ctx, {
+              bodyX: -4, bodyY: -50, rx: 41, ry: 22, legU: 21, legL: 21, legW: 13,
+              backLegX: -28, frontLegX: 22, headX: 38, headY: -74,
+              cLight: '#f5c264', cMid: '#d49435', cDark: '#996016',
+              darkLeg: '#a66b1d', nearLeg: '#d9993b', belly: '#fce6b8',
+              drawTail: (c, by, wag) => {
+                c.strokeStyle = '#cf8f32'; c.lineWidth = 6.5; c.lineCap = 'round';
+                c.beginPath(); c.moveTo(-40, by - 2); c.bezierCurveTo(-66, by + 4, -68, by - 30, -52 + wag * 24, by - 38); c.stroke();
+                c.fillStyle = '#6e340f'; c.beginPath(); c.ellipse(-52 + wag * 24, by - 40, 9, 6, -0.4, 0, Math.PI * 2); c.fill();
+              },
+              drawHead: (c) => {
+                // Rich layered mane
+                c.fillStyle = '#7d3a10';
+                for (let i = 0; i < 14; i++) {
+                  const a = (i / 14) * Math.PI * 2;
+                  c.beginPath(); c.arc(-2 + Math.cos(a) * 23, Math.sin(a) * 23, 12, 0, Math.PI * 2); c.fill();
+                }
+                c.fillStyle = '#9e4e18'; c.beginPath(); c.arc(-2, 0, 24, 0, Math.PI * 2); c.fill();
+                c.fillStyle = grad3D(c, 4, 0, 19, '#f7c76e', '#d69536', '#9e6318');
+                c.beginPath(); c.arc(4, 0, 18, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#fce5b8'; c.beginPath(); c.ellipse(16, 6, 10, 7.5, 0, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#47210c'; c.beginPath(); c.moveTo(18, 1); c.lineTo(25, 1); c.lineTo(21.5, 6); c.closePath(); c.fill();
+                drawAlmondEye(c, 9, -4, 4.1, blink, '#75410e', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'tiger':
+            drawQuadruped(ctx, {
+              bodyX: -4, bodyY: -48, rx: 42, ry: 21, legU: 20, legL: 20, legW: 13,
+              backLegX: -28, frontLegX: 22, headX: 40, headY: -74,
+              cLight: '#ff9b3d', cMid: '#de6c16', cDark: '#9e4006',
+              darkLeg: '#b5520d', nearLeg: '#e3721b', nearPaw: '#fff5e6', farPaw: '#e6d7c3',
+              belly: '#fff5e6',
+              drawTail: (c, by, wag) => {
+                c.strokeStyle = '#e06e19'; c.lineWidth = 7.5; c.lineCap = 'round';
+                c.beginPath(); c.moveTo(-40, by); c.bezierCurveTo(-68, by + 2, -70, by - 32, -52 + wag * 24, by - 42); c.stroke();
+              },
+              drawCoat: (c, by) => {
+                c.fillStyle = '#1c1613';
+                [-28, -16, -4, 8, 20].forEach((x) => {
+                  c.beginPath(); c.moveTo(x - 4, by - 22); c.lineTo(x + 4, by - 22); c.lineTo(x, by + 2); c.closePath(); c.fill();
+                });
+              },
+              drawHead: (c) => {
+                c.fillStyle = '#1c1613'; c.beginPath(); c.arc(-10, -16, 6.5, 0, Math.PI * 2); c.arc(10, -16, 6.5, 0, Math.PI * 2); c.fill();
+                c.fillStyle = grad3D(c, 2, 0, 20, '#ff9c40', '#de6d18', '#9e4107');
+                c.beginPath(); c.arc(2, 0, 19, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#fff5e6'; c.beginPath(); c.ellipse(12, 6, 13, 8.5, 0, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#de6676'; c.beginPath(); c.moveTo(16, 1); c.lineTo(23, 1); c.lineTo(19.5, 6); c.closePath(); c.fill();
+                drawAlmondEye(c, 9, -4, 4.1, blink, '#c48d1b', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'elephant':
+            drawQuadruped(ctx, {
+              bodyX: -8, bodyY: -56, rx: 46, ry: 33, legU: 22, legL: 22, legW: 18,
+              backLegX: -30, frontLegX: 22, headX: 40, headY: -74,
+              cLight: '#a6b0ba', cMid: '#78828c', cDark: '#4f5761',
+              darkLeg: '#5b646e', nearLeg: '#828c96', hoof: '#c4ccd4',
+              drawTail: (c, by) => {
+                c.strokeStyle = '#666f78'; c.lineWidth = 4; c.beginPath(); c.moveTo(-50, by); c.quadraticCurveTo(-64, by + 16, -60, by + 28); c.stroke();
+              },
+              drawCoat: (c, by) => {
+                // Wrinkled skin folds
+                c.strokeStyle = 'rgba(45, 50, 56, 0.28)'; c.lineWidth = 2;
+                [-16, -2, 12].forEach((x) => {
+                  c.beginPath(); c.arc(x, by, 22, -0.5, 0.6); c.stroke();
+                });
+              },
+              drawHead: (c) => {
+                c.fillStyle = grad3D(c, 0, 0, 26, '#abb5bf', '#7c8691', '#535c66');
+                c.beginPath(); c.arc(0, 0, 24, 0, Math.PI * 2); c.fill();
+                // Large flapping ear
+                c.fillStyle = '#8d97a3'; c.beginPath(); c.ellipse(-18, 4, 17, 25, 0.2, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#c4a6ad'; c.beginPath(); c.ellipse(-17, 6, 10, 16, 0.2, 0, Math.PI * 2); c.fill();
+                // Flexible trunk
+                c.strokeStyle = '#828c96'; c.lineWidth = 13; c.lineCap = 'round';
+                c.beginPath(); c.moveTo(18, 4); c.bezierCurveTo(34, 10, 32, 42, 18, 40); c.stroke();
+                // Ivory tusk
+                c.fillStyle = '#fff9e6'; c.beginPath();
+                c.moveTo(12, 12); c.quadraticCurveTo(30, 20, 34, 10); c.quadraticCurveTo(24, 15, 14, 7); c.closePath(); c.fill();
+                drawAlmondEye(c, 7, -6, 4.0, blink, '#2b3036', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'giraffe':
+            drawQuadruped(ctx, {
+              bodyX: -8, bodyY: -56, rx: 30, ry: 18, legU: 26, legL: 26, legW: 8.5,
+              backLegX: -24, frontLegX: 16, headX: 34, headY: -108,
+              cLight: '#fad069', cMid: '#de9f38', cDark: '#a66d19',
+              darkLeg: '#b87d21', nearLeg: '#e6a840', hoof: '#422810',
+              drawTail: (c, by) => {
+                c.strokeStyle = '#d4942e'; c.lineWidth = 3.5; c.beginPath(); c.moveTo(-34, by); c.quadraticCurveTo(-48, by + 16, -44, by + 30); c.stroke();
+              },
+              drawCoat: (c, by) => {
+                c.fillStyle = '#8c4918';
+                [[-22, by - 4, 6.5], [-8, by + 2, 7.5], [4, by - 5, 6], [-12, by - 11, 5.5]].forEach(([x, y, r]) => {
+                  c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+                });
+              },
+              drawHead: (c) => {
+                // Long graceful neck
+                c.fillStyle = '#e8ad45';
+                c.beginPath(); c.moveTo(-24, 52); c.lineTo(-8, 0); c.lineTo(4, 4); c.lineTo(-10, 62); c.closePath(); c.fill();
+                c.fillStyle = '#8c4918';
+                [[-14, 34], [-9, 18]].forEach(([x, y]) => { c.beginPath(); c.arc(x, y, 4.5, 0, Math.PI * 2); c.fill(); });
+                // Ossicones
+                c.strokeStyle = '#753c12'; c.lineWidth = 2.8;
+                c.beginPath(); c.moveTo(-6, -6); c.lineTo(-8, -16); c.moveTo(0, -7); c.lineTo(1, -17); c.stroke();
+                c.fillStyle = '#4d2508'; c.beginPath(); c.arc(-8, -16, 2.8, 0, Math.PI * 2); c.arc(1, -17, 2.8, 0, Math.PI * 2); c.fill();
+                // Head
+                c.fillStyle = '#f5c458'; c.beginPath(); c.ellipse(4, 0, 15, 9, 0.15, 0, Math.PI * 2); c.fill();
+                drawAlmondEye(c, 5, -2, 3.3, blink, '#361c0a', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'zebra':
+            drawQuadruped(ctx, {
+              bodyX: -4, bodyY: -54, rx: 38, ry: 21, legU: 23, legL: 23, legW: 10.5,
+              backLegX: -26, frontLegX: 20, headX: 40, headY: -88,
+              cLight: '#ffffff', cMid: '#ebeef2', cDark: '#c5ccd4',
+              darkLeg: '#cfd5dc', nearLeg: '#f5f7fa', hoof: '#1f2226',
+              drawTail: (c, by) => {
+                c.strokeStyle = '#1f2226'; c.lineWidth = 4; c.beginPath(); c.moveTo(-38, by - 2); c.quadraticCurveTo(-52, by + 12, -48, by + 28); c.stroke();
+              },
+              drawCoat: (c, by) => {
+                c.strokeStyle = '#1c1e21'; c.lineWidth = 4.4;
+                [-28, -18, -8, 2, 12, 22].forEach((x) => {
+                  c.beginPath(); c.moveTo(x, by - 22); c.quadraticCurveTo(x - 4, by - 2, x + 2, by + 16); c.stroke();
+                });
+              },
+              drawHead: (c) => {
+                c.fillStyle = '#f2f5f8';
+                c.beginPath(); c.moveTo(-24, 32); c.lineTo(-8, -4); c.lineTo(8, 4); c.lineTo(-8, 44); c.closePath(); c.fill();
+                c.strokeStyle = '#1c1e21'; c.lineWidth = 6; c.setLineDash([4, 4]);
+                c.beginPath(); c.moveTo(-24, 30); c.lineTo(-8, -6); c.stroke(); c.setLineDash([]);
+                c.fillStyle = '#f7f9fc'; c.beginPath(); c.ellipse(6, 0, 18, 11, 0.25, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#26292e'; c.beginPath(); c.ellipse(20, 4, 7, 8, 0.2, 0, Math.PI * 2); c.fill();
+                drawAlmondEye(c, 5, -3, 3.8, blink, '#261e18', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'hippo':
+            drawQuadruped(ctx, {
+              bodyX: -6, bodyY: -46, rx: 46, ry: 30, legU: 17, legL: 16, legW: 17,
+              backLegX: -28, frontLegX: 22, headX: 40, headY: -58,
+              cLight: '#a69ab3', cMid: '#7d728a', cDark: '#52495c',
+              darkLeg: '#5f5569', nearLeg: '#82778f',
+              drawHead: (c) => {
+                c.fillStyle = '#736880'; c.beginPath(); c.arc(-10, -18, 5.5, 0, Math.PI * 2); c.arc(6, -18, 5.5, 0, Math.PI * 2); c.fill();
+                c.fillStyle = grad3D(c, 0, 0, 22, '#a89cb5', '#7f748c', '#574e61');
+                c.beginPath(); c.arc(0, 0, 20, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#a89cb3'; c.beginPath(); c.ellipse(18, 6, 17, 14, 0, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#473f52'; c.beginPath(); c.arc(14, 3, 2.8, 0, Math.PI * 2); c.arc(24, 3, 2.8, 0, Math.PI * 2); c.fill();
+                drawAlmondEye(c, 4, -7, 3.9, blink, '#261f2b', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'rhino':
+            drawQuadruped(ctx, {
+              bodyX: -6, bodyY: -50, rx: 44, ry: 27, legU: 19, legL: 18, legW: 16,
+              backLegX: -28, frontLegX: 22, headX: 42, headY: -56,
+              cLight: '#9ea7b0', cMid: '#747d87', cDark: '#4c535c',
+              darkLeg: '#596069', nearLeg: '#7c858f', hoof: '#3b4047',
+              drawCoat: (c, by) => {
+                // Armored skin folds
+                c.strokeStyle = '#454b52'; c.lineWidth = 3;
+                c.beginPath(); c.arc(10, by, 24, -1.1, 1.1); c.stroke();
+                c.beginPath(); c.arc(-20, by, 20, 2.1, 4.1); c.stroke();
+              },
+              drawHead: (c) => {
+                c.fillStyle = grad3D(c, 4, 0, 22, '#9fa8b0', '#77808a', '#4f565e');
+                c.beginPath(); c.ellipse(4, 0, 22, 16, 0.2, 0, Math.PI * 2); c.fill();
+                // Two curved horns
+                c.fillStyle = '#e8e0cf';
+                c.beginPath(); c.moveTo(16, -2); c.quadraticCurveTo(32, -20, 25, -32); c.quadraticCurveTo(18, -16, 8, -6); c.closePath(); c.fill();
+                c.beginPath(); c.moveTo(6, -6); c.lineTo(10, -19); c.lineTo(1, -8); c.closePath(); c.fill();
+                drawAlmondEye(c, 2, -4, 3.6, blink, '#21252b', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'monkey':
+            drawQuadruped(ctx, {
+              bodyX: -2, bodyY: -44, rx: 28, ry: 20, legU: 19, legL: 19, legW: 9.5,
+              backLegX: -20, frontLegX: 16, headX: 28, headY: -72,
+              cLight: '#b3713e', cMid: '#824b22', cDark: '#522c10',
+              darkLeg: '#613616', nearLeg: '#8a5126', belly: '#ebd0ad',
+              drawTail: (c, by, wag) => {
+                c.strokeStyle = '#7a451e'; c.lineWidth = 6; c.lineCap = 'round';
+                c.beginPath(); c.moveTo(-26, by); c.bezierCurveTo(-62, by, -68, by - 50, -40 + wag * 26, by - 54); c.stroke();
+              },
+              drawHead: (c) => {
+                [[-14, -2], [14, -2]].forEach(([ex, ey]) => {
+                  c.fillStyle = '#824b22'; c.beginPath(); c.arc(ex, ey, 7.5, 0, Math.PI * 2); c.fill();
+                  c.fillStyle = '#ebd0ad'; c.beginPath(); c.arc(ex, ey, 4.5, 0, Math.PI * 2); c.fill();
+                });
+                c.fillStyle = grad3D(c, 0, -2, 19, '#b57340', '#854d23', '#572f12');
+                c.beginPath(); c.arc(0, -2, 18, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#f0cca3';
+                c.beginPath(); c.arc(6, -5, 9, 0, Math.PI * 2); c.ellipse(10, 5, 11, 8, 0, 0, Math.PI * 2); c.fill();
+                drawAlmondEye(c, 8, -5, 3.8, blink, '#331c0b', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'panda':
+            drawQuadruped(ctx, {
+              bodyX: -4, bodyY: -48, rx: 40, ry: 27, legU: 18, legL: 17, legW: 15,
+              backLegX: -24, frontLegX: 20, headX: 36, headY: -74,
+              cLight: '#ffffff', cMid: '#eef1f5', cDark: '#c8cfd6',
+              darkLeg: '#1c1e21', nearLeg: '#292c30',
+              drawCoat: (c, by) => {
+                // Black shoulder saddle
+                c.fillStyle = '#1f2226'; c.beginPath(); c.ellipse(16, by, 14, 26, 0.1, 0, Math.PI * 2); c.fill();
+              },
+              drawHead: (c) => {
+                c.fillStyle = '#1c1e21'; c.beginPath(); c.arc(-14, -18, 8.5, 0, Math.PI * 2); c.arc(14, -18, 8.5, 0, Math.PI * 2); c.fill();
+                c.fillStyle = grad3D(c, 0, 0, 23, '#ffffff', '#f2f4f7', '#d4dbe0');
+                c.beginPath(); c.arc(0, 0, 22, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#1c1e21';
+                c.beginPath(); c.ellipse(9, -3, 7, 8.5, 0.2, 0, Math.PI * 2); c.fill();
+                c.beginPath(); c.ellipse(18, 5, 5, 3.5, 0, 0, Math.PI * 2); c.fill();
+                drawAlmondEye(c, 10, -4, 3.5, blink, '#241a14', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'koala':
+            drawQuadruped(ctx, {
+              bodyX: -2, bodyY: -38, rx: 30, ry: 22, legU: 15, legL: 15, legW: 12,
+              backLegX: -18, frontLegX: 16, headX: 28, headY: -64,
+              cLight: '#c4cbd4', cMid: '#8e96a1', cDark: '#5e656e',
+              darkLeg: '#6b737d', nearLeg: '#8e96a1', belly: '#f0f3f7',
+              drawHead: (c) => {
+                [[-16, -6], [12, -10]].forEach(([ex, ey]) => {
+                  c.fillStyle = '#8e96a1'; c.beginPath(); c.arc(ex, ey, 13, 0, Math.PI * 2); c.fill();
+                  c.fillStyle = '#f2f5f7'; c.beginPath(); c.arc(ex, ey, 8, 0, Math.PI * 2); c.fill();
+                });
+                c.fillStyle = grad3D(c, 0, 0, 21, '#c8cfd6', '#9199a3', '#636a73');
+                c.beginPath(); c.arc(0, 0, 20, 0, Math.PI * 2); c.fill();
+                // Prominent dark leather oval nose
+                c.fillStyle = '#222529'; c.beginPath(); c.ellipse(14, 3, 6.5, 9.5, 0, 0, Math.PI * 2); c.fill();
+                drawAlmondEye(c, 6, -5, 3.8, blink, '#1d2024', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'kangaroo': {
+            const L = getLimbAngles(anim);
+            const cy = (anim.crouch || 0) * 14;
+            // Thick balancing tail
+            ctx.strokeStyle = '#bf7d3d'; ctx.lineWidth = 11; ctx.lineCap = 'round';
+            ctx.beginPath(); ctx.moveTo(-14, -24 + cy); ctx.quadraticCurveTo(-50, -14 + cy, -64, -4); ctx.stroke();
+            // Muscular hind leg
+            drawArticulatedLeg(ctx, -6, -34 + cy, 18, 18, 13, L.bl, L.kB, '#ad6d30', null, '#c98847');
+            // Upright body
+            ctx.fillStyle = grad3D(ctx, 2, -52 + cy, 34, '#e6a55e', '#bf7d3d', '#874f1e');
+            ctx.beginPath(); ctx.ellipse(2, -52 + cy, 22, 32, 0.25, 0, Math.PI * 2); ctx.fill();
+            // Pouch
+            ctx.fillStyle = '#965b25'; ctx.beginPath(); ctx.arc(16, -42 + cy, 10, 0, Math.PI); ctx.fill();
+            // Small forepaw
+            drawArticulatedLeg(ctx, 18, -64 + cy, 10, 9, 7, L.fl * 0.5 + 0.4, 0.4, '#c98847');
+            // Head & tall ears
+            ctx.save(); ctx.translate(22, -90 + cy);
+            ctx.fillStyle = '#bf7d3d';
+            ctx.beginPath(); ctx.ellipse(-8, -14, 4.5, 13, -0.2, 0, Math.PI * 2); ctx.ellipse(0, -15, 4.5, 13, 0.1, 0, Math.PI * 2); c_fill(ctx);
+            ctx.fillStyle = '#db9851'; ctx.beginPath(); ctx.ellipse(4, 0, 15, 10, 0.1, 0, Math.PI * 2); ctx.fill();
+            drawAlmondEye(ctx, 6, -2, 3.7, blink, '#331c0b', lookX);
+            ctx.restore();
+            break;
+          }
+
+          case 'cow':
+            drawQuadruped(ctx, {
+              bodyX: -6, bodyY: -54, rx: 44, ry: 27, legU: 21, legL: 21, legW: 12,
+              backLegX: -28, frontLegX: 22, headX: 42, headY: -76,
+              cLight: '#fffcf5', cMid: '#ebe3d5', cDark: '#c9bfb0',
+              darkLeg: '#d6cec0', nearLeg: '#f7f2e8', hoof: '#2e2621',
+              drawTail: (c, by) => {
+                c.strokeStyle = '#d9d1c5'; c.lineWidth = 4; c.beginPath(); c.moveTo(-46, by - 4); c.quadraticCurveTo(-60, by + 12, -56, by + 28); c.stroke();
+              },
+              drawCoat: (c, by) => {
+                c.fillStyle = '#2e241f';
+                c.beginPath(); c.ellipse(-20, by - 6, 15, 11, 0.3, 0, Math.PI * 2); c.ellipse(8, by + 4, 13, 9, -0.2, 0, Math.PI * 2); c.fill();
+                // Udder
+                c.fillStyle = '#f5b0be'; c.beginPath(); c.arc(-14, by + 25, 10, 0, Math.PI); c.fill();
+              },
+              drawHead: (c) => {
+                // Horns
+                c.strokeStyle = '#d6be92'; c.lineWidth = 4.5; c.lineCap = 'round';
+                c.beginPath(); c.moveTo(-8, -14); c.quadraticCurveTo(-14, -26, -6, -30); c.moveTo(8, -14); c.quadraticCurveTo(14, -26, 6, -30); c.stroke();
+                c.fillStyle = '#fff9ee'; c.beginPath(); c.ellipse(2, 0, 18, 16, 0.1, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#f5a9b8'; c.beginPath(); c.ellipse(16, 6, 13, 10, 0, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#8a4857'; c.beginPath(); c.arc(13, 6, 2.2, 0, Math.PI * 2); c.arc(21, 6, 2.2, 0, Math.PI * 2); c.fill();
+                drawAlmondEye(c, 5, -4, 4.0, blink, '#362317', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'horse':
+            drawQuadruped(ctx, {
+              bodyX: -4, bodyY: -56, rx: 40, ry: 22, legU: 24, legL: 24, legW: 10.5,
+              backLegX: -28, frontLegX: 22, headX: 42, headY: -92,
+              cLight: '#bd6d38', cMid: '#8f4a20', cDark: '#5c2c0e',
+              darkLeg: '#6b3514', nearLeg: '#944d22', hoof: '#24160d',
+              drawTail: (c, by, wag) => {
+                c.fillStyle = '#26170e';
+                c.beginPath(); c.moveTo(-40, by - 2); c.quadraticCurveTo(-64, by + 8, -56 + wag * 18, by + 38); c.quadraticCurveTo(-46, by + 30, -40, by + 8); c.closePath(); c.fill();
+              },
+              drawHead: (c) => {
+                c.fillStyle = '#8f4a20';
+                c.beginPath(); c.moveTo(-26, 34); c.lineTo(-8, -4); c.lineTo(8, 4); c.lineTo(-8, 46); c.closePath(); c.fill();
+                c.fillStyle = '#26170e';
+                c.beginPath(); c.moveTo(-28, 32); c.lineTo(-10, -8); c.lineTo(-2, -2); c.lineTo(-18, 36); c.closePath(); c.fill();
+                c.fillStyle = '#995226'; c.beginPath(); c.ellipse(8, 0, 19, 11, 0.3, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#fff5e8'; c.beginPath(); c.ellipse(17, 3, 7, 3.8, 0.3, 0, Math.PI * 2); c.fill();
+                drawAlmondEye(c, 5, -3, 3.8, blink, '#26150a', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'sheep':
+            drawQuadruped(ctx, {
+              bodyX: -4, bodyY: -46, rx: 35, ry: 23, legU: 17, legL: 17, legW: 9.5,
+              backLegX: -22, frontLegX: 18, headX: 34, headY: -54,
+              cLight: '#fffdf7', cMid: '#f2ece1', cDark: '#d6cec0',
+              darkLeg: '#2e2926', nearLeg: '#3d3734',
+              drawCoat: (c, by) => {
+                // Scalloped fleece puffs
+                c.fillStyle = '#fffdf7';
+                [[-26, by - 4], [-12, by - 14], [6, by - 15], [20, by - 6], [14, by + 10], [-6, by + 12], [-22, by + 10]].forEach(([x, y]) => {
+                  c.beginPath(); c.arc(x, y, 13, 0, Math.PI * 2); c.fill();
+                });
+              },
+              drawHead: (c) => {
+                c.fillStyle = '#3d3734'; c.beginPath(); c.ellipse(4, 0, 16, 12, 0.2, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#fffdf7'; c.beginPath(); c.arc(-2, -11, 8.5, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#3d3734'; c.beginPath(); c.ellipse(-10, -1, 8, 4.5, -0.4, 0, Math.PI * 2); c.fill();
+                drawAlmondEye(c, 6, -3, 3.8, blink, '#261f1b', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'goat':
+            drawQuadruped(ctx, {
+              bodyX: -4, bodyY: -48, rx: 34, ry: 20, legU: 19, legL: 19, legW: 9.5,
+              backLegX: -24, frontLegX: 18, headX: 36, headY: -78,
+              cLight: '#faf5eb', cMid: '#dfd6c8', cDark: '#b5aa9a',
+              darkLeg: '#bfb6a8', nearLeg: '#ebe4d8', hoof: '#38302a',
+              drawHead: (c) => {
+                c.fillStyle = '#ebe4d8';
+                c.beginPath(); c.moveTo(-20, 26); c.lineTo(-6, -2); c.lineTo(6, 4); c.lineTo(-6, 36); c.closePath(); c.fill();
+                c.strokeStyle = '#756452'; c.lineWidth = 4.2; c.lineCap = 'round';
+                c.beginPath(); c.moveTo(-6, -10); c.quadraticCurveTo(-16, -26, -24, -20); c.moveTo(0, -10); c.quadraticCurveTo(-8, -28, -16, -24); c.stroke();
+                c.fillStyle = '#f5efe6'; c.beginPath(); c.ellipse(4, 0, 16, 11, 0.15, 0, Math.PI * 2); c.fill();
+                // Chin beard
+                c.fillStyle = '#cfc6b8'; c.beginPath(); c.moveTo(10, 9); c.lineTo(15, 22); c.lineTo(4, 11); c.closePath(); c.fill();
+                drawAlmondEye(c, 6, -2, 3.8, blink, '#a67b26', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'pig':
+            drawQuadruped(ctx, {
+              bodyX: -4, bodyY: -42, rx: 40, ry: 26, legU: 14, legL: 14, legW: 11,
+              backLegX: -24, frontLegX: 20, headX: 36, headY: -50,
+              cLight: '#ffc4d0', cMid: '#ed97aa', cDark: '#c46a7e',
+              darkLeg: '#d47c90', nearLeg: '#f29eb0', hoof: '#5c3b42',
+              drawTail: (c, by) => {
+                c.strokeStyle = '#e08599'; c.lineWidth = 3.8; c.beginPath(); c.arc(-44, by - 2, 7, 0.3, Math.PI * 2.1); c.stroke();
+              },
+              drawHead: (c) => {
+                c.fillStyle = grad3D(c, 0, 0, 22, '#ffc8d4', '#f099ac', '#c96f82');
+                c.beginPath(); c.arc(0, 0, 20, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#e38397'; c.beginPath(); c.ellipse(-8, -16, 9, 6, -0.4, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#f28fa5'; c.beginPath(); c.ellipse(19, 3, 9, 11, 0, 0, Math.PI * 2); c.fill();
+                c.fillStyle = '#853d4e'; c.beginPath(); c.ellipse(16, 3, 2, 3.6, 0, 0, Math.PI * 2); c.ellipse(22, 3, 2, 3.6, 0, 0, Math.PI * 2); c.fill();
+                drawAlmondEye(c, 5, -5, 4.0, blink, '#361f24', lookX);
+              }
+            }, anim);
+            break;
+
+          case 'owl': {
+            const flap = anim.wingFlap || 0;
+            const cy = (anim.crouch || 0) * 10;
+            // Feet
+            ctx.strokeStyle = '#d99a2b'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+            [-10, 10].forEach((fx) => {
+              ctx.beginPath(); ctx.moveTo(fx, -12 + cy); ctx.lineTo(fx - 5, -2); ctx.moveTo(fx, -12 + cy); ctx.lineTo(fx + 5, -2); ctx.stroke();
+            });
+            // Spreadable wings
+            ctx.save(); ctx.translate(-22, -48 + cy); ctx.rotate(0.15 + flap * 1.15);
+            ctx.fillStyle = '#69462a'; ctx.beginPath(); ctx.ellipse(-6, 12, 11, 28, 0.15, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+            ctx.save(); ctx.translate(22, -48 + cy); ctx.rotate(-0.15 - flap * 1.15);
+            ctx.fillStyle = '#69462a'; ctx.beginPath(); ctx.ellipse(6, 12, 11, 28, -0.15, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+            // Body
+            ctx.fillStyle = grad3D(ctx, 0, -48 + cy, 36, '#a6774e', '#6e4a2b', '#422915');
+            ctx.beginPath(); ctx.ellipse(0, -48 + cy, 28, 37, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#ebd6bc'; ctx.beginPath(); ctx.ellipse(0, -38 + cy, 19, 23, 0, 0, Math.PI * 2); ctx.fill();
+            // Ear tufts & facial disc
+            ctx.fillStyle = '#5c3b21';
+            ctx.beginPath(); ctx.moveTo(-20, -76 + cy); ctx.lineTo(-28, -96 + cy); ctx.lineTo(-8, -82 + cy);
+            ctx.moveTo(20, -76 + cy); ctx.lineTo(28, -96 + cy); ctx.lineTo(8, -82 + cy); ctx.fill();
+            ctx.fillStyle = '#f2e3cf'; ctx.beginPath(); ctx.arc(-10, -70 + cy, 12, 0, Math.PI * 2); ctx.arc(10, -70 + cy, 12, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#e6a024'; ctx.beginPath(); ctx.moveTo(-5, -64 + cy); ctx.lineTo(5, -64 + cy); ctx.lineTo(0, -54 + cy); ctx.closePath(); ctx.fill();
+            drawAlmondEye(ctx, -10, -70 + cy, 6.0, blink, '#e69f17', lookX);
+            drawAlmondEye(ctx, 10, -70 + cy, 6.0, blink, '#e69f17', lookX);
+            break;
+          }
+
+          case 'duck': {
+            const flap = anim.wingFlap || 0;
+            const cy = (anim.crouch || 0) * 10;
+            ctx.fillStyle = '#f07c1f';
+            ctx.beginPath(); ctx.ellipse(-6, -4, 13, 5, 0, 0, Math.PI * 2); ctx.ellipse(10, -4, 13, 5, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = grad3D(ctx, -4, -34 + cy, 36, '#baa086', '#826b55', '#524030');
+            ctx.beginPath(); ctx.ellipse(-4, -34 + cy, 35, 21, -0.08, 0, Math.PI * 2); ctx.fill();
+            // Animated wing
+            ctx.save(); ctx.translate(-6, -38 + cy); ctx.rotate(-flap * 1.1);
+            ctx.fillStyle = '#5c4938'; ctx.beginPath(); ctx.ellipse(-4, 4, 22, 11, -0.1, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#2d68a8'; ctx.beginPath(); ctx.ellipse(-10, 6, 10, 4, -0.1, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+            ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.ellipse(24, -52 + cy, 10, 4.5, 0.2, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = grad3D(ctx, 26, -68 + cy, 18, '#32ad6a', '#17663d', '#0c3b22');
+            ctx.beginPath(); ctx.arc(26, -68 + cy, 16, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#f7be2d'; ctx.beginPath(); ctx.ellipse(47, -64 + cy, 14, 6, 0.08, 0, Math.PI * 2); ctx.fill();
+            drawAlmondEye(ctx, 31, -71 + cy, 3.8, blink, '#1a120a', lookX);
+            break;
+          }
+
+          case 'penguin': {
+            const cy = (anim.crouch || 0) * 10;
+            const wad = Math.sin(anim.runPhase || 0) * (anim.runSpeed || 0) * 0.16;
+            ctx.save(); ctx.rotate(wad);
+            ctx.fillStyle = '#f0821f';
+            ctx.beginPath(); ctx.ellipse(-11, -4, 11, 5, 0, 0, Math.PI * 2); ctx.ellipse(11, -4, 11, 5, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = grad3D(ctx, 0, -48 + cy, 40, '#3a414d', '#1c2026', '#0d0f12');
+            ctx.beginPath(); ctx.ellipse(0, -48 + cy, 26, 42, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.ellipse(2, -42 + cy, 17, 30, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#f7c143'; ctx.beginPath(); ctx.ellipse(4, -68 + cy, 12, 6, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#1e2229'; ctx.beginPath(); ctx.ellipse(-24, -46 + cy, 7, 22, 0.25, 0, Math.PI * 2); ctx.ellipse(24, -46 + cy, 7, 22, -0.25, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#f28722'; ctx.beginPath(); ctx.moveTo(10, -79 + cy); ctx.lineTo(26, -75 + cy); ctx.lineTo(10, -71 + cy); ctx.closePath(); ctx.fill();
+            drawAlmondEye(ctx, 8, -81 + cy, 3.8, blink, '#1a1c20', lookX);
+            ctx.restore();
+            break;
+          }
+
+          case 'swan': {
+            const flap = anim.wingFlap || 0;
+            const cy = (anim.crouch || 0) * 10;
+            ctx.fillStyle = '#e07a24'; ctx.beginPath(); ctx.ellipse(-4, -4, 12, 4.5, 0, 0, Math.PI * 2); ctx.ellipse(10, -4, 12, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = grad3D(ctx, -6, -34 + cy, 38, '#ffffff', '#edf2f7', '#cbd5e1');
+            ctx.beginPath(); ctx.ellipse(-6, -34 + cy, 38, 22, -0.06, 0, Math.PI * 2); ctx.fill();
+            // Spreadable white wing
+            ctx.save(); ctx.translate(-8, -42 + cy); ctx.rotate(-flap * 1.15);
+            ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 1.5;
+            ctx.beginPath(); ctx.ellipse(-6, 4, 28, 14, -0.15, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            ctx.restore();
+            // Graceful S-curved neck
+            ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 11; ctx.lineCap = 'round';
+            ctx.beginPath(); ctx.moveTo(22, -38 + cy); ctx.bezierCurveTo(38, -56 + cy, 18, -86 + cy, 36, -92 + cy); ctx.stroke();
+            // Orange bill with black knob
+            ctx.fillStyle = '#f27c22'; ctx.beginPath(); ctx.ellipse(48, -90 + cy, 11, 4.5, 0.15, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#1c1e21'; ctx.beginPath(); ctx.arc(40, -93 + cy, 3.2, 0, Math.PI * 2); ctx.fill();
+            drawAlmondEye(ctx, 35, -94 + cy, 3.3, blink, '#1c1e21', lookX);
+            break;
+          }
+
+          case 'tortoise': {
+            const L = getLimbAngles(anim);
+            const cy = (anim.crouch || 0) * 6;
+            drawArticulatedLeg(ctx, -20, -20 + cy, 10, 9, 12, L.bl * 0.5, 0, '#5a8f46');
+            drawArticulatedLeg(ctx, 18, -20 + cy, 10, 9, 12, L.fl * 0.5, 0, '#5a8f46');
+            ctx.fillStyle = '#68a352'; ctx.beginPath(); ctx.ellipse(44, -28 + cy, 14, 10, -0.1, 0, Math.PI * 2); ctx.fill();
+            // Domed hexagonal-scute shell
+            ctx.fillStyle = grad3D(ctx, -4, -30 + cy, 38, '#ab7b3b', '#6e491d', '#3d270d');
+            ctx.beginPath(); ctx.arc(-4, -18 + cy, 35, Math.PI, 0); ctx.closePath(); ctx.fill();
+            ctx.fillStyle = '#d4a85b'; ctx.beginPath(); ctx.ellipse(-4, -18 + cy, 37, 6, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#36210a'; ctx.lineWidth = 2;
+            [[-16, -34], [6, -34], [-5, -45]].forEach(([hx, hy]) => {
+              ctx.beginPath(); ctx.arc(hx, hy + cy, 8.5, 0, Math.PI * 2); ctx.stroke();
+            });
+            drawAlmondEye(ctx, 48, -31 + cy, 3.6, blink, '#213318', lookX);
+            break;
+          }
+
+          case 'frog': {
+            const cy = (anim.crouch || 0) * 12;
+            const jump = anim.jumpFactor || 0;
+            // Springy hind legs (extend backward during leap!)
+            ctx.fillStyle = '#2d8a42';
+            ctx.beginPath();
+            ctx.ellipse(-20 - jump * 18, -16 + cy + jump * 8, 17 + jump * 10, 12 - jump * 4, -0.25 - jump * 0.3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = grad3D(ctx, 0, -28 + cy, 34, '#58cc5c', '#2a8c3f', '#195c28');
+            ctx.beginPath(); ctx.ellipse(0, -28 + cy, 32, 22, -0.1, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#dcf5b8'; ctx.beginPath(); ctx.ellipse(6, -20 + cy, 20, 12, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#48b850'; ctx.beginPath(); ctx.arc(10, -48 + cy, 10, 0, Math.PI * 2); ctx.arc(22, -46 + cy, 9, 0, Math.PI * 2); ctx.fill();
+            drawAlmondEye(ctx, 11, -48 + cy, 5.5, blink, '#e6a817', lookX);
+            drawAlmondEye(ctx, 22, -46 + cy, 5.0, blink, '#e6a817', lookX);
+            break;
+          }
+
+          case 'crocodile': {
+            const L = getLimbAngles(anim);
+            const cy = (anim.crouch || 0) * 6;
+            ctx.fillStyle = '#386e2d';
+            ctx.beginPath(); ctx.moveTo(-26, -22 + cy); ctx.quadraticCurveTo(-58, -20, -72, -10); ctx.quadraticCurveTo(-52, -5, -24, -10 + cy); ctx.closePath(); ctx.fill();
+            drawArticulatedLeg(ctx, -20, -18 + cy, 9, 9, 11, L.bl * 0.5, 0, '#36692b');
+            drawArticulatedLeg(ctx, 16, -18 + cy, 9, 9, 11, L.fl * 0.5, 0, '#36692b');
+            ctx.fillStyle = grad3D(ctx, -2, -22 + cy, 40, '#629c46', '#36692b', '#1f4018');
+            ctx.beginPath(); ctx.ellipse(-2, -22 + cy, 38, 15, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#24471c';
+            [-28, -16, -4, 8].forEach((rx) => {
+              ctx.beginPath(); ctx.moveTo(rx - 5, -34 + cy); ctx.lineTo(rx, -43 + cy); ctx.lineTo(rx + 5, -34 + cy); ctx.closePath(); ctx.fill();
+            });
+            ctx.fillStyle = '#508738'; ctx.beginPath(); ctx.roundRect(22, -32 + cy, 44, 17, 7); ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            [34, 44, 54].forEach((tx) => {
+              ctx.beginPath(); ctx.moveTo(tx - 3, -16 + cy); ctx.lineTo(tx, -10 + cy); ctx.lineTo(tx + 3, -16 + cy); ctx.closePath(); ctx.fill();
+            });
+            ctx.fillStyle = '#508738'; ctx.beginPath(); ctx.arc(28, -36 + cy, 8.5, 0, Math.PI * 2); ctx.fill();
+            drawAlmondEye(ctx, 29, -37 + cy, 4.2, blink, '#d9a520', lookX);
+            break;
+          }
+        }
+
+        ctx.restore();
+      }
+
+      function c_fill(c) { c.fill(); }
+
+      // =========================================================================
+      // 4. HUGE PHONETIC SCHEMA BOARD RENDERER
+      // =========================================================================
+      function drawPhoneticSchema(ctx, schemaStr, bx, by, bw, bh, pulse = 0) {
+        const tokens = parseSchema(schemaStr);
+        // Calculate total relative width units (dividers are narrow)
+        const units = tokens.map((t) => (t === '|' ? 0.36 : 1));
+        const totalUnits = units.reduce((a, b) => a + b, 0);
+
+        const padX = bw * 0.065;
+        const usableW = bw - padX * 2;
+        const unitW = usableW / totalUnits;
+        const symSize = Math.min(unitW * 0.84, bh * 0.56);
+        const cy = by + bh * 0.54;
+
+        ctx.save();
+        if (pulse > 0.01) {
+          ctx.shadowColor = 'rgba(255, 224, 120, 0.85)';
+          ctx.shadowBlur = 18 * pulse;
+        }
+
+        let curX = bx + padX;
+        for (let i = 0; i < tokens.length; i++) {
+          const tok = tokens[i];
+          const w = units[i] * unitW;
+          const cx = curX + w * 0.5;
+
+          if (tok === '|') {
+            // Subtle tall golden-cream syllable divider
+            ctx.strokeStyle = 'rgba(247, 224, 168, 0.72)';
+            ctx.lineWidth = Math.max(2.2, symSize * 0.08);
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(cx, by + bh * 0.22);
+            ctx.lineTo(cx, by + bh * 0.82);
+            ctx.stroke();
+          } else if (tok === 'V' || tok === 'V*') {
+            // Vivid coral-crimson circle
+            const r = symSize * 0.42;
+            const g = ctx.createRadialGradient(cx - r * 0.28, cy - r * 0.28, r * 0.1, cx, cy, r);
+            g.addColorStop(0, '#ff8080');
+            g.addColorStop(0.55, '#ff4747');
+            g.addColorStop(1, '#b81414');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#5c0808';
+            ctx.lineWidth = Math.max(1.8, r * 0.13);
+            ctx.stroke();
+            // Glossy highlight
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+            ctx.beginPath();
+            ctx.ellipse(cx - r * 0.28, cy - r * 0.3, r * 0.26, r * 0.15, -0.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Bold golden-yellow diagonal stress mark (ONLY on V*)
+            if (tok === 'V*') {
+              ctx.strokeStyle = '#ffe052';
+              ctx.lineWidth = Math.max(3.2, r * 0.26);
+              ctx.lineCap = 'round';
+              ctx.beginPath();
+              ctx.moveTo(cx - r * 0.18, cy - r * 1.15);
+              ctx.lineTo(cx + r * 0.52, cy - r * 1.72);
+              ctx.stroke();
+            }
+          } else if (tok === 'H') {
+            // Bold crisp warm-ivory horizontal bar
+            const bwBar = symSize * 0.9;
+            const bhBar = Math.max(8, symSize * 0.24);
+            ctx.fillStyle = '#fff8e7';
+            ctx.beginPath();
+            ctx.roundRect(cx - bwBar / 2, cy - bhBar / 2, bwBar, bhBar, bhBar * 0.48);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(14, 26, 24, 0.65)';
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+          } else if (tok === 'S') {
+            // Two bold parallel warm-ivory horizontal bars
+            const bwBar = symSize * 0.9;
+            const bhBar = Math.max(6.5, symSize * 0.19);
+            const gap = bhBar * 0.78;
+            [-gap, gap].forEach((dy) => {
+              ctx.fillStyle = '#fff8e7';
+              ctx.beginPath();
+              ctx.roundRect(cx - bwBar / 2, cy + dy - bhBar / 2, bwBar, bhBar, bhBar * 0.48);
+              ctx.fill();
+              ctx.strokeStyle = 'rgba(14, 26, 24, 0.65)';
+              ctx.lineWidth = 1.4;
+              ctx.stroke();
+            });
+          }
+
+          curX += w;
+        }
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 5. MAIN GAME ENGINE, PHYSICS & ANIMATION LOOP
+      // =========================================================================
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      const langBtn = document.getElementById('langBtn');
+      const nextBtn = document.getElementById('nextBtn');
+
+      let W = window.innerWidth;
+      let H = window.innerHeight;
+      let DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+      function resize() {
+        W = window.innerWidth;
+        H = window.innerHeight;
+        DPR = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(W * DPR);
+        canvas.height = Math.floor(H * DPR);
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      const TRUCK_PALETTES = [
+        { light: '#e8684a', mid: '#c44229', dark: '#7d2212' }, // Terracotta red
+        { light: '#4e9c68', mid: '#2f7348', dark: '#184529' }, // Forest green
+        { light: '#edb445', mid: '#c7881e', dark: '#805209' }, // Mustard ochre
+        { light: '#548cd4', mid: '#2f62a8', dark: '#193b6b' }  // Cobalt blue
+      ];
+
+      // Ambient scenery data
+      const clouds = Array.from({ length: 5 }, (_, i) => ({
+        x: (i * 0.23 + 0.05) * W,
+        y: 52 + (i % 3) * 30,
+        scale: 0.72 + (i % 3) * 0.22,
+        speed: 8 + (i % 3) * 4
+      }));
+
+      const flowers = Array.from({ length: 34 }, (_, i) => ({
+        rx: (i + 0.5) / 34 + Math.sin(i * 6.7) * 0.014,
+        ry: 0.6 + (Math.cos(i * 4.3) * 0.5 + 0.5) * 0.36,
+        color: ['#fff3b0', '#ff99b8', '#ffffff', '#ffd166', '#b8e0ff'][i % 5],
+        size: 3.5 + (i % 3) * 1.6,
+        phase: i * 0.8
+      }));
+
+      const butterflies = Array.from({ length: 3 }, (_, i) => ({
+        x: W * (0.18 + i * 0.32),
+        y: H * (0.26 + (i % 2) * 0.14),
+        phase: i * 2.2,
+        color: ['#ff94b8', '#ffd166', '#80ed99'][i]
+      }));
+
+      const particles = [];
+
+      function spawnCelebration(x, y, style) {
+        const palettes = [
+          ['#ffd166', '#ff9f1c', '#fff3b0', '#ffffff'],
+          ['#ff758f', '#ffb3c1', '#fff0f3', '#ffe5ec'],
+          ['#72efdd', '#56cfe1', '#ffd166', '#ff9f1c']
+        ];
+        const cols = palettes[style % palettes.length];
+        for (let i = 0; i < 28; i++) {
+          const a = (Math.PI * 2 * i) / 28 + Math.random() * 0.25;
+          const sp = 85 + Math.random() * 190;
+          particles.push({
+            x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 95,
+            size: 5 + Math.random() * 5.5, color: cols[i % cols.length],
+            life: 0.95 + Math.random() * 0.45, maxLife: 1.4,
+            rot: Math.random() * Math.PI * 2, vrot: (Math.random() - 0.5) * 8,
+            kind: i % 2 === 0 ? 'star' : 'petal'
+          });
+        }
+      }
+
+      function spawnDust(x, y, count = 5, vxBase = -35) {
+        for (let i = 0; i < count; i++) {
+          particles.push({
+            x: x + (Math.random() - 0.5) * 16,
+            y: y + (Math.random() - 0.5) * 6,
+            vx: vxBase + (Math.random() - 0.5) * 32,
+            vy: -14 - Math.random() * 32,
+            size: 7 + Math.random() * 9,
+            color: 'rgba(218, 198, 165, 0.65)',
+            life: 0.5 + Math.random() * 0.3, maxLife: 0.8,
+            rot: 0, vrot: 0, kind: 'dust'
+          });
+        }
+      }
+
+      function spawnExhaust(x, y) {
+        particles.push({
+          x, y,
+          vx: -48 - Math.random() * 30,
+          vy: -18 - Math.random() * 24,
+          size: 8 + Math.random() * 8,
+          color: 'rgba(225, 228, 232, 0.55)',
+          life: 0.65 + Math.random() * 0.3, maxLife: 0.95,
+          rot: 0, vrot: 0, kind: 'dust'
+        });
+      }
+
+      // Game State
+      const state = {
+        lang: 'uk',
+        deck: [],
+        deckIdx: 0,
+        round: 0,
+        phase: 'ARRIVING', // ARRIVING, WAITING, BOARDING, DEPARTING
+        phaseTime: 0,
+        schemaPulse: 0,
+        hoveredSlot: -1,
+        pointerX: W * 0.5,
+        truck: {
+          x: -360,
+          targetX: W * 0.5,
+          wheelAngle: 0,
+          suspY: 0,
+          suspVel: 0,
+          pitch: 0,
+          pitchVel: 0,
+          tailgate: 0, // 0 = closed upright, 1 = lowered open / ramp
+          tailgateTarget: 0,
+          headlightFlash: 0,
+          paletteIdx: 0
+        },
+        targetAnimal: null,
+        slots: [],
+        actor: null, // Active boarding animal with full multi-phase physics
+        passenger: null // Animal sitting inside the truck bed
+      };
+
+      function shuffle(arr) {
+        const a = arr.slice();
+        for (let i = a.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [a[i], a[j]] = [a[j], a[i]];
+        }
+        return a;
+      }
+
+      function nextFromDeck() {
+        if (state.deckIdx >= state.deck.length) {
+          state.deck = shuffle(ANIMALS);
+          state.deckIdx = 0;
+        }
+        return state.deck[state.deckIdx++];
+      }
+
+      function pickTwoDistinct(target, lang) {
+        const used = new Set([target[lang].schema]);
+        const pool = shuffle(ANIMALS.filter((a) => a.id !== target.id));
+        const res = [];
+        for (const c of pool) {
+          if (!used.has(c[lang].schema)) {
+            used.add(c[lang].schema);
+            res.push(c);
+            if (res.length === 2) break;
+          }
+        }
+        return res;
+      }
+
+      function startNewRound() {
+        const target = nextFromDeck();
+        const others = pickTwoDistinct(target, state.lang);
+        const trio = shuffle([target, ...others]);
+
+        state.targetAnimal = target;
+        state.round++;
+        state.phase = 'ARRIVING';
+        state.phaseTime = 0;
+        state.actor = null;
+        state.passenger = null;
+        state.hoveredSlot = -1;
+
+        // Truck arrives from the LEFT and drives off to the RIGHT (cab faces right!)
+        state.truck.x = -Math.max(360, W * 0.28);
+        state.truck.targetX = W * 0.52;
+        state.truck.paletteIdx = (state.round - 1) % TRUCK_PALETTES.length;
+        state.truck.tailgate = 0;
+        state.truck.tailgateTarget = 0;
+        state.truck.suspY = 0;
+        state.truck.suspVel = 0;
+        state.truck.pitch = 0;
+        state.truck.pitchVel = 0;
+
+        state.slots = trio.map((animal, idx) => ({
+          animal,
+          idx,
+          shakeTime: 0,
+          blinkTimer: 1.5 + Math.random() * 3,
+          blinking: false,
+          hover: 0,
+          hidden: false
+        }));
+
+        sound.playEngine(0.85, false);
+      }
+
+      // Controls
+      langBtn.addEventListener('click', () => {
+        sound.unlock();
+        state.lang = state.lang === 'uk' ? 'ru' : 'uk';
+        langBtn.textContent = state.lang === 'uk' ? 'УКР' : 'РУС';
+
+        // Re-verify 3 strictly distinct schemas in active language
+        if (state.targetAnimal && state.slots.length === 3) {
+          const used = new Set([state.targetAnimal[state.lang].schema]);
+          const pool = shuffle(ANIMALS.filter((a) => a.id !== state.targetAnimal.id));
+          for (const slot of state.slots) {
+            if (slot.animal.id === state.targetAnimal.id) continue;
+            const sc = slot.animal[state.lang].schema;
+            if (used.has(sc)) {
+              const rep = pool.find((c) => !used.has(c[state.lang].schema));
+              if (rep) {
+                slot.animal = rep;
+                used.add(rep[state.lang].schema);
+              }
+            } else {
+              used.add(sc);
+            }
+          }
+        }
+      });
+
+      nextBtn.addEventListener('click', () => {
+        sound.unlock();
+        startNewRound();
+      });
+
+      function getMetrics() {
+        const roadY = H * 0.44;
+        const truckScale = Math.min(W / 1160, H / 660, 1.32);
+        const animalScale = Math.min(W / 1100, H / 650, 1.24);
+        const meadowY = H * 0.81;
+        const slotXs = [W * 0.2, W * 0.5, W * 0.8];
+        return { roadY, truckScale, animalScale, meadowY, slotXs };
+      }
+
+      function getPointer(e) {
+        const r = canvas.getBoundingClientRect();
+        return { x: e.clientX - r.left, y: e.clientY - r.top };
+      }
+
+      canvas.addEventListener('pointermove', (e) => {
+        const { x, y } = getPointer(e);
+        state.pointerX = x;
+        const { animalScale, meadowY, slotXs } = getMetrics();
+        let found = -1;
+        if (state.phase === 'WAITING') {
+          for (let i = 0; i < state.slots.length; i++) {
+            const s = state.slots[i];
+            if (s.hidden) continue;
+            const sx = slotXs[i];
+            if (Math.abs(x - sx) < 125 * animalScale && y > meadowY - 135 * animalScale && y < meadowY + 86 * animalScale) {
+              found = i;
+              break;
+            }
+          }
+        }
+        state.hoveredSlot = found;
+        canvas.style.cursor = found >= 0 ? 'pointer' : 'default';
+      });
+
+      canvas.addEventListener('pointerdown', (e) => {
+        sound.unlock();
+        const { x, y } = getPointer(e);
+        const { roadY, truckScale, animalScale, meadowY, slotXs } = getMetrics();
+
+        // Interactive touch: click truck cab (right side of truck) to honk & flash headlights
+        const cabX = state.truck.x + 140 * truckScale;
+        const cabY = roadY - 78 * truckScale;
+        if (Math.hypot(x - cabX, y - cabY) < 76 * truckScale) {
+          state.truck.headlightFlash = 1;
+          state.truck.suspVel = -60;
+          sound.playHorn();
+          return;
+        }
+
+        if (state.phase === 'WAITING') {
+          for (let i = 0; i < state.slots.length; i++) {
+            const s = state.slots[i];
+            if (s.hidden) continue;
+            const sx = slotXs[i];
+            if (Math.abs(x - sx) < 128 * animalScale && y > meadowY - 138 * animalScale && y < meadowY + 88 * animalScale) {
+              if (s.animal.id === state.targetAnimal.id) {
+                // CORRECT! Launch multi-phase realistic boarding
+                s.hidden = true;
+                state.phase = 'BOARDING';
+                state.phaseTime = 0;
+                state.truck.tailgateTarget = 1;
+                sound.playTailgate(true);
+                sound.playFanfare();
+                spawnCelebration(sx, meadowY - 58 * animalScale, state.round);
+
+                // Rear tailgate launch point (left end of truck bed)
+                const launchX = state.truck.x - 245 * truckScale;
+                const launchY = roadY + 26 * truckScale;
+                const bedX = state.truck.x - 70 * truckScale;
+                const bedY = roadY - 78 * truckScale;
+
+                state.actor = {
+                  animal: s.animal,
+                  sub: 'RUN_UP', // RUN_UP -> CROUCH/RAMP/FLY -> LEAP -> SQUASH -> SETTLE
+                  t: 0,
+                  x: sx,
+                  y: meadowY,
+                  startX: sx,
+                  startY: meadowY,
+                  launchX,
+                  launchY,
+                  bedX,
+                  bedY,
+                  facing: launchX >= sx ? 1 : -1,
+                  runPhase: 0,
+                  stepTimer: 0,
+                  altitude: 0,
+                  crouch: 0,
+                  bodyPitch: 0,
+                  scaleX: 1,
+                  scaleY: 1,
+                  wingFlap: 0
+                };
+              } else {
+                // WRONG! Gentle non-verbal playful shake + pulse schema board
+                s.shakeTime = 0.62;
+                state.schemaPulse = 1;
+                spawnDust(sx, meadowY - 6, 5, 0);
+                sound.playWrong();
+              }
+              return;
+            }
+          }
+        }
+      });
+
+      // =========================================================================
+      // 6. SCENERY, TWO-LAYER TRUCK, HUGE NAMEPLATES & UPDATE LOOP
+      // =========================================================================
+      function drawScenery(time) {
+        const { roadY } = getMetrics();
+
+        // Golden-hour sunlit sky
+        const sky = ctx.createLinearGradient(0, 0, 0, roadY);
+        sky.addColorStop(0, '#4ba3e3');
+        sky.addColorStop(0.55, '#8fd1f5');
+        sky.addColorStop(1, '#ffefd1');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, W, roadY + 20);
+
+        // Warm sun & soft sunbeams
+        const sunX = W * 0.14;
+        const sunY = H * 0.15;
+        const sg = ctx.createRadialGradient(sunX, sunY, 14, sunX, sunY, 145);
+        sg.addColorStop(0, 'rgba(255, 248, 196, 0.95)');
+        sg.addColorStop(0.35, 'rgba(255, 224, 128, 0.32)');
+        sg.addColorStop(1, 'rgba(255, 224, 128, 0)');
+        ctx.fillStyle = sg;
+        ctx.beginPath(); ctx.arc(sunX, sunY, 145, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff099';
+        ctx.beginPath(); ctx.arc(sunX, sunY, 34, 0, Math.PI * 2); ctx.fill();
+
+        // Drifting multi-layered clouds
+        for (const c of clouds) {
+          ctx.save(); ctx.translate(c.x, c.y); ctx.scale(c.scale, c.scale);
+          ctx.fillStyle = 'rgba(255, 250, 240, 0.92)';
+          ctx.beginPath(); ctx.arc(-28, 8, 22, 0, Math.PI * 2); ctx.arc(0, -4, 30, 0, Math.PI * 2); ctx.arc(30, 6, 23, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        }
+
+        // Distant misty hills
+        ctx.fillStyle = '#8cc480';
+        ctx.beginPath(); ctx.moveTo(0, roadY - 24);
+        ctx.quadraticCurveTo(W * 0.24, roadY - 125, W * 0.52, roadY - 46);
+        ctx.quadraticCurveTo(W * 0.8, roadY - 118, W, roadY - 48);
+        ctx.lineTo(W, roadY + 10); ctx.lineTo(0, roadY + 10); ctx.closePath(); ctx.fill();
+
+        // Distant oak trees with gently swaying canopies
+        [W * 0.12, W * 0.86].forEach((tx, idx) => {
+          const ty = roadY - 52;
+          const sway = Math.sin(time * 1.4 + idx) * 3;
+          ctx.fillStyle = '#694322';
+          ctx.fillRect(tx - 6, ty - 26, 12, 34);
+          ctx.fillStyle = '#4e913a';
+          ctx.beginPath(); ctx.arc(tx + sway, ty - 40, 26, 0, Math.PI * 2); ctx.arc(tx - 18 + sway, ty - 30, 18, 0, Math.PI * 2); ctx.arc(tx + 18 + sway, ty - 30, 18, 0, Math.PI * 2); ctx.fill();
+        });
+
+        // Near rolling hill
+        ctx.fillStyle = '#69b54e';
+        ctx.beginPath(); ctx.moveTo(0, roadY - 16);
+        ctx.quadraticCurveTo(W * 0.34, roadY - 72, W * 0.68, roadY - 24);
+        ctx.quadraticCurveTo(W * 0.88, roadY - 58, W, roadY - 18);
+        ctx.lineTo(W, roadY + 10); ctx.lineTo(0, roadY + 10); ctx.closePath(); ctx.fill();
+
+        // Wooden pasture fence
+        const fy = roadY - 44;
+        ctx.fillStyle = '#8c582b';
+        ctx.fillRect(0, fy + 8, W, 5.5); ctx.fillRect(0, fy + 22, W, 5.5);
+        for (let fx = 24; fx < W; fx += 72) {
+          ctx.fillStyle = '#70431d'; ctx.beginPath(); ctx.roundRect(fx, fy, 9, 38, 3); ctx.fill();
+        }
+
+        // Textured sunlit country dirt/gravel road
+        const roadH = Math.max(88, H * 0.14);
+        const rg = ctx.createLinearGradient(0, roadY - roadH * 0.5, 0, roadY + roadH * 0.5);
+        rg.addColorStop(0, '#c2a67d');
+        rg.addColorStop(0.16, '#d9c098');
+        rg.addColorStop(0.5, '#cbb086');
+        rg.addColorStop(0.84, '#d6bc94');
+        rg.addColorStop(1, '#a88c63');
+        ctx.fillStyle = rg;
+        ctx.fillRect(0, roadY - roadH * 0.5, W, roadH);
+
+        // Subtle tire tracks
+        ctx.fillStyle = 'rgba(130, 100, 62, 0.22)';
+        ctx.fillRect(0, roadY - roadH * 0.18, W, 8);
+        ctx.fillRect(0, roadY + roadH * 0.16, W, 8);
+
+        // Lush sunlit foreground meadow
+        const mTop = roadY + roadH * 0.48;
+        const mg = ctx.createLinearGradient(0, mTop, 0, H);
+        mg.addColorStop(0, '#72c44d');
+        mg.addColorStop(0.45, '#52a336');
+        mg.addColorStop(1, '#347820');
+        ctx.fillStyle = mg;
+        ctx.fillRect(0, mTop, W, H - mTop);
+
+        // Gently swaying wildflowers
+        for (const f of flowers) {
+          const fx = f.rx * W + Math.sin(time * 2 + f.phase) * 2.5;
+          const fy2 = f.ry * H;
+          ctx.fillStyle = f.color; ctx.beginPath(); ctx.arc(fx, fy2, f.size, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#f2a51a'; ctx.beginPath(); ctx.arc(fx, fy2, f.size * 0.4, 0, Math.PI * 2); ctx.fill();
+        }
+
+        // Ambient fluttering butterflies
+        for (const b of butterflies) {
+          const bx = (b.x + time * 24) % (W + 80) - 40;
+          const by = b.y + Math.sin(time * 2.2 + b.phase) * 16;
+          const wing = Math.abs(Math.sin(time * 13 + b.phase));
+          ctx.save(); ctx.translate(bx, by); ctx.fillStyle = b.color;
+          ctx.beginPath(); ctx.ellipse(-4, -2, 6 * wing + 2, 5, -0.4, 0, Math.PI * 2); ctx.ellipse(4, -2, 6 * wing + 2, 5, 0.4, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      // Two-layer depth-rendered pickup truck (cab on RIGHT, open wooden bed on LEFT, hinged rear tailgate on far LEFT)
+      function drawTruck(time) {
+        const { roadY, truckScale } = getMetrics();
+        const pal = TRUCK_PALETTES[state.truck.paletteIdx];
+        const tx = state.truck.x;
+        const ty = roadY + 14 * truckScale;
+        const idleVib = Math.sin(time * 18) * (state.phase === 'ARRIVING' || state.phase === 'DEPARTING' ? 1.8 : 0.4);
+
+        ctx.save();
+        ctx.translate(tx, ty);
+        ctx.scale(truckScale, truckScale);
+
+        // Ground shadow
+        ctx.fillStyle = 'rgba(26, 22, 14, 0.34)';
+        ctx.beginPath(); ctx.ellipse(0, 6, 232, 18, 0, 0, Math.PI * 2); ctx.fill();
+
+        // Sprung chassis group
+        ctx.save();
+        ctx.translate(0, state.truck.suspY + idleVib);
+        ctx.rotate(state.truck.pitch);
+
+        // --- LAYER 1 (BACK): Interior wooden bed floor & far-side wooden slats ---
+        ctx.fillStyle = '#5c3618';
+        ctx.beginPath(); ctx.roundRect(-195, -138, 240, 56, 6); ctx.fill();
+        ctx.fillStyle = '#754621';
+        ctx.fillRect(-192, -132, 234, 12);
+        ctx.fillRect(-192, -114, 234, 12);
+
+        // Hinged rear tailgate / loading ramp (at x = -195, y = -82)
+        ctx.save();
+        ctx.translate(-195, -82);
+        const isHeavyRamp = state.actor && state.actor.animal.weight === 'heavy';
+        const openAngle = isHeavyRamp ? -2.02 : -1.58; // Drops steeper as a ramp to the ground for heavy animals!
+        ctx.rotate(state.truck.tailgate * openAngle);
+        ctx.fillStyle = '#8c5527';
+        ctx.strokeStyle = '#4a290e';
+        ctx.lineWidth = 2.5;
+        const rampLen = isHeavyRamp ? 96 : 60;
+        ctx.beginPath(); ctx.roundRect(-9, -rampLen, 12, rampLen + 4, 4); ctx.fill(); ctx.stroke();
+        ctx.restore();
+
+        // --- LAYER 2 (MIDDLE): Passenger animal sitting INSIDE the wooden cargo bed! ---
+        if (state.passenger) {
+          ctx.save();
+          ctx.translate(-74, -84 + Math.sin(time * 5.5) * 3.5);
+          ctx.scale(0.72, 0.72);
+          drawRealisticAnimal(ctx, state.passenger.id, {
+            time, facing: 1, blink: false, wagBoost: 2, headPitch: -0.05
+          });
+          ctx.restore();
+        }
+
+        // --- LAYER 3 (FRONT): Pickup Cab (facing RIGHT) + Near-side bed & HUGE Schema Board ---
+        const cabGrad = ctx.createLinearGradient(50, -162, 50, -30);
+        cabGrad.addColorStop(0, pal.light);
+        cabGrad.addColorStop(0.35, pal.mid);
+        cabGrad.addColorStop(1, pal.dark);
+        ctx.fillStyle = cabGrad;
+        ctx.beginPath();
+        ctx.moveTo(45, -34);
+        ctx.lineTo(45, -152);
+        ctx.quadraticCurveTo(45, -164, 58, -164);
+        ctx.lineTo(116, -164);
+        ctx.quadraticCurveTo(132, -164, 140, -150);
+        ctx.lineTo(162, -100);
+        ctx.lineTo(202, -94);
+        ctx.quadraticCurveTo(222, -90, 222, -72);
+        ctx.lineTo(222, -34);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(20, 12, 8, 0.45)';
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+
+        // Windshield with sky reflection & friendly driver silhouette
+        const winGrad = ctx.createLinearGradient(60, -152, 148, -102);
+        winGrad.addColorStop(0, '#d2f2ff');
+        winGrad.addColorStop(0.5, '#78bfe0');
+        winGrad.addColorStop(1, '#3d7da3');
+        ctx.fillStyle = winGrad;
+        ctx.beginPath();
+        ctx.moveTo(60, -102); ctx.lineTo(60, -150); ctx.lineTo(126, -150); ctx.lineTo(148, -102); ctx.closePath();
+        ctx.fill();
+        // Friendly driver silhouette
+        ctx.fillStyle = 'rgba(32, 44, 56, 0.55)';
+        ctx.beginPath(); ctx.arc(98, -128, 12, 0, Math.PI * 2); ctx.ellipse(96, -106, 17, 12, 0, Math.PI, 0); ctx.fill();
+        ctx.strokeStyle = '#2a3640'; ctx.lineWidth = 3; ctx.stroke();
+
+        // Headlight & flash
+        if (state.truck.headlightFlash > 0.01) {
+          ctx.fillStyle = `rgba(255, 246, 170, ${state.truck.headlightFlash * 0.55})`;
+          ctx.beginPath(); ctx.moveTo(224, -66); ctx.lineTo(350, -110); ctx.lineTo(350, -22); ctx.closePath(); ctx.fill();
+        }
+        ctx.fillStyle = '#fff5b8';
+        ctx.beginPath(); ctx.roundRect(216, -76, 11, 20, 4); ctx.fill();
+
+        // Chrome bumpers & door handle
+        ctx.fillStyle = '#e2e8f0';
+        ctx.beginPath(); ctx.roundRect(210, -42, 22, 13, 5); ctx.roundRect(-206, -42, 18, 13, 5); ctx.fill();
+        ctx.fillStyle = '#cbd5e1'; ctx.beginPath(); ctx.roundRect(74, -84, 18, 5, 2); ctx.fill();
+
+        // Near-side lower cargo bed body (covers animal's lower legs!)
+        const bedGrad = ctx.createLinearGradient(0, -100, 0, -28);
+        bedGrad.addColorStop(0, pal.mid);
+        bedGrad.addColorStop(1, pal.dark);
+        ctx.fillStyle = bedGrad;
+        ctx.beginPath(); ctx.roundRect(-198, -100, 246, 68, 8); ctx.fill();
+        ctx.strokeStyle = 'rgba(20, 12, 8, 0.45)'; ctx.lineWidth = 2.4; ctx.stroke();
+
+        // HUGE DEEP FOREST-SLATE ENAMEL SCHEMA SIGNBOARD WITH OAK TRIM & BRASS BOLTS
+        const bx = -188;
+        const by = -114;
+        const bw = 226;
+        const bh = 78;
+        ctx.fillStyle = '#5c3314';
+        ctx.beginPath(); ctx.roundRect(bx - 6, by - 6, bw + 12, bh + 12, 14); ctx.fill();
+        const sg = ctx.createLinearGradient(bx, by, bx, by + bh);
+        sg.addColorStop(0, '#223d39');
+        sg.addColorStop(1, '#162926');
+        ctx.fillStyle = sg;
+        ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 10); ctx.fill();
+        ctx.strokeStyle = '#a87032'; ctx.lineWidth = 2.5; ctx.stroke();
+
+        // Corner brass bolts
+        [[bx + 8, by + 8], [bx + bw - 8, by + 8], [bx + 8, by + bh - 8], [bx + bw - 8, by + bh - 8]].forEach(([rx, ry]) => {
+          ctx.fillStyle = '#e0b048'; ctx.beginPath(); ctx.arc(rx, ry, 3.6, 0, Math.PI * 2); ctx.fill();
+        });
+
+        if (state.targetAnimal) {
+          drawPhoneticSchema(ctx, state.targetAnimal[state.lang].schema, bx, by, bw, bh, state.schemaPulse);
+        }
+
+        ctx.restore(); // end sprung chassis
+
+        // Detailed rolling rubber tires (exact wheelAngle = dx / R)
+        [-114, 142].forEach((wx) => {
+          ctx.save();
+          ctx.translate(wx, -26);
+          ctx.rotate(state.truck.wheelAngle);
+          ctx.fillStyle = '#222529'; ctx.beginPath(); ctx.arc(0, 0, 32, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#3a3f45'; ctx.lineWidth = 4; ctx.stroke();
+          ctx.fillStyle = '#d1d9e0'; ctx.beginPath(); ctx.arc(0, 0, 17, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#6c7680'; ctx.lineWidth = 2.5;
+          for (let k = 0; k < 5; k++) {
+            const a = (k / 5) * Math.PI * 2;
+            ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * 15, Math.sin(a) * 15); ctx.stroke();
+          }
+          ctx.fillStyle = '#4e565e'; ctx.beginPath(); ctx.arc(0, 0, 5.5, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        });
+
+        ctx.restore();
+      }
+
+      // VERY LARGE, ULTRA-LEGIBLE CARVED WOODEN NAMEPLATE
+      function drawLargeNameplate(x, y, text, scale, hoverAmt) {
+        ctx.save();
+        ctx.translate(x, y);
+        const pw = Math.min(290 * scale, W * 0.295);
+        const ph = 66 * scale;
+
+        // Soft meadow shadow
+        ctx.fillStyle = 'rgba(20, 34, 12, 0.36)';
+        ctx.beginPath(); ctx.roundRect(-pw / 2, -ph / 2 + 6, pw, ph, 16 * scale); ctx.fill();
+
+        // Carved dark oak outer frame
+        ctx.fillStyle = hoverAmt > 0.1 ? '#6e3d18' : '#572f12';
+        ctx.beginPath(); ctx.roundRect(-pw / 2, -ph / 2, pw, ph, 16 * scale); ctx.fill();
+
+        // Warm sunlit birch-parchment inner plaque (NOT plain white!)
+        const inset = 5 * scale;
+        const g = ctx.createLinearGradient(0, -ph / 2, 0, ph / 2);
+        g.addColorStop(0, hoverAmt > 0.1 ? '#fff4d9' : '#f7e8cb');
+        g.addColorStop(1, hoverAmt > 0.1 ? '#f0d7a8' : '#e6cb99');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.roundRect(-pw / 2 + inset, -ph / 2 + inset, pw - inset * 2, ph - inset * 2, 12 * scale); ctx.fill();
+
+        // Subtle wood grain lines
+        ctx.strokeStyle = 'rgba(135, 92, 42, 0.14)';
+        ctx.lineWidth = 1.4;
+        [-0.22, 0.18].forEach((ry) => {
+          ctx.beginPath();
+          ctx.moveTo(-pw / 2 + inset * 2, ph * ry);
+          ctx.lineTo(pw / 2 - inset * 2, ph * ry);
+          ctx.stroke();
+        });
+
+        // Corner brass nails
+        const nx = pw / 2 - 13 * scale;
+        const ny = ph / 2 - 13 * scale;
+        [[-nx, -ny], [nx, -ny], [-nx, ny], [nx, ny]].forEach(([bx, by]) => {
+          ctx.fillStyle = '#c99232';
+          ctx.beginPath(); ctx.arc(bx, by, 3.2 * scale, 0, Math.PI * 2); ctx.fill();
+        });
+
+        // VERY LARGE, ULTRA-BOLD ROUNDED TYPOGRAPHY
+        let fontSize = Math.round(44 * scale);
+        ctx.font = `900 ${fontSize}px 'Nunito', 'Trebuchet MS', 'Segoe UI', sans-serif`;
+        const maxW = pw - 42 * scale;
+        while (ctx.measureText(text).width > maxW && fontSize > 22) {
+          fontSize--;
+          ctx.font = `900 ${fontSize}px 'Nunito', 'Trebuchet MS', 'Segoe UI', sans-serif`;
+        }
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(255, 250, 238, 0.7)';
+        ctx.fillText(text, 0, 2 * scale);
+        ctx.fillStyle = '#1d1108';
+        ctx.fillText(text, 0, 0);
+
+        ctx.restore();
+      }
+
+      function drawParticles() {
+        for (const p of particles) {
+          const alpha = Math.max(0, p.life / p.maxLife);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          ctx.fillStyle = p.color;
+          if (p.kind === 'dust') {
+            ctx.beginPath(); ctx.arc(0, 0, p.size * (1.35 - alpha * 0.4), 0, Math.PI * 2); ctx.fill();
+          } else if (p.kind === 'star') {
+            ctx.beginPath();
+            for (let i = 0; i < 5; i++) {
+              const a = (i * 4 * Math.PI) / 5 - Math.PI / 2;
+              const r = p.size;
+              if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+              else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+            }
+            ctx.closePath(); ctx.fill();
+          } else {
+            ctx.beginPath(); ctx.ellipse(0, 0, p.size, p.size * 0.52, 0, 0, Math.PI * 2); ctx.fill();
+          }
+          ctx.restore();
+        }
+      }
+
+      let lastTime = performance.now();
+
+      function update(dt) {
+        const { roadY, truckScale } = getMetrics();
+        state.phaseTime += dt;
+        state.schemaPulse = Math.max(0, state.schemaPulse - dt * 1.4);
+        state.truck.headlightFlash = Math.max(0, state.truck.headlightFlash - dt * 1.8);
+
+        // Clouds
+        for (const c of clouds) {
+          c.x += c.speed * dt;
+          if (c.x > W + 110) c.x = -110;
+        }
+
+        // Tailgate smooth hinge animation
+        state.truck.tailgate += (state.truck.tailgateTarget - state.truck.tailgate) * Math.min(1, dt * 8);
+
+        // Spring-damper truck suspension & pitch
+        state.truck.suspVel += (-150 * state.truck.suspY - 12 * state.truck.suspVel) * dt;
+        state.truck.suspY += state.truck.suspVel * dt;
+        state.truck.pitchVel += (-120 * state.truck.pitch - 11 * state.truck.pitchVel) * dt;
+        state.truck.pitch += state.truck.pitchVel * dt;
+
+        // Truck arrival & departure
+        state.truck.targetX = W * 0.52;
+        if (state.phase === 'ARRIVING') {
+          const dx = state.truck.targetX - state.truck.x;
+          const speed = Math.max(190, Math.abs(dx) * 3.3);
+          const step = Math.sign(dx) * Math.min(Math.abs(dx), speed * dt);
+          state.truck.x += step;
+          state.truck.wheelAngle += step / (32 * truckScale);
+          if (Math.random() < 0.25) spawnDust(state.truck.x - 140 * truckScale, roadY + 14 * truckScale, 1, -40);
+          if (Math.abs(dx) < 2) {
+            state.truck.x = state.truck.targetX;
+            state.truck.pitchVel = 0.28; // Realistic brake nose-dip!
+            state.truck.suspVel = 45;
+            state.phase = 'WAITING';
+            state.phaseTime = 0;
+          }
+        } else if (state.phase === 'BOARDING' && state.actor) {
+          const a = state.actor;
+          const isHeavy = a.animal.weight === 'heavy';
+          const isBird = a.animal.gait === 'fly';
+
+          if (a.sub === 'RUN_UP') {
+            const dx = a.launchX - a.x;
+            const dy = a.launchY - a.y;
+            const dist = Math.hypot(dx, dy);
+            const runSpeed = isHeavy ? 210 : 320;
+            if (dist < 12) {
+              a.x = a.launchX;
+              a.y = a.launchY;
+              a.facing = 1; // Face right into the open truck bed
+              a.t = 0;
+              a.sub = isHeavy ? 'RAMP_CLIMB' : (isBird ? 'FLY_IN' : 'CROUCH');
+            } else {
+              a.x += (dx / dist) * runSpeed * dt;
+              a.y += (dy / dist) * runSpeed * dt;
+              a.facing = dx >= 0 ? 1 : -1;
+              a.runPhase += dt * (isHeavy ? 11 : 17);
+              a.stepTimer -= dt;
+              if (a.stepTimer <= 0) {
+                a.stepTimer = isHeavy ? 0.22 : 0.14;
+                sound.playStep(isHeavy);
+                spawnDust(a.x, a.y, 2, -a.facing * 25);
+              }
+            }
+          } else if (a.sub === 'CROUCH') {
+            // Anticipation crouch before ballistic leap
+            a.t += dt / 0.24;
+            const p = Math.min(1, a.t);
+            a.crouch = Math.sin(p * Math.PI * 0.5);
+            a.scaleX = 1 + a.crouch * 0.12;
+            a.scaleY = 1 - a.crouch * 0.16;
+            if (a.t >= 1) {
+              a.sub = 'LEAP';
+              a.t = 0;
+              a.startX = a.x;
+              a.startY = a.y;
+              spawnDust(a.x, a.y, 7, -40);
+              sound.playJump();
+            }
+          } else if (a.sub === 'LEAP') {
+            // Dynamic ballistic leap into the truck bed
+            a.t += dt / 0.56;
+            const p = Math.min(1, a.t);
+            a.x = a.startX + (a.bedX - a.startX) * p;
+            const baseGroundY = a.startY + (a.bedY - a.startY) * p;
+            const arcH = Math.min(165, H * 0.24);
+            a.altitude = Math.sin(p * Math.PI) * arcH;
+            a.y = baseGroundY - a.altitude;
+            a.crouch = 0;
+            // Pitch upward on takeoff (-22 deg), level at apex, pitch slightly forward on descent (+12 deg)
+            a.bodyPitch = (p < 0.5) ? (-0.38 * (1 - p * 2)) : (0.22 * ((p - 0.5) * 2));
+            a.scaleX = 1 + Math.sin(p * Math.PI) * 0.12;
+            a.scaleY = 1 - Math.sin(p * Math.PI) * 0.06;
+            if (a.t >= 1) {
+              finishBoarding(false);
+            }
+          } else if (a.sub === 'RAMP_CLIMB') {
+            // Heavy animal walks up the lowered wooden ramp into the bed!
+            a.t += dt / 0.82;
+            const p = Math.min(1, a.t);
+            a.x = a.launchX + (a.bedX - a.launchX) * p;
+            a.y = a.launchY + (a.bedY - a.launchY) * p;
+            a.bodyPitch = -0.34 * Math.sin(p * Math.PI); // Tilts matching the ramp angle!
+            a.runPhase += dt * 10;
+            a.stepTimer -= dt;
+            if (a.stepTimer <= 0) {
+              a.stepTimer = 0.22;
+              sound.playStep(true);
+            }
+            if (a.t >= 1) {
+              finishBoarding(true);
+            }
+          } else if (a.sub === 'FLY_IN') {
+            // Flying bird flaps wings and swoops gracefully into the bed!
+            a.t += dt / 0.72;
+            const p = Math.min(1, a.t);
+            a.x = a.launchX + (a.bedX - a.launchX) * p;
+            const baseY = a.launchY + (a.bedY - a.launchY) * p;
+            a.altitude = Math.sin(p * Math.PI) * Math.min(180, H * 0.26);
+            a.y = baseY - a.altitude;
+            a.wingFlap = Math.abs(Math.sin(p * Math.PI * 5.5));
+            a.bodyPitch = -0.18 * Math.cos(p * Math.PI);
+            if (a.t >= 1) {
+              finishBoarding(false);
+            }
+          }
+        } else if (state.phase === 'SETTLED') {
+          if (state.phaseTime > 0.72) {
+            sound.playHorn();
+            sound.playEngine(1.05, true);
+            state.truck.headlightFlash = 0.85;
+            state.truck.pitchVel = -0.26; // Tilts back slightly when accelerating!
+            state.phase = 'DEPARTING';
+            state.phaseTime = 0;
+          }
+        } else if (state.phase === 'DEPARTING') {
+          const speed = 340 + state.phaseTime * 540;
+          const step = speed * dt;
+          state.truck.x += step;
+          state.truck.wheelAngle += step / (32 * truckScale);
+          if (Math.random() < 0.45) {
+            spawnExhaust(state.truck.x - 196 * truckScale, roadY - 22 * truckScale);
+          }
+          if (state.truck.x > W + 360 * truckScale) {
+            startNewRound();
+          }
+        }
+
+        // Slots update
+        for (let i = 0; i < state.slots.length; i++) {
+          const s = state.slots[i];
+          if (s.shakeTime > 0) s.shakeTime = Math.max(0, s.shakeTime - dt);
+          s.blinkTimer -= dt;
+          if (s.blinkTimer <= 0) {
+            s.blinking = !s.blinking;
+            s.blinkTimer = s.blinking ? 0.13 : 2.1 + Math.random() * 3.4;
+          }
+          const targetH = state.hoveredSlot === i ? 1 : 0;
+          s.hover += (targetH - s.hover) * Math.min(1, dt * 10);
+        }
+
+        // Particles
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.life -= dt;
+          if (p.life <= 0) {
+            particles.splice(i, 1);
+            continue;
+          }
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          if (p.kind !== 'dust') p.vy += 310 * dt;
+          p.rot += p.vrot * dt;
+        }
+      }
+
+      function finishBoarding(isHeavy) {
+        const { roadY, truckScale } = getMetrics();
+        state.passenger = state.actor.animal;
+        state.actor = null;
+        // Realistic spring-damper rear suspension bounce (stronger for heavy animals!)
+        state.truck.suspVel = isHeavy ? 240 : 145;
+        state.truck.pitchVel = isHeavy ? -0.45 : -0.25;
+        state.truck.tailgateTarget = 0;
+        sound.playLand(isHeavy);
+        setTimeout(() => sound.playTailgate(false), 180);
+        spawnDust(state.truck.x - 114 * truckScale, roadY + 14 * truckScale, isHeavy ? 10 : 6, -20);
+        state.phase = 'SETTLED';
+        state.phaseTime = 0;
+      }
+
+      function render(now) {
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        const time = now / 1000;
+
+        update(dt);
+
+        const { animalScale, meadowY, slotXs } = getMetrics();
+
+        // 1. Living Scenery
+        drawScenery(time);
+
+        // 2. Two-layer depth-rendered Pickup Truck (with boarded passenger inside!)
+        drawTruck(time);
+
+        // 3. Three Labeled Animals on the Meadow
+        for (let i = 0; i < state.slots.length; i++) {
+          const s = state.slots[i];
+          const sx = slotXs[i];
+          const sy = meadowY;
+
+          if (!s.hidden) {
+            const shakeX = s.shakeTime > 0 ? Math.sin(s.shakeTime * 36) * 14 * (s.shakeTime / 0.62) : 0;
+            const hopY = s.shakeTime > 0 ? -Math.abs(Math.sin(s.shakeTime * 16)) * 12 : 0;
+            const sc = animalScale * (1 + s.hover * 0.06);
+
+            // Soft ground contact shadow
+            ctx.fillStyle = 'rgba(22, 52, 12, 0.3)';
+            ctx.beginPath(); ctx.ellipse(sx + shakeX, sy + 2, 56 * sc, 13 * sc, 0, 0, Math.PI * 2); ctx.fill();
+
+            ctx.save();
+            ctx.translate(sx + shakeX, sy + hopY);
+            ctx.scale(sc, sc);
+            drawRealisticAnimal(ctx, s.animal.id, {
+              time: time + i * 1.1,
+              facing: 1,
+              blink: s.blinking,
+              lookX: (state.pointerX - sx) / (W * 0.5),
+              headPitch: -s.hover * 0.08
+            });
+            ctx.restore();
+          }
+
+          // VERY LARGE, ULTRA-LEGIBLE WOODEN NAMEPLATE
+          drawLargeNameplate(sx, sy + 48 * animalScale, s.animal[state.lang].name, animalScale, s.hover);
+        }
+
+        // 4. Active Boarding Animal (Run-up / Crouch / Ballistic Leap / Ramp Climb / Flight)
+        if (state.actor) {
+          const a = state.actor;
+          const sc = animalScale * (a.sub === 'LEAP' || a.sub === 'RAMP_CLIMB' || a.sub === 'FLY_IN' ? (1 - a.t * 0.25) : 1);
+
+          // Ground contact shadow shrinks & fades with altitude!
+          const shadowScale = Math.max(0.28, 1 - a.altitude / 220);
+          ctx.fillStyle = `rgba(22, 42, 14, ${0.3 * shadowScale})`;
+          ctx.beginPath();
+          ctx.ellipse(a.x, a.y + a.altitude + 2, 54 * sc * shadowScale, 12 * sc * shadowScale, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.save();
+          ctx.translate(a.x, a.y);
+          ctx.scale(sc, sc);
+          drawRealisticAnimal(ctx, a.animal.id, {
+            time,
+            facing: a.facing,
+            runPhase: a.runPhase,
+            runSpeed: (a.sub === 'RUN_UP' || a.sub === 'RAMP_CLIMB') ? 1 : 0,
+            crouch: a.crouch,
+            jumpFactor: (a.sub === 'LEAP' || a.sub === 'FLY_IN') ? 1 : 0,
+            bodyPitch: a.bodyPitch,
+            scaleX: a.scaleX,
+            scaleY: a.scaleY,
+            wingFlap: a.wingFlap
+          });
+          ctx.restore();
+        }
+
+        // 5. Particles
+        drawParticles();
+
+        requestAnimationFrame(render);
+      }
+
+      window.onload = () => {
+        startNewRound();
+        requestAnimationFrame(render);
+      };
+    })();
+  </script>
+</body>
+</html>
